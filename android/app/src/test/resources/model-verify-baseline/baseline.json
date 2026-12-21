@@ -1,0 +1,1817 @@
+{
+  "meta": {
+    "generator": "android/model-verify-baseline-build.mjs 跑 stepx/lib/model-verify.js + stepx/lib/model-roles.js + stepx/lib/real-model.js（期望值是跑出来的，不是手写的）",
+    "takenAt": "2026-11-11T20:38:11.996Z",
+    "engineSha256": {
+      "model-verify.js": "b6d949b66a02ce75c673ee4a5361fb88f47f7bfc49bdd16fc275376945df8f92",
+      "model-roles.js": "b65b16e05df23acad6531f9a2655238bdefa29356513710a3e2a5374cd0e6a16",
+      "real-model.js": "41b1436fdcba857d4cae725a57358018e9ba6c58246ffabc2e40e76fddb616ef"
+    },
+    "caseCount": 60,
+    "groups": [
+      "A-目录归一",
+      "B-候选选择",
+      "C-逐候选判定",
+      "D-跳过归因",
+      "E-整轮",
+      "F-摘要与档位",
+      "G-脱敏"
+    ],
+    "clock": "1700000000000（两侧同一枚注入时钟：at 与抛错的 elapsed 都按它比）",
+    "coverageLimits": [
+      "模型名一律字符串：引擎对非字符串走 JS String(v)，与 Kotlin 数字转法不同 ⇒ 取数器当场拒收",
+      "ms 一律整数或缺省：引擎走 Math.round ⇒ 取数器当场拒收小数",
+      "抛错步骤必须写 elapsedMs：否则两边的 elapsed 没法比 ⇒ 取数器当场拒收",
+      "safeReason 不是引擎导出成员：截断行为经 normalizeList 的失败原因那一格问出来（kind=safeReason）"
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-live 两个模型",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "mode": "shaped",
+        "models": [
+          "m1",
+          "m2"
+        ],
+        "source": "live"
+      },
+      "reading": {
+        "models": [
+          "m1",
+          "m2"
+        ],
+        "reason": "",
+        "source": "live"
+      }
+    },
+    {
+      "id": "a-live 却没给数组",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "mode": "shaped",
+        "source": "live"
+      },
+      "reading": {
+        "models": [],
+        "reason": "服务商答了目录却没给出可数的清单（形状不合不叫\"列出了 0 个模型\"）",
+        "source": "failed"
+      }
+    },
+    {
+      "id": "a-none 空文案",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "message": "",
+        "mode": "shaped",
+        "source": "none"
+      },
+      "reading": {
+        "models": [],
+        "reason": "该服务商不提供模型清单端点（连通已证，目录不可列）",
+        "source": "none"
+      }
+    },
+    {
+      "id": "a-none 带原因",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "message": "该服务商只认对话端点",
+        "mode": "shaped",
+        "source": "none"
+      },
+      "reading": {
+        "models": [],
+        "reason": "该服务商只认对话端点",
+        "source": "none"
+      }
+    },
+    {
+      "id": "a-failed 显式",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "message": "网关 502",
+        "mode": "shaped",
+        "source": "failed"
+      },
+      "reading": {
+        "models": [],
+        "reason": "网关 502",
+        "source": "failed"
+      }
+    },
+    {
+      "id": "a 什么都没返",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "mode": "absent"
+      },
+      "reading": {
+        "models": [],
+        "reason": "列目录没有返回（transport 没给结果）",
+        "source": "failed"
+      }
+    },
+    {
+      "id": "a 抛错带原因",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "kind": "network",
+        "message": "连不上",
+        "mode": "raised"
+      },
+      "reading": {
+        "models": [],
+        "reason": "连不上",
+        "source": "failed"
+      }
+    },
+    {
+      "id": "a 抛错没原因",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "kind": "network",
+        "message": "",
+        "mode": "raised"
+      },
+      "reading": {
+        "models": [],
+        "reason": "Error",
+        "source": "failed"
+      }
+    },
+    {
+      "id": "a 空数组是真给了零个",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "mode": "shaped",
+        "models": [],
+        "source": "live"
+      },
+      "reading": {
+        "models": [],
+        "reason": "",
+        "source": "live"
+      }
+    },
+    {
+      "id": "a 名字里的空白与空项",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "mode": "shaped",
+        "models": [
+          "  m1  ",
+          "",
+          "   ",
+          "m2"
+        ],
+        "source": "live"
+      },
+      "reading": {
+        "models": [
+          "m1",
+          "m2"
+        ],
+        "reason": "",
+        "source": "live"
+      }
+    },
+    {
+      "id": "a 来源不在三档",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "mode": "shaped",
+        "models": [
+          "m1"
+        ],
+        "source": "maybe"
+      },
+      "reading": {
+        "models": [
+          "m1"
+        ],
+        "reason": "",
+        "source": "live"
+      }
+    },
+    {
+      "id": "a 原因里塞了 Key",
+      "group": "A-目录归一",
+      "kind": "normalizeList",
+      "input": {
+        "message": "鉴权没过 sk-ABCDEFGHIJKLMNOP",
+        "mode": "shaped",
+        "source": "failed"
+      },
+      "reading": {
+        "models": [],
+        "reason": "鉴权没过 sk-***",
+        "source": "failed"
+      }
+    },
+    {
+      "id": "b 只有三档",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1",
+          "STEPX_MODEL_VISION": "m2"
+        },
+        "listedModels": []
+      },
+      "reading": [
+        {
+          "hasConsumer": true,
+          "model": "m1",
+          "pending": "",
+          "role": "主",
+          "source": "role"
+        },
+        {
+          "hasConsumer": false,
+          "model": "m2",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "role"
+        }
+      ]
+    },
+    {
+      "id": "b 目录补位",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "listedModels": [
+          "m1",
+          "x2",
+          "x3",
+          "x4"
+        ]
+      },
+      "reading": [
+        {
+          "hasConsumer": true,
+          "model": "m1",
+          "pending": "",
+          "role": "主",
+          "source": "role"
+        },
+        {
+          "hasConsumer": false,
+          "model": "x2",
+          "pending": "",
+          "role": "目录",
+          "source": "list"
+        },
+        {
+          "hasConsumer": false,
+          "model": "x3",
+          "pending": "",
+          "role": "目录",
+          "source": "list"
+        }
+      ]
+    },
+    {
+      "id": "b 主档回落通道名",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "channelModel": "chan-1",
+        "env": {},
+        "listedModels": []
+      },
+      "reading": [
+        {
+          "hasConsumer": true,
+          "model": "chan-1",
+          "pending": "",
+          "role": "主",
+          "source": "channel"
+        }
+      ]
+    },
+    {
+      "id": "b 上限截到三",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "env": {
+          "STEPX_MODEL_LIGHT": "m3",
+          "STEPX_MODEL_PRIMARY": "m1",
+          "STEPX_MODEL_VISION": "m2"
+        },
+        "listedModels": [
+          "x9"
+        ]
+      },
+      "reading": [
+        {
+          "hasConsumer": true,
+          "model": "m1",
+          "pending": "",
+          "role": "主",
+          "source": "role"
+        },
+        {
+          "hasConsumer": false,
+          "model": "m2",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "role"
+        },
+        {
+          "hasConsumer": false,
+          "model": "m3",
+          "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+          "role": "轻量",
+          "source": "role"
+        }
+      ]
+    },
+    {
+      "id": "b 空白档名不算",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "  ",
+          "STEPX_MODEL_VISION": "m2"
+        },
+        "listedModels": []
+      },
+      "reading": [
+        {
+          "hasConsumer": false,
+          "model": "m2",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "role"
+        }
+      ]
+    },
+    {
+      "id": "b 目录里的空白与重复",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "listedModels": [
+          "",
+          "m1",
+          " m2 ",
+          "m2"
+        ]
+      },
+      "reading": [
+        {
+          "hasConsumer": true,
+          "model": "m1",
+          "pending": "",
+          "role": "主",
+          "source": "role"
+        },
+        {
+          "hasConsumer": false,
+          "model": "m2",
+          "pending": "",
+          "role": "目录",
+          "source": "list"
+        }
+      ]
+    },
+    {
+      "id": "b 没给目录也不报错",
+      "group": "B-候选选择",
+      "kind": "pickCandidates",
+      "input": {
+        "env": {},
+        "listedModels": null
+      },
+      "reading": []
+    },
+    {
+      "id": "c 通了",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "mode": "shaped",
+          "ms": 120,
+          "ok": true
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "",
+        "model": "m1",
+        "ms": 120,
+        "outcome": "passed",
+        "pending": "",
+        "reason": "",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 没通带原因",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "kind": "model_missing",
+          "message": "没这个模型",
+          "mode": "shaped",
+          "ms": 88,
+          "ok": false
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "model_missing",
+        "model": "m1",
+        "ms": 88,
+        "outcome": "failed",
+        "pending": "",
+        "reason": "没这个模型",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 没通没原因有档名",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "kind": "timeout",
+          "mode": "shaped",
+          "ms": 30000,
+          "ok": false
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "timeout",
+        "model": "m1",
+        "ms": 30000,
+        "outcome": "failed",
+        "pending": "",
+        "reason": "试调用没通（kind=timeout）",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 没通没档名",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "mode": "shaped",
+          "ok": false
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "",
+        "model": "m1",
+        "ms": null,
+        "outcome": "failed",
+        "pending": "",
+        "reason": "试调用没通（kind=未归因）",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 结论不是布尔",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "kind": "odd",
+          "message": "回了个字符串",
+          "mode": "shaped"
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "odd",
+        "model": "m1",
+        "ms": null,
+        "outcome": "unverified",
+        "pending": "",
+        "reason": "回了个字符串",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 什么都没返",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "mode": "absent"
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "",
+        "model": "m1",
+        "ms": null,
+        "outcome": "unverified",
+        "pending": "",
+        "reason": "试调用没有返回（transport 没给这一格的答案）",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 抛错",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "elapsedMs": 0,
+          "kind": "network",
+          "message": "连不上",
+          "mode": "raised"
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "network",
+        "model": "m1",
+        "ms": 0,
+        "outcome": "failed",
+        "pending": "",
+        "reason": "连不上",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 抛错没归因",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "elapsedMs": 0,
+          "kind": "",
+          "message": "",
+          "mode": "raised"
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "network",
+        "model": "m1",
+        "ms": 0,
+        "outcome": "failed",
+        "pending": "",
+        "reason": "Error",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 负数计时不算数",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "mode": "shaped",
+          "ms": -5,
+          "ok": true
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "",
+        "model": "m1",
+        "ms": null,
+        "outcome": "passed",
+        "pending": "",
+        "reason": "",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "c 原因里塞 Key",
+      "group": "C-逐候选判定",
+      "kind": "judgeCandidate",
+      "input": {
+        "verdict": {
+          "kind": "auth",
+          "message": "Bearer abcdef123456 被拒",
+          "mode": "shaped",
+          "ok": false
+        }
+      },
+      "reading": {
+        "hasConsumer": true,
+        "kind": "auth",
+        "model": "m1",
+        "ms": null,
+        "outcome": "failed",
+        "pending": "",
+        "reason": "Bearer *** 被拒",
+        "role": "主",
+        "source": "role"
+      }
+    },
+    {
+      "id": "d 没配且没消费者",
+      "group": "D-跳过归因",
+      "kind": "skippedRoles",
+      "input": {
+        "statuses": [
+          {
+            "effective": null,
+            "hasConsumer": false,
+            "pending": "T-MIKA-2（图片 / 截图表格导入）",
+            "role": "看图",
+            "written": false
+          }
+        ]
+      },
+      "reading": [
+        {
+          "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入））",
+          "role": "看图"
+        }
+      ]
+    },
+    {
+      "id": "d 写了但空白",
+      "group": "D-跳过归因",
+      "kind": "skippedRoles",
+      "input": {
+        "statuses": [
+          {
+            "effective": null,
+            "hasConsumer": false,
+            "pending": "尚未立项",
+            "role": "轻量",
+            "written": true
+          }
+        ]
+      },
+      "reading": [
+        {
+          "reason": "这一档没有配置模型名（写了但值是空白，按\"没配\"处理）；而且这一档目前没有消费者（尚未立项）",
+          "role": "轻量"
+        }
+      ]
+    },
+    {
+      "id": "d 主档没回落",
+      "group": "D-跳过归因",
+      "kind": "skippedRoles",
+      "input": {
+        "statuses": [
+          {
+            "effective": null,
+            "hasConsumer": true,
+            "pending": "",
+            "role": "主",
+            "written": false
+          }
+        ]
+      },
+      "reading": [
+        {
+          "reason": "这一档没有配置模型名，也没有可回落的通道模型",
+          "role": "主"
+        }
+      ]
+    },
+    {
+      "id": "d 同名被去重",
+      "group": "D-跳过归因",
+      "kind": "skippedRoles",
+      "input": {
+        "candidates": [
+          {
+            "model": "m1"
+          }
+        ],
+        "statuses": [
+          {
+            "effective": "m1",
+            "hasConsumer": false,
+            "pending": "",
+            "role": "看图",
+            "written": true
+          }
+        ]
+      },
+      "reading": []
+    },
+    {
+      "id": "d 试过的档不进跳过",
+      "group": "D-跳过归因",
+      "kind": "skippedRoles",
+      "input": {
+        "candidates": [
+          {
+            "model": "m1"
+          }
+        ],
+        "statuses": [
+          {
+            "effective": "m1",
+            "hasConsumer": true,
+            "pending": "",
+            "role": "主",
+            "written": true
+          }
+        ]
+      },
+      "reading": []
+    },
+    {
+      "id": "e 完全没 transport",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "transport": null
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "",
+            "model": "m1",
+            "ms": null,
+            "outcome": "unverified",
+            "pending": "",
+            "reason": "这一轮没有试调用的通道（transport 没给 callOnce）",
+            "role": "主",
+            "source": "role"
+          }
+        ],
+        "listed": "failed",
+        "listedCount": 0,
+        "listedReason": "调用方没给 transport（引擎不自己决定用哪条通道打网络）",
+        "maxCandidates": 3,
+        "note": "试了 1 个候选：过 0 / 没过 0 / 没能验 1（模型清单没列出来，这不等于服务商不可用；「没能验」是这一轮自证自己的状态，不是模型的错）",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 0,
+          "tried": 1,
+          "unverified": 1
+        }
+      }
+    },
+    {
+      "id": "e 只给列目录",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "transport": {
+          "hasCallOnce": false,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [
+              "m1",
+              "x2"
+            ],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "",
+            "model": "m1",
+            "ms": null,
+            "outcome": "unverified",
+            "pending": "",
+            "reason": "这一轮没有试调用的通道（transport 没给 callOnce）",
+            "role": "主",
+            "source": "role"
+          },
+          {
+            "hasConsumer": false,
+            "kind": "",
+            "model": "x2",
+            "ms": null,
+            "outcome": "unverified",
+            "pending": "",
+            "reason": "这一轮没有试调用的通道（transport 没给 callOnce）",
+            "role": "目录",
+            "source": "list"
+          }
+        ],
+        "listed": "live",
+        "listedCount": 2,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "试了 2 个候选：过 0 / 没过 0 / 没能验 2（「没能验」是这一轮自证自己的状态，不是模型的错）",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 0,
+          "tried": 2,
+          "unverified": 2
+        }
+      }
+    },
+    {
+      "id": "e 没试调用通道时带解释",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "transport": {
+          "callNote": "这条通道只认流式端点，试调用得走另一格",
+          "hasCallOnce": false,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "",
+            "model": "m1",
+            "ms": null,
+            "outcome": "unverified",
+            "pending": "",
+            "reason": "这条通道只认流式端点，试调用得走另一格",
+            "role": "主",
+            "source": "role"
+          }
+        ],
+        "listed": "live",
+        "listedCount": 0,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "试了 1 个候选：过 0 / 没过 0 / 没能验 1（「没能验」是这一轮自证自己的状态，不是模型的错）",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 0,
+          "tried": 1,
+          "unverified": 1
+        }
+      }
+    },
+    {
+      "id": "e 混合三态",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_LIGHT": "m3",
+          "STEPX_MODEL_PRIMARY": "m1",
+          "STEPX_MODEL_VISION": "m2"
+        },
+        "transport": {
+          "calls": {
+            "m1": {
+              "mode": "shaped",
+              "ms": 210,
+              "ok": true
+            },
+            "m2": {
+              "kind": "model_missing",
+              "message": "没这个模型",
+              "mode": "shaped",
+              "ms": 40,
+              "ok": false
+            },
+            "m3": {
+              "mode": "shaped",
+              "ms": 55
+            }
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [
+              "m1",
+              "m2",
+              "m3"
+            ],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "",
+            "model": "m1",
+            "ms": 210,
+            "outcome": "passed",
+            "pending": "",
+            "reason": "",
+            "role": "主",
+            "source": "role"
+          },
+          {
+            "hasConsumer": false,
+            "kind": "model_missing",
+            "model": "m2",
+            "ms": 40,
+            "outcome": "failed",
+            "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+            "reason": "没这个模型",
+            "role": "看图",
+            "source": "role"
+          },
+          {
+            "hasConsumer": false,
+            "kind": "",
+            "model": "m3",
+            "ms": 55,
+            "outcome": "unverified",
+            "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+            "reason": "试调用的返回里没有可判定的结论（既不是通了也不是没通）",
+            "role": "轻量",
+            "source": "role"
+          }
+        ],
+        "listed": "live",
+        "listedCount": 3,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "试了 3 个候选：过 1 / 没过 1 / 没能验 1（候选按上限 3 截断，没试完的不表示不可用；「没能验」是这一轮自证自己的状态，不是模型的错）",
+        "skipped": [],
+        "summary": {
+          "failed": 1,
+          "passed": 1,
+          "tried": 3,
+          "unverified": 1
+        }
+      }
+    },
+    {
+      "id": "e 列目录抛错但档名还在",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "transport": {
+          "defaultCall": {
+            "mode": "shaped",
+            "ms": 99,
+            "ok": true
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "kind": "network",
+            "message": "连不上",
+            "mode": "raised"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "",
+            "model": "m1",
+            "ms": 99,
+            "outcome": "passed",
+            "pending": "",
+            "reason": "",
+            "role": "主",
+            "source": "role"
+          }
+        ],
+        "listed": "failed",
+        "listedCount": 0,
+        "listedReason": "连不上",
+        "maxCandidates": 3,
+        "note": "试了 1 个候选：过 1 / 没过 0 / 没能验 0（模型清单没列出来，这不等于服务商不可用）",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 1,
+          "tried": 1,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "e 服务商不给目录",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "transport": {
+          "defaultCall": {
+            "kind": "none",
+            "message": "",
+            "mode": "shaped",
+            "ms": 12,
+            "ok": false
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "message": "",
+            "mode": "shaped",
+            "source": "none"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "none",
+            "model": "m1",
+            "ms": 12,
+            "outcome": "failed",
+            "pending": "",
+            "reason": "试调用没通（kind=none）",
+            "role": "主",
+            "source": "role"
+          }
+        ],
+        "listed": "none",
+        "listedCount": 0,
+        "listedReason": "该服务商不提供模型清单端点（连通已证，目录不可列）",
+        "maxCandidates": 3,
+        "note": "试了 1 个候选：过 0 / 没过 1 / 没能验 0（服务商不提供模型清单端点，候选只来自三档配置）",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 1,
+          "passed": 0,
+          "tried": 1,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "e 一个候选都没有",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {},
+        "transport": {
+          "defaultCall": {
+            "mode": "shaped",
+            "ms": 7,
+            "ok": true
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [],
+        "listed": "live",
+        "listedCount": 0,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "没有可试的候选：三档都没配出模型名，目录也没列出来（\"列不出目录\"不等于\"没有模型\"）。这一轮什么也没证明。",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名，也没有可回落的通道模型",
+            "role": "主"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 0,
+          "tried": 0,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "e 阻塞原因写进目录档",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "blockedNote": "这一档没配 Key，整轮先不到 transport 那一步",
+        "env": {},
+        "transport": null
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [],
+        "listed": "failed",
+        "listedCount": 0,
+        "listedReason": "这一档没配 Key，整轮先不到 transport 那一步",
+        "maxCandidates": 3,
+        "note": "没有可试的候选：三档都没配出模型名，目录也没列出来（\"列不出目录\"不等于\"没有模型\"）。这一轮什么也没证明。",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名，也没有可回落的通道模型",
+            "role": "主"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 0,
+          "tried": 0,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "e 候选过上限要说截断",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_LIGHT": "m3",
+          "STEPX_MODEL_PRIMARY": "m1",
+          "STEPX_MODEL_VISION": "m2"
+        },
+        "transport": {
+          "defaultCall": {
+            "mode": "shaped",
+            "ms": 10,
+            "ok": true
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [
+              "m4",
+              "m5"
+            ],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "",
+            "model": "m1",
+            "ms": 10,
+            "outcome": "passed",
+            "pending": "",
+            "reason": "",
+            "role": "主",
+            "source": "role"
+          },
+          {
+            "hasConsumer": false,
+            "kind": "",
+            "model": "m2",
+            "ms": 10,
+            "outcome": "passed",
+            "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+            "reason": "",
+            "role": "看图",
+            "source": "role"
+          },
+          {
+            "hasConsumer": false,
+            "kind": "",
+            "model": "m3",
+            "ms": 10,
+            "outcome": "passed",
+            "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+            "reason": "",
+            "role": "轻量",
+            "source": "role"
+          }
+        ],
+        "listed": "live",
+        "listedCount": 2,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "试了 3 个候选：过 3 / 没过 0 / 没能验 0（候选按上限 3 截断，没试完的不表示不可用）",
+        "skipped": [],
+        "summary": {
+          "failed": 0,
+          "passed": 3,
+          "tried": 3,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "e 试调用全抛",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        },
+        "transport": {
+          "defaultCall": {
+            "elapsedMs": 0,
+            "kind": "network",
+            "message": "连不上",
+            "mode": "raised"
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": true,
+            "kind": "network",
+            "model": "m1",
+            "ms": 0,
+            "outcome": "failed",
+            "pending": "",
+            "reason": "连不上",
+            "role": "主",
+            "source": "role"
+          }
+        ],
+        "listed": "live",
+        "listedCount": 0,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "试了 1 个候选：过 0 / 没过 1 / 没能验 0",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 1,
+          "passed": 0,
+          "tried": 1,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "e 目录给了没配的档名",
+      "group": "E-整轮",
+      "kind": "verifyAccess",
+      "input": {
+        "env": {},
+        "transport": {
+          "defaultCall": {
+            "mode": "shaped",
+            "ms": 5,
+            "ok": true
+          },
+          "hasCallOnce": true,
+          "hasListModels": true,
+          "list": {
+            "mode": "shaped",
+            "models": [
+              "x1",
+              "x2"
+            ],
+            "source": "live"
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "candidates": [
+          {
+            "hasConsumer": false,
+            "kind": "",
+            "model": "x1",
+            "ms": 5,
+            "outcome": "passed",
+            "pending": "",
+            "reason": "",
+            "role": "目录",
+            "source": "list"
+          },
+          {
+            "hasConsumer": false,
+            "kind": "",
+            "model": "x2",
+            "ms": 5,
+            "outcome": "passed",
+            "pending": "",
+            "reason": "",
+            "role": "目录",
+            "source": "list"
+          }
+        ],
+        "listed": "live",
+        "listedCount": 2,
+        "listedReason": "",
+        "maxCandidates": 3,
+        "note": "试了 2 个候选：过 2 / 没过 0 / 没能验 0",
+        "skipped": [
+          {
+            "reason": "这一档没有配置模型名，也没有可回落的通道模型",
+            "role": "主"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点）",
+            "role": "看图"
+          },
+          {
+            "reason": "这一档没有配置模型名；而且这一档目前没有消费者（尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用）",
+            "role": "轻量"
+          }
+        ],
+        "summary": {
+          "failed": 0,
+          "passed": 2,
+          "tried": 2,
+          "unverified": 0
+        }
+      }
+    },
+    {
+      "id": "f 档位实况 1",
+      "group": "F-摘要与档位",
+      "kind": "roles",
+      "input": {
+        "channelModel": "",
+        "env": {}
+      },
+      "reading": [
+        {
+          "configured": null,
+          "consumer": "出报告与追问（`stragent_generate_report` / `stragent_ask_followup` 走的就是这一档）",
+          "effective": null,
+          "env": "STEPX_MODEL_PRIMARY",
+          "hasConsumer": true,
+          "id": "primary",
+          "pending": "",
+          "role": "主",
+          "source": "none",
+          "written": false
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_VISION",
+          "hasConsumer": false,
+          "id": "vision",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "none",
+          "written": false
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_LIGHT",
+          "hasConsumer": false,
+          "id": "light",
+          "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+          "role": "轻量",
+          "source": "none",
+          "written": false
+        }
+      ]
+    },
+    {
+      "id": "f 档位实况 2",
+      "group": "F-摘要与档位",
+      "kind": "roles",
+      "input": {
+        "channelModel": "",
+        "env": {
+          "STEPX_MODEL_PRIMARY": "m1"
+        }
+      },
+      "reading": [
+        {
+          "configured": "m1",
+          "consumer": "出报告与追问（`stragent_generate_report` / `stragent_ask_followup` 走的就是这一档）",
+          "effective": "m1",
+          "env": "STEPX_MODEL_PRIMARY",
+          "hasConsumer": true,
+          "id": "primary",
+          "pending": "",
+          "role": "主",
+          "source": "role",
+          "written": true
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_VISION",
+          "hasConsumer": false,
+          "id": "vision",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "none",
+          "written": false
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_LIGHT",
+          "hasConsumer": false,
+          "id": "light",
+          "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+          "role": "轻量",
+          "source": "none",
+          "written": false
+        }
+      ]
+    },
+    {
+      "id": "f 档位实况 3",
+      "group": "F-摘要与档位",
+      "kind": "roles",
+      "input": {
+        "channelModel": "chan-1",
+        "env": {
+          "STEPX_MODEL_PRIMARY": ""
+        }
+      },
+      "reading": [
+        {
+          "configured": null,
+          "consumer": "出报告与追问（`stragent_generate_report` / `stragent_ask_followup` 走的就是这一档）",
+          "effective": "chan-1",
+          "env": "STEPX_MODEL_PRIMARY",
+          "hasConsumer": true,
+          "id": "primary",
+          "pending": "",
+          "role": "主",
+          "source": "channel",
+          "written": false
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_VISION",
+          "hasConsumer": false,
+          "id": "vision",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "none",
+          "written": false
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_LIGHT",
+          "hasConsumer": false,
+          "id": "light",
+          "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+          "role": "轻量",
+          "source": "none",
+          "written": false
+        }
+      ]
+    },
+    {
+      "id": "f 档位实况 4",
+      "group": "F-摘要与档位",
+      "kind": "roles",
+      "input": {
+        "channelModel": "chan-1",
+        "env": {
+          "STEPX_MODEL_LIGHT": "l1",
+          "STEPX_MODEL_VISION": "v1"
+        }
+      },
+      "reading": [
+        {
+          "configured": null,
+          "consumer": "出报告与追问（`stragent_generate_report` / `stragent_ask_followup` 走的就是这一档）",
+          "effective": "chan-1",
+          "env": "STEPX_MODEL_PRIMARY",
+          "hasConsumer": true,
+          "id": "primary",
+          "pending": "",
+          "role": "主",
+          "source": "channel",
+          "written": false
+        },
+        {
+          "configured": "v1",
+          "consumer": "",
+          "effective": "v1",
+          "env": "STEPX_MODEL_VISION",
+          "hasConsumer": false,
+          "id": "vision",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "role",
+          "written": true
+        },
+        {
+          "configured": "l1",
+          "consumer": "",
+          "effective": "l1",
+          "env": "STEPX_MODEL_LIGHT",
+          "hasConsumer": false,
+          "id": "light",
+          "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+          "role": "轻量",
+          "source": "role",
+          "written": true
+        }
+      ]
+    },
+    {
+      "id": "f 档位实况 5",
+      "group": "F-摘要与档位",
+      "kind": "roles",
+      "input": {
+        "channelModel": "",
+        "env": {
+          "STEPX_MODEL_PRIMARY": "  两边空白也算没写  "
+        }
+      },
+      "reading": [
+        {
+          "configured": "两边空白也算没写",
+          "consumer": "出报告与追问（`stragent_generate_report` / `stragent_ask_followup` 走的就是这一档）",
+          "effective": "两边空白也算没写",
+          "env": "STEPX_MODEL_PRIMARY",
+          "hasConsumer": true,
+          "id": "primary",
+          "pending": "",
+          "role": "主",
+          "source": "role",
+          "written": true
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_VISION",
+          "hasConsumer": false,
+          "id": "vision",
+          "pending": "T-MIKA-2（图片 / 截图表格导入）——在这一条动线接上模型之前，这一档没有任何调用点",
+          "role": "看图",
+          "source": "none",
+          "written": false
+        },
+        {
+          "configured": null,
+          "consumer": "",
+          "effective": null,
+          "env": "STEPX_MODEL_LIGHT",
+          "hasConsumer": false,
+          "id": "light",
+          "pending": "尚未立项（候选消费者：把本轮小结改写成人话的那一步）——没有调用点，配了也不会有人用",
+          "role": "轻量",
+          "source": "none",
+          "written": false
+        }
+      ]
+    },
+    {
+      "id": "f 摘要只出计数",
+      "group": "F-摘要与档位",
+      "kind": "summary",
+      "input": {
+        "run": {
+          "at": 1700000000000,
+          "listed": "live",
+          "maxCandidates": 3,
+          "summary": {
+            "failed": 1,
+            "passed": 1,
+            "tried": 3,
+            "unverified": 1
+          }
+        }
+      },
+      "reading": {
+        "at": 1700000000000,
+        "failed": 1,
+        "listed": "live",
+        "maxCandidates": 3,
+        "passed": 1,
+        "tried": 3,
+        "unverified": 1
+      }
+    },
+    {
+      "id": "f 没跑过就是 null",
+      "group": "F-摘要与档位",
+      "kind": "summary",
+      "input": {
+        "run": null
+      },
+      "reading": null
+    },
+    {
+      "id": "g Bearer 形状",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "",
+        "textIn": "header: Bearer ABCD1234xyz"
+      },
+      "reading": "header: Bearer ***"
+    },
+    {
+      "id": "g sk 形状",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "",
+        "textIn": "用了 sk-ABCDEFGHIJKLMNOP 这一枚"
+      },
+      "reading": "用了 sk-*** 这一枚"
+    },
+    {
+      "id": "g 会话票据留名字",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "",
+        "textIn": "DSESSIONID=abcdef123456 过期"
+      },
+      "reading": "DSESSIONID=*** 过期"
+    },
+    {
+      "id": "g 自家 Key 短于四位也换",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "abc",
+        "textIn": "鉴权失败 abc 被拒"
+      },
+      "reading": "鉴权失败 *** 被拒"
+    },
+    {
+      "id": "g 会话 cookie 值不足四位不抹",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "",
+        "textIn": "authorization=ab 之后还有话"
+      },
+      "reading": "authorization=ab 之后还有话"
+    },
+    {
+      "id": "g 没有凭据原样过",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "",
+        "textIn": "服务商回了 502，重试即可"
+      },
+      "reading": "服务商回了 502，重试即可"
+    },
+    {
+      "id": "g Key 出现在回显里",
+      "group": "G-脱敏",
+      "kind": "redact",
+      "input": {
+        "keyIn": "sk-AAAAAAAAAAAAAAAA",
+        "textIn": "body echoed: sk-AAAAAAAAAAAAAAAA and Bearer BBBBBBBBBBBB"
+      },
+      "reading": "body echoed: *** and Bearer ***"
+    },
+    {
+      "id": "g 长文本截到二百二",
+      "group": "G-脱敏",
+      "kind": "safeReason",
+      "input": {
+        "textIn": "x yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      },
+      "reading": {
+        "length": 220,
+        "reason": "x yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      }
+    }
+  ]
+}

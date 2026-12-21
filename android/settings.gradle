@@ -1,0 +1,42 @@
+// DataInsight 安卓端 Gradle 工程（D3-D-032：照搬 Plutrol mobile-src/app/app-android 的形态）
+//
+// 镜像三处（照搬 Plutrol）：
+//   1) pluginManagement / dependencyResolutionManagement 都走 aliyun 镜像（国内网络可达优先）；
+//   2) repositoriesMode = FAIL_ON_PROJECT_REPOS —— 模块里不许自己加仓库，只有一处能加；
+//   3) 版本一律进 gradle/libs.versions.toml（版本目录），构建文件里只写别名。
+pluginManagement {
+    repositories {
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        google(); mavenCentral(); gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        google(); mavenCentral()
+    }
+}
+rootProject.name = "DataInsight"
+include(":app")
+// 步 5.5（2026-11-23）：macrobenchmark 单独成模块（com.android.test，targetProjectPath=:app）；
+// 它不进 APK，只产基线读数。设备段依赖现成的 emulator-5554 窗口。
+include(":benchmark")
+
+// T-AGENT-CORE-1（P0）：str-agent 以 Gradle 组合构建引入，app 只消费 `com.stragent:str-agent`
+// （它以 api 带出 core）；data / host / engine-duckdb / bench 不进 app 的依赖图（Android 无对应运行时）。
+// 目录缺失就当场失败：不许静默退回、也不许出一个没有 agent core 的包。
+def strAgentDir = file(providers.gradleProperty("strAgentDir").getOrElse("../../agent/str-agent"))
+if (!new File(strAgentDir, "settings.gradle.kts").isFile()) {
+    throw new GradleException("str-agent 组合构建目录缺失：${strAgentDir}（用 -PstrAgentDir=<路径> 指定兄弟仓）")
+}
+includeBuild(strAgentDir) {
+    // 对方根项目与子模块同名同坐标（都是 com.stragent:str-agent:1.1.0）⇒ 自动替换会报"not unique in composite"。
+    // 显式指到子模块 :str-agent（插件契约所在），根项目只是聚合壳。红件 android/build/ac-compile-1.txt 留号。
+    dependencySubstitution {
+        substitute(module("com.stragent:str-agent")).using(project(":str-agent"))
+    }
+}

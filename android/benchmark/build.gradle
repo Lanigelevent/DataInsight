@@ -1,0 +1,32 @@
+// 步 5.5（2026-11-23）：macrobenchmark 模块（com.android.test，targetProjectPath=:app）。
+// 它只产基线读数，不进 APK；依赖都钉在本机 Gradle 缓存已有的版本（离线可跑）。
+plugins {
+    /* 不带版本：根构建已把 AGP 放上 classpath（application 插件同一套 jar 里就有 com.android.test），
+     * 再带 version 会被 Gradle 判成"classpath 上已有未知版本"而拒跑——本批首跑真红（a-55-build-1.log）。 */
+    id 'com.android.test'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'zcx.datainsight.benchmark'
+    compileSdk 34
+    defaultConfig {
+        minSdk 26
+        targetSdk 34
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // 基线只在登记过的模拟器上取（debug 包）：EMULATOR/DEBUGGABLE 是两类已知警告，
+        // macrobenchmark 默认把它们当错误拒跑。压掉的是"环境类别"这一层，不是任何读数。
+        testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR,DEBUGGABLE"
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    targetProjectPath = ":app"
+    // macrobenchmark 由自身 instrumentation 进程驱动 target app（官方要求的组合开关）。
+    experimentalProperties["android.experimental.self-instrumenting"] = true
+}
+
+dependencies {
+    implementation libs.benchmark.macro.junit4
+    implementation libs.androidx.test.ext.junit
+    implementation libs.junit
+}

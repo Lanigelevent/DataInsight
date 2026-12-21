@@ -1,0 +1,614 @@
+From ef0cc99a71b000ec8099bdbbf9a431d61baf185e Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Sun, 13 Dec 2026 12:00:00 +0800
+Subject: [PATCH] feat(core): report evidence brief + text review/summarizer
+ hardening
+
+---
+ .../com/stragent/core/ai/TextChunker.kt       |  15 ++
+ .../kotlin/com/stragent/core/ai/TextReview.kt |  91 ++++++++-
+ .../com/stragent/core/ai/TextSummarizer.kt    | 175 +++++++++++++++---
+ .../core/brief/ReportEvidenceBrief.kt         |  17 ++
+ .../com/stragent/core/ai/TextReviewTest.kt    |  27 ++-
+ .../stragent/core/ai/TextSummarizerTest.kt    |  27 +++
+ .../core/brief/ReportEvidenceBriefTest.kt     |  27 +++
+ .../stragent/agent/plugin/StrAgentPlugin.kt   |   2 +-
+ .../agent/plugin/StrAgentPluginTest.kt        |  16 ++
+ 9 files changed, 363 insertions(+), 34 deletions(-)
+ create mode 100644 core/src/main/kotlin/com/stragent/core/brief/ReportEvidenceBrief.kt
+ create mode 100644 core/src/test/kotlin/com/stragent/core/brief/ReportEvidenceBriefTest.kt
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextChunker.kt b/core/src/main/kotlin/com/stragent/core/ai/TextChunker.kt
+index 90c38b0..5c2d8ea 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextChunker.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextChunker.kt
+@@ -116,6 +116,21 @@ object TextChunker {
+         return mergeFragments(chunks, normalized.associateBy { it.index })
+     }
+ 
++    /** 失败块按段边界一分为二；单段块不拆，返回空表交给调用方保留失败事实。 */
++    fun splitHalves(chunk: TextChunk): List<TextChunk> {
++        if (chunk.segmentIndexes.size < 2) return emptyList()
++        val mid = (chunk.segmentIndexes.size + 1) / 2
++        val first = chunk.segmentIndexes.take(mid)
++        val second = chunk.segmentIndexes.drop(mid)
++        val firstStart = chunk.text.indexOf("${first.first()}. ")
++        val secondStart = chunk.text.indexOf("${second.first()}. ", firstStart + 1)
++        if (firstStart < 0 || secondStart < 0) return emptyList()
++        return listOf(
++            chunk.copy(text = chunk.text.substring(firstStart, secondStart).trim(), segmentIndexes = first),
++            chunk.copy(text = chunk.text.substring(secondStart).trim(), segmentIndexes = second),
++        )
++    }
++
+     /**
+      * 短群合并（T-104）：表格密集文档中，每张表投影 flush 会把段落群打断成小群
+      * （实测：18 表文档聚合出 84 块，大量 <1K 字碎片）——相邻**非投影**块若合计
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index 1aa601a..f6dff03 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -16,6 +16,9 @@ import com.stragent.core.semantic.SemanticTerm
+ import com.stragent.core.semantic.semanticBlock
+ import com.stragent.core.verify.verifyReport
+ 
++private const val MAX_SECTION_POINTS = 12
++private const val MIN_SECTION_BODY_CHARS = 20
++
+ /**
+  * 综述报告（T-096）：text/mixed 数据集的报告生成分支——要点 map（与 TextSummarizer 同源）+
+  * 自适应篇幅 + 程序定章节骨架 + 逐章生成 + claim 级门禁。
+@@ -88,6 +91,8 @@ internal fun generateTextReview(
+     val points = mapInputs.flatMap { c -> mapped.pointsByChunk[c.index]?.points ?: emptyList() }
+     val keyNumbers = mapInputs.flatMap { c -> mapped.pointsByChunk[c.index]?.keyNumbers ?: emptyList() }.distinct()
+     val failedChunks = mapped.failedChunks
++    val materialIssues = mutableListOf<String>()
++    if (failedChunks.isNotEmpty()) materialIssues += "材料不完整：要点提取失败块 $failedChunks，不得视为完整分析"
+ 
+     // ---- 混合材料：表格 brief 双轨并入（数字白名单由门禁 brief 全文自动承载） ----
+     val tableBrief = if (dataset.rows.isNotEmpty()) com.stragent.core.brief.buildDatasetBrief(dataset, prefs) else ""
+@@ -166,8 +171,23 @@ internal fun generateTextReview(
+         val overviewChars = (targetChars * w.overview).toInt()
+         sections += Triple("概述", gateBrief, (overviewChars * ta(overviewChars)).toInt()) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+         val groupSize = ReportLib.depthGroupSize(depth)
+-        val chunkGroups = mapInputs.chunked(groupSize)
+-        for ((gi, g) in chunkGroups.withIndex()) {
++        val chunkGroups = mutableListOf<List<TextChunk>>()
++        for (base in mapInputs.chunked(groupSize)) {
++            var current = mutableListOf<TextChunk>()
++            var pointCount = 0
++            for (chunk in base) {
++                val count = mapped.pointsByChunk[chunk.index]?.points?.size ?: 0
++                if (current.isNotEmpty() && pointCount + count > MAX_SECTION_POINTS) {
++                    chunkGroups += current
++                    current = mutableListOf()
++                    pointCount = 0
++                }
++                current += chunk
++                pointCount += count
++            }
++            if (current.isNotEmpty()) chunkGroups += current
++        }
++        for (g in chunkGroups) {
+             val segs = g.flatMap { it.segmentIndexes }
+             val pts = g.flatMap { c -> mapped.pointsByChunk[c.index]?.points ?: emptyList() }
+             val user = buildString {
+@@ -181,7 +201,8 @@ internal fun generateTextReview(
+                 append("\n\n本章只写「内容要点（段 ").append(segs.first()).append("-").append(segs.last()).append("）」部分。") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+             }
+             val ptsChars = (targetChars * w.points / chunkGroups.size).toInt()
+-            sections += Triple("内容要点（段 ${segs.first()}-${segs.last()}）", user, (ptsChars * ta(ptsChars)).toInt()) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            val sectionChars = if (pts.isEmpty()) 0 else (ptsChars * ta(ptsChars)).toInt()
++            sections += Triple("内容要点（段 ${segs.first()}-${segs.last()}）", user, sectionChars) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+         }
+         if (keyNumbers.isNotEmpty() || tableBrief.isNotEmpty()) {
+             val user = buildString {
+@@ -199,10 +220,16 @@ internal fun generateTextReview(
+         )
+ 
+         val parts = mutableListOf<String>()
++        val incompleteSections = mutableListOf<String>()
+         var ci = 0
+         for ((title, user, chars) in sections) {
+             ci++
+             if (cancelSignal()) throw GenerationCancelled()
++            if (chars == 0) {
++                parts += "## $title\n\n本章要点提取失败，材料未完整分析。"
++                incompleteSections += title
++                continue
++            }
+             onStage?.invoke("撰写", ChapterProgress(ci, sections.size, title)) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+             val msgs = listOf(
+                 "system" to system,
+@@ -212,7 +239,7 @@ internal fun generateTextReview(
+             val result = try {
+                 chatStep(
+                     llm, model, msgs,
+-                    ChatOptions(temperature = 0.7, maxTokens = (chars * 3).coerceAtLeast(900), targetChars = chars),
++                    ChatOptions(temperature = 0.7, maxTokens = (chars * 6).coerceAtLeast(2400), targetChars = chars),
+                     onToken = throttle?.let { t -> { token: String -> t.onToken(token) } },
+                     cancelSignal = cancelSignal,
+                 )
+@@ -220,7 +247,17 @@ internal fun generateTextReview(
+                 throttle?.flush()
+             }
+             tokens += result.totalTokens
+-            parts += result.content
++            var sectionText = result.content
++            if (result.truncated || sectionIncomplete(sectionText, chars)) {
++                val repaired = repairSection(llm, model, system, user, sectionText, chars, cancelSignal)
++                tokens += repaired.totalTokens
++                sectionText += repaired.content
++                if (repaired.truncated || sectionIncomplete(sectionText, chars)) incompleteSections += title
++            }
++            parts += sectionText
++        }
++        if (incompleteSections.isNotEmpty()) {
++            materialIssues += "报告章节不完整：${incompleteSections.joinToString("、")}，不得视为完整分析"
+         }
+         reportText = parts.joinToString("\n\n")
+         chapterList = sections.map { it.first to it.third }
+@@ -251,9 +288,9 @@ internal fun generateTextReview(
+         hardTotal = gate.hardIssues + anchorIssues.size + (if (lenHard) 1 else 0) + (if (audit.hard) 1 else 0)
+         auditNotes.clear()
+         audit.issues.forEach { auditNotes.add("写作审计：${it.detail}") } // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-        gateIssues = issues
++        gateIssues = issues + materialIssues
+         if (hardTotal == 0 || revisions >= 2) {
+-            gateFailed = hardTotal > 0
++            gateFailed = hardTotal > 0 || materialIssues.isNotEmpty()
+             break
+         }
+         // 修订：把问题清单回灌重写
+@@ -267,7 +304,10 @@ internal fun generateTextReview(
+         )
+         val revised = chatStep(llm, model, reviseMsgs, ChatOptions(temperature = 0.5, maxTokens = (targetChars * 3).coerceAtLeast(1200)))
+         tokens += revised.totalTokens
+-        if (revised.content.isBlank()) break // 修订失败：保留现稿带标记交稿（不丢稿） // lint:allow zh-first（注释中文规则盲区）
++        if (revised.content.isBlank()) {
++            gateFailed = true
++            break
++        } // 修订失败：保留现稿带标记交稿（不丢稿）
+         current = revised.content
+     }
+ 
+@@ -305,7 +345,7 @@ internal fun generateTextReview(
+         targetChars = targetChars,
+         actualChars = countReportChars(current),
+         chapters = chapterList,
+-        qualityNotes = auditNotes + semanticNotes + judgeNotes,
++        qualityNotes = auditNotes + materialIssues + semanticNotes + judgeNotes,
+         gateFailed = gateFailed,
+         gateIssues = gateIssues,
+         gateRevisions = revisions,
+@@ -313,6 +353,39 @@ internal fun generateTextReview(
+     )
+ }
+ 
++private fun sectionIncomplete(text: String, targetChars: Int): Boolean {
++    val trimmed = text.trim()
++    if (trimmed.isEmpty()) return true
++    val lastLine = trimmed.lineSequence().lastOrNull { it.isNotBlank() }?.trim().orEmpty()
++    if (lastLine.startsWith("#")) return true
++    if (trimmed.length < minOf(targetChars, MIN_SECTION_BODY_CHARS)) return true
++    val last = lastLine.lastOrNull() ?: return true
++    return last.isLetterOrDigit() || last == ':' || last == '：'
++}
++
++private fun repairSection(
++    llm: LlmClient,
++    model: String,
++    system: String,
++    user: String,
++    original: String,
++    targetChars: Int,
++    cancelSignal: () -> Boolean,
++): ChatResult {
++    val tail = original.takeLast(120)
++    val messages = listOf(
++        "system" to system,
++        "user" to user,
++        "assistant" to original,
++        "user" to "上一份正文不完整或过短。请从断点“$tail”继续完成本章，不要重复已有内容，不要解释，直接输出续写正文；若原文已完整但过短，继续补充要点。",
++    )
++    return chatStep(
++        llm, model, messages,
++        ChatOptions(temperature = 0.7, maxTokens = (targetChars * 6).coerceAtLeast(2400), targetChars = targetChars),
++        cancelSignal = cancelSignal,
++    )
++}
++
+ /** 引用锚点有效性：报告中「段 N」必须落在 1..segmentCount（越界 = 硬问题） */
+ fun anchorIssuesOf(report: String, segmentCount: Int): List<String> {
+     if (segmentCount <= 0) return emptyList()
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+index 4d43a54..e6c5440 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+@@ -289,6 +289,41 @@ internal fun mapChunkPoints(
+             kv?.put(cachePrefix + chunkHash(chunk.text), encodeChunkPoints(pts))
+         }
+     }
++    if (failed.isNotEmpty()) {
++        val byIndex = mapInputs.associateBy { it.index }
++        val retryByOriginal = failed.mapNotNull { index ->
++            TextChunker.splitHalves(byIndex.getValue(index)).takeIf { it.isNotEmpty() }?.let { index to it }
++        }.toMap()
++        val retryInputs = retryByOriginal.values.flatten()
++        val retryResults = Parallel.mapLimitedCollecting(retryInputs, cancelSignal = cancelSignal) { chunk ->
++            try {
++                summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
++            } catch (cancelled: GenerationCancelled) {
++                if (cancelSignal()) throw cancelled
++                null
++            }
++        }
++        var cursor = 0
++        val recovered = mutableSetOf<Int>()
++        for ((original, halves) in retryByOriginal) {
++            val results = retryResults.drop(cursor).take(halves.size)
++            cursor += halves.size
++            if (results.all { it.isSuccess && it.getOrNull() != null }) {
++                val parts = results.mapNotNull { it.getOrNull() }
++                val merged = ChunkPoints(
++                    points = parts.flatMap { it.points }.distinctBy { p -> p.text to p.quote to p.segmentIndex },
++                    keyNumbers = parts.flatMap { it.keyNumbers }.distinct(),
++                    summary = parts.map { it.summary }.filter { it.isNotBlank() }.joinToString("\n"),
++                    totalTokens = parts.sumOf { it.totalTokens },
++                )
++                pointsByChunk[original] = merged
++                totalTokens += merged.totalTokens
++                kv?.put(cachePrefix + chunkHash(byIndex.getValue(original).text), encodeChunkPoints(merged))
++                recovered += original
++            }
++        }
++        failed.removeAll(recovered)
++    }
+     return TextMapPhase(pointsByChunk, failed, totalTokens)
+ }
+ 
+@@ -351,7 +386,7 @@ private fun summarizeChunk(
+             val result = chatStep(
+                 llm, model,
+                 listOf("system" to system, "user" to user),
+-                ChatOptions(maxTokens = 1600),
++                ChatOptions(maxTokens = 4096),
+                 cancelSignal = cancelSignal,
+             )
+             val pts = parseChunkPoints(result.content)
+@@ -371,29 +406,117 @@ private fun summarizeChunk(
+  */
+ internal fun parseChunkPoints(jsonText: String): ChunkPoints {
+     val text = stripCodeFence(jsonText)
+-    val obj = kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+-        ?: throw IllegalStateException("要点 JSON 不是对象")
+-    fun str(o: kotlinx.serialization.json.JsonObject?, key: String): String? =
+-        (o?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+-    fun intOf(el: kotlinx.serialization.json.JsonElement?): Int? =
+-        when (el) {
+-            is kotlinx.serialization.json.JsonPrimitive -> el.content.toIntOrNull()
+-            else -> null
+-        }
++    val obj = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull()
++    if (obj != null) return parseChunkPointsObject(obj)
++    return recoverChunkPoints(text)
++}
++
++private fun parseChunkPointsObject(obj: kotlinx.serialization.json.JsonObject): ChunkPoints {
+     val points = (obj["points"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+-        .mapNotNull { item ->
+-            val o = item as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+-            val t = str(o, "text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+-            TextPoint(
+-                text = t,
+-                quote = str(o, "quote") ?: "",
+-                segmentIndex = intOf(o["segment"]) ?: 1,
+-            )
+-        }
++        .mapNotNull { parsePointObject(it as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null) }
+     val keyNumbers = (obj["keyNumbers"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+         .mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { s -> s.isNotBlank() } }
+-    val totalTokens = intOf(obj["totalTokens"]) ?: 0
+-    return ChunkPoints(points, keyNumbers, str(obj, "summary") ?: "", totalTokens)
++    return ChunkPoints(points, keyNumbers, jsonString(obj, "summary") ?: "", jsonInt(obj["totalTokens"]) ?: 0)
++}
++
++private fun parsePointObject(o: kotlinx.serialization.json.JsonObject): TextPoint? {
++    val text = jsonString(o, "text")?.takeIf { it.isNotBlank() } ?: return null
++    return TextPoint(text, jsonString(o, "quote") ?: "", jsonInt(o["segment"]) ?: 1)
++}
++
++private fun jsonString(o: kotlinx.serialization.json.JsonObject, key: String): String? =
++    (o[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
++
++private fun jsonInt(el: kotlinx.serialization.json.JsonElement?): Int? =
++    (el as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
++
++/** 截断 JSON 至少保留已完整闭合的 point 对象与字符串字段，不把整块读入失败。 */
++private fun recoverChunkPoints(text: String): ChunkPoints {
++    val points = jsonArraySlice(text, "points")?.let(::completeJsonObjects)?.mapNotNull { raw ->
++        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject }
++            .getOrNull()?.let(::parsePointObject)
++    }.orEmpty()
++    val keyNumbers = jsonArraySlice(text, "keyNumbers")?.let { slice ->
++        JSON_STRING.findAll(slice).mapNotNull { match ->
++            runCatching { kotlinx.serialization.json.Json.parseToJsonElement(match.value) as? kotlinx.serialization.json.JsonPrimitive }
++                .getOrNull()?.content?.takeIf { it.isNotBlank() }
++        }
++    }.orEmpty().distinct().toList()
++    val summary = jsonStringField(text, "summary").orEmpty()
++    val totalTokens = Regex("\"totalTokens\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
++    if (points.isEmpty() && keyNumbers.isEmpty() && summary.isBlank()) {
++        throw IllegalStateException("要点 JSON 不完整且没有可恢复内容")
++    }
++    return ChunkPoints(points, keyNumbers, summary, totalTokens)
++}
++
++private val JSON_STRING = Regex("\"(?:\\\\.|[^\"\\\\])*\"")
++
++private fun jsonStringField(text: String, key: String): String? =
++    Regex("\"${Regex.escape(key)}\"\\s*:\\s*($JSON_STRING)").find(text)?.groupValues?.get(1)?.let { raw ->
++        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonPrimitive }.getOrNull()?.content
++    }
++
++private fun jsonArraySlice(text: String, key: String): String? {
++    val match = Regex("\"${Regex.escape(key)}\"\\s*:\\s*\\[").find(text) ?: return null
++    val start = match.range.last + 1
++    var depth = 1
++    var inString = false
++    var escaped = false
++    for (i in start until text.length) {
++        val c = text[i]
++        if (inString) {
++            when {
++                escaped -> escaped = false
++                c == '\\' -> escaped = true
++                c == '"' -> inString = false
++            }
++        } else {
++            when (c) {
++                '"' -> inString = true
++                '[' -> depth++
++                ']' -> {
++                    depth--
++                    if (depth == 0) return text.substring(start, i)
++                }
++            }
++        }
++    }
++    return text.substring(start)
++}
++
++private fun completeJsonObjects(arrayText: String): List<String> {
++    val out = mutableListOf<String>()
++    var depth = 0
++    var inString = false
++    var escaped = false
++    var start = -1
++    for (i in arrayText.indices) {
++        val c = arrayText[i]
++        if (inString) {
++            when {
++                escaped -> escaped = false
++                c == '\\' -> escaped = true
++                c == '"' -> inString = false
++            }
++        } else {
++            when (c) {
++                '"' -> inString = true
++                '{' -> {
++                    if (depth == 0) start = i
++                    depth++
++                }
++                '}' -> {
++                    depth--
++                    if (depth == 0 && start >= 0) {
++                        out += arrayText.substring(start, i + 1)
++                        start = -1
++                    }
++                }
++            }
++        }
++    }
++    return out
+ }
+ 
+ /** 剥 markdown 代码围栏并围出 JSON 主体（真实模型常把 JSON 包进 ```json …```） */
+@@ -406,8 +529,14 @@ private fun stripCodeFence(raw: String): String {
+         if (end >= 0) s = s.substring(0, end)
+     }
+     val start = s.indexOf('{')
+-    val last = s.lastIndexOf('}')
+-    return if (start >= 0 && last > start) s.substring(start, last + 1) else s.trim()
++    if (start < 0) return s.trim()
++    val candidate = s.substring(start)
++    val last = candidate.lastIndexOf('}')
++    if (last >= 0) {
++        val enclosed = candidate.substring(0, last + 1)
++        if (runCatching { kotlinx.serialization.json.Json.parseToJsonElement(enclosed) }.isSuccess) return enclosed
++    }
++    return candidate
+ }
+ 
+ private fun reduceOnce(
+diff --git a/core/src/main/kotlin/com/stragent/core/brief/ReportEvidenceBrief.kt b/core/src/main/kotlin/com/stragent/core/brief/ReportEvidenceBrief.kt
+new file mode 100644
+index 0000000..71267db
+--- /dev/null
++++ b/core/src/main/kotlin/com/stragent/core/brief/ReportEvidenceBrief.kt
+@@ -0,0 +1,17 @@
++package com.stragent.core.brief
++
++import com.stragent.core.dataset.Dataset
++
++/**
++ * 报告事后复核用的证据简报：正文段先于表格摘要，避免表格样本标记把正文数字截掉。
++ * 纯表格数据集保持原有简报字节不变。
++ */
++fun buildReportEvidenceBrief(dataset: Dataset): String {
++    val tableBrief = buildDatasetBrief(dataset)
++    val text = dataset.text?.segments?.joinToString("\n") { "${it.index}. ${it.text}" }.orEmpty()
++    if (text.isBlank()) return tableBrief
++    return buildString {
++        append("正文原文（段号）：\n").append(text)
++        append("\n\n表格统计摘要：\n").append(tableBrief)
++    }
++}
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+index b4e46b2..86b1a15 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+@@ -178,6 +178,30 @@ class TextReviewTest {
+         assertTrue(issues[0].contains("段 5"))
+     }
+ 
++    @Test
++    fun `章节截断自动续写且修复后不标记不完整`() {
++        val ds = textDataset(*longSegs(12).toTypedArray())
++        val repairs = java.util.concurrent.atomic.AtomicInteger()
++        val llm = object : LlmClient {
++            override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): PortChatResult {
++                val system = systemOf(messages)
++                val user = messages.lastOrNull { it.first == "user" }?.second.orEmpty()
++                return when {
++                    system.contains("文本分析员") -> PortChatResult(pointsJson, 10)
++                    user.contains("上一份正文不完整") -> {
++                        repairs.incrementAndGet()
++                        PortChatResult("续写完成。" + "补充要点。".repeat(20), 10)
++                    }
++                    system.contains("资深数据分析师") -> PortChatResult("## 概述\n\n半句", 10, truncated = true)
++                    else -> PortChatResult("[]", 10)
++                }
++            }
++        }
++        val out = runReview(ds, llm)
++        assertTrue(repairs.get() > 0, "截断章节没有进入续写修复")
++        assertFalse(out.gateIssues.any { it.contains("报告章节不完整") })
++    }
++
+     // ---------- 负控与守卫 ----------
+ 
+     @Test
+@@ -238,6 +262,7 @@ class TextReviewTest {
+         val out = runReview(ds, llm)
+         val conclCall = llm.calls.last { userOf(it).contains("结论与疑点") }
+         assertTrue(userOf(conclCall).contains("要点提取失败"), "缺口如实写入未答问题材料")
+-        assertFalse(out.gateFailed)
++        assertTrue(out.gateFailed, "材料不完整时不许冒充完整分析通过")
++        assertTrue(out.gateIssues.any { it.contains("材料不完整") })
+     }
+ }
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+index 742655f..020cc6e 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+@@ -491,6 +491,33 @@ class TextSummarizerTest {
+         assertEquals(listOf("9"), parsed.keyNumbers)
+     }
+ 
++    @Test
++    fun `截断 JSON 恢复已完整闭合的要点对象`() {
++        val parsed = parseChunkPoints("""{"points":[{"text":"p1","quote":"q1","segment":1},{"text":"p2","quote":"q2","segment":2}],"keyNumbers":["9"],"summary":"s" """)
++        assertEquals(listOf("p1", "p2"), parsed.points.map { it.text })
++        assertEquals(listOf("9"), parsed.keyNumbers, "actual=${parsed.keyNumbers}")
++        assertEquals("s", parsed.summary)
++    }
++
++    @Test
++    fun `失败块拆分重试后合并要点且不再记失败`() {
++        val content = TextContent(listOf(TextSegment(1, "甲"), TextSegment(2, "乙")))
++        val chunk = TextChunk(0, "1. 甲\n\n2. 乙", listOf(1, 2), false)
++        val llm = object : LlmClient {
++            override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): ChatResult {
++                val user = messages.last().second
++                return when {
++                    user.contains("甲") && user.contains("乙") -> ChatResult("坏 JSON", 10)
++                    user.contains("甲") -> ChatResult(jsonPoints(Triple("甲要点", "甲", 1)), 10)
++                    else -> ChatResult(jsonPoints(Triple("乙要点", "乙", 2)), 10)
++                }
++            }
++        }
++        val phase = mapChunkPoints(llm, "m", listOf(chunk), content, null, null, { false }, null)
++        assertTrue(phase.failedChunks.isEmpty())
++        assertEquals(listOf("甲要点", "乙要点"), phase.pointsByChunk.getValue(0).points.map { it.text })
++    }
++
+     @Test
+     fun `白名单块——allowedNumbersBlock 空与非空`() {
+         assertTrue(allowedNumbersBlock(emptyList()).contains("没有关键数字"))
+diff --git a/core/src/test/kotlin/com/stragent/core/brief/ReportEvidenceBriefTest.kt b/core/src/test/kotlin/com/stragent/core/brief/ReportEvidenceBriefTest.kt
+new file mode 100644
+index 0000000..660bbc6
+--- /dev/null
++++ b/core/src/test/kotlin/com/stragent/core/brief/ReportEvidenceBriefTest.kt
+@@ -0,0 +1,27 @@
++package com.stragent.core.brief
++
++import com.stragent.core.csv.ColumnType
++import com.stragent.core.dataset.Dataset
++import com.stragent.core.dataset.TextContent
++import com.stragent.core.dataset.TextSegment
++import com.stragent.core.verify.verifyReport
++import kotlin.test.Test
++import kotlin.test.assertTrue
++
++class ReportEvidenceBriefTest {
++    @Test
++    fun `正文数字进入复核简报且表外数字仍未溯源`() {
++        val dataset = Dataset(
++            name = "混合材料",
++            importedAt = 1,
++            columns = listOf("项目", "数值"),
++            rows = listOf(listOf("甲", "45")),
++            columnTypes = listOf(ColumnType.TEXT, ColumnType.NUMBER),
++            text = TextContent(listOf(TextSegment(1, "正文目标为 123.4，监测频率见段 2。"))),
++        )
++        val brief = buildReportEvidenceBrief(dataset)
++        assertTrue(brief.contains("123.4"))
++        assertTrue(verifyReport("正文目标为 123.4（段 1）。", brief).unsourced.isEmpty())
++        assertTrue(verifyReport("正文目标为 999（段 1）。", brief).unsourced.isNotEmpty())
++    }
++}
+diff --git a/str-agent/src/main/kotlin/com/stragent/agent/plugin/StrAgentPlugin.kt b/str-agent/src/main/kotlin/com/stragent/agent/plugin/StrAgentPlugin.kt
+index 2e03b14..cdff055 100644
+--- a/str-agent/src/main/kotlin/com/stragent/agent/plugin/StrAgentPlugin.kt
++++ b/str-agent/src/main/kotlin/com/stragent/agent/plugin/StrAgentPlugin.kt
+@@ -200,7 +200,7 @@ class StrAgentPlugin : HostPlugin {
+                     ?: return PluginResponse(false, error = "review 需要 payload[\"dataset\"]: Dataset") // lint:allow zh-first（用户面中文输出，D19/D21 语言定位）
+                 val report = request.payload["report"] as? String
+                     ?: return PluginResponse(false, error = "review 需要 payload[\"report\"]: String（要复核的报告全文）") // lint:allow zh-first（用户面中文输出，D19/D21 语言定位）
+-                val v = com.stragent.core.verify.verifyReport(report, com.stragent.core.brief.buildDatasetBrief(ds))
++                val v = com.stragent.core.verify.verifyReport(report, com.stragent.core.brief.buildReportEvidenceBrief(ds))
+                 PluginResponse(true, mapOf(
+                     "checked" to v.checked,
+                     "briefNumbers" to v.briefNumbers,
+diff --git a/str-agent/src/test/kotlin/com/stragent/agent/plugin/StrAgentPluginTest.kt b/str-agent/src/test/kotlin/com/stragent/agent/plugin/StrAgentPluginTest.kt
+index 14ff484..2045988 100644
+--- a/str-agent/src/test/kotlin/com/stragent/agent/plugin/StrAgentPluginTest.kt
++++ b/str-agent/src/test/kotlin/com/stragent/agent/plugin/StrAgentPluginTest.kt
+@@ -124,6 +124,22 @@ class StrAgentPluginTest {
+         assertTrue((good.payload["checked"] as Int) >= 3, "至少核对三个数：" + good.payload.toString())
+     }
+ 
++    @Test
++    fun `review dispatch——混合材料正文数字也进入证据简报`() {
++        val plugin = installed()
++        val ds = datasetOf().copy(
++            text = com.stragent.core.dataset.TextContent(
++                listOf(com.stragent.core.dataset.TextSegment(1, "正文监测目标为 123.4。")),
++            ),
++        )
++        val response = plugin.invoke(PluginRequest("review", mapOf(
++            "dataset" to ds,
++            "report" to "正文监测目标为 123.4（段 1），表格华东销售额 1000。",
++        )))
++        assertTrue(response.ok, response.error ?: "")
++        assertEquals(true, response.payload["passed"], response.payload.toString())
++    }
++
+     @Test
+     fun `host load and unload lifecycle`() {
+         val host = StrAgentHost(
+-- 
+2.56.1.windows.1
+

@@ -1,0 +1,35 @@
+# 导出基准是**逐字节对账**的对象：md/html/csv/tsv/json 按字节比、docx/xlsx 按"入口 + 逐格"比。
+# 仓库开着 core.autocrlf 时，检出会把文本文件换成 CRLF，而 Kotlin 侧产出的是 LF
+# ——新克隆上 ExportParityTest 会假红（"改前那份"其实已经被检出改写了）。
+# 所以这一整个目录按二进制处理：入库与检出都不做行尾转换，字节即证据。
+android/app/src/test/resources/export-baseline/** -text
+
+# 批 CT-0b 的导入夹具与两本账是同一类东西：`LocalImportParityTest` 拿**夹具原始字节**的 sha 与账里
+# 登记的 sha 逐字节比。实测（`git cat-file blob HEAD:…` 对比工作区）：31 份里 16 份经行尾过滤器换了字节，
+# `blank.txt` 更狠——工作区 8 字节（一个 CRLF 混一个 LF）入库只剩 7 字节，两种口径都对不上登记值，
+# 于是新克隆上这条对账**必然假红**（红的是"夹具被改过"，而没人改过它）。按同一条既有口径处理：
+# 入库与检出都不做行尾转换，字节即证据。
+android/app/src/test/resources/import-fixture/** -text
+android/app/src/test/resources/import-divergence/** -text
+android/app/src/test/resources/import-baseline/** -text
+# 批 S4-A 的夹具矩阵（外部构造的坏文件 / 首表为空 / ragged / GBK / 数值文本）：与上面几本账同类，
+# 字节即证据——行尾过滤器把 GBK 夹具换一遍字节，本机与引擎就可能在"同一份夹具"上读出不同形状。
+android/app/src/test/resources/import-matrix/** -text
+# MA-2.4 评测：冻结基线含夹具逐字节 digest，CI 的 core.autocrlf 检出会把 golden/eval 夹具换成 CRLF，
+# 导致 EvalBaselineTest 在干净克隆上假红。与上面几本账同口径：字节即证据，不做行尾转换。
+android/app/src/test/resources/golden/** -text
+android/app/src/test/resources/eval-tasks/** -text
+android/app/src/test/resources/eval-baseline/** -text
+
+# 批 CT-1-b 的 Studio 协议金标与上面两本账同类：StudioLoginParityTest 与 ci-probe 的
+# studio-protocol-parity 都拿它逐字对账（文案是判据的一部分）。行尾过滤器改写一个字节，
+# 新克隆上就会假红。入库与检出都不做行尾转换，字节即证据。
+android/app/src/test/resources/studio-baseline/** -text
+
+# 批 CT-1-c 的会话金标同类：SessionParityTest 与 ci-probe 的 session-store-parity 都拿它逐字对账。
+# 行尾过滤器改写一个字节就会假红，字节即证据。
+android/app/src/test/resources/session-baseline/** -text
+android/app/src/test/resources/model-verify-baseline/** -text
+android/app/src/test/resources/diagnostics-baseline/** -text
+# context-v1 pin 的 git-am 补丁：行尾/空白逐字参与补丁应用与提交 SHA 复现。
+android/patches/str-agent-context-v1.patch -text

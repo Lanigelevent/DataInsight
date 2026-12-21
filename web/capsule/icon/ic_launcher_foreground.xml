@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面图标前景层：白色等距立方体（数据晶格），与 src/assets/logo.svg 同形。
+     108dp 画布的 66dp 安全区内作画，避免被启动器 mask 裁切。
+     三档白色透明度做明暗（顶面 100% / 左面 75% / 右面 50%）——
+     不用彩色面：部分启动器会对前景做单色化，透明度层次在任何模式下都成立。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 顶面 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,42 L78,56 L54,70 L30,56 Z"/>
+    <!-- 左面 -->
+    <path
+        android:fillColor="#BFFFFFFF"
+        android:pathData="M30,56 L54,70 L54,94 L30,80 Z"/>
+    <!-- 右面 -->
+    <path
+        android:fillColor="#7FFFFFFF"
+        android:pathData="M78,56 L54,70 L54,94 L78,80 Z"/>
+    <!-- 顶面晶核 -->
+    <path
+        android:fillColor="#1F242629"
+        android:pathData="M54,49 L66,56 L54,63 L42,56 Z"/>
+</vector>

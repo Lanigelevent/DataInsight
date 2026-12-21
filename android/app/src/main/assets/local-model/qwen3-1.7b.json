@@ -1,0 +1,64 @@
+{
+  "id": "qwen3-1.7b",
+  "name": "Qwen3-1.7B-MNN",
+  "repo": "MNN/Qwen3-1.7B-MNN",
+  "baseUrl": "https://modelscope.cn/models/MNN/Qwen3-1.7B-MNN/resolve/master/",
+  "totalBytes": 1132785852,
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 11343,
+      "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2441,
+      "sha256": "3fb2801e7dcba8b70830738960a7f0ddcfc159c400c94936a684d78441263906"
+    },
+    {
+      "path": "config.json",
+      "bytes": 457,
+      "sha256": "10d7ed81ce99ca30ffe2058c7c7c97db144d266c418ff0cea4a38d7d90a67c71"
+    },
+    {
+      "path": "configuration.json",
+      "bytes": 46,
+      "sha256": "56c362f108bb9f17fc0e7b490b7e8927c03dc4478631b4f771c37728019beaa2"
+    },
+    {
+      "path": "export_args.json",
+      "bytes": 1189,
+      "sha256": "ab08008fd465cd0f6ad896b3b822c996de4bf19ba50b2e316299618c3293eb9f"
+    },
+    {
+      "path": "llm.mnn",
+      "bytes": 1285272,
+      "sha256": "5fc641eb7abd8a884e4697ce121bdd8bd70c03bb86215771776a35bcb3b79fed"
+    },
+    {
+      "path": "llm.mnn.json",
+      "bytes": 3083331,
+      "sha256": "79986f076e2970b128047b32c4e581019ec0095cd35b598aab5dbe759493c08f"
+    },
+    {
+      "path": "llm.mnn.weight",
+      "bytes": 1124274658,
+      "sha256": "0c7e119293d3f50ddc88d6854e3da61e44cfab10f696ea05552a6b03e53dfeb0"
+    },
+    {
+      "path": "llm_config.json",
+      "bytes": 4867,
+      "sha256": "780169eadf2af9c338b6cb4d9c63dbd36b4822a936abd829c7fcb03d59a1d3e9"
+    },
+    {
+      "path": "refresh_metadata.json",
+      "bytes": 10822,
+      "sha256": "6fe22aac2705d1c8b2d0f7e805f29087e983deff3710a2a7bf41ca0374adb62f"
+    },
+    {
+      "path": "tokenizer.mtok",
+      "bytes": 4111426,
+      "sha256": "259f6da772b8c3535a778455f3820f529d8ed8cc8c854d14b799917ed8d319d0"
+    }
+  ]
+}

@@ -1,0 +1,389 @@
+/* =============================================================================
+ * 行业匹配引擎：从数据的列名与取值特征推断它属于哪个行业，
+ * 让「分析偏好」里的行业提示词对上数据本身的领域，而不是靠用户手选碰运气。
+ *
+ * 为什么需要：47 个行业的口径各不相同（金融看同比基期、医疗看再入院率、
+ * 制造看 OEE）。用户选错行业时，提示词会要求分析数据里根本不存在的指标——
+ * 我们已经在 prompt 里加了"没有该字段就明说"的兜底，但那是事后补救；
+ * 在选行业这一步就给出推荐，是事前做对。
+ *
+ * 做法：每个行业一组**列名信号词**（中英文，来自真实数据的常见列名）+
+ * 可选的**取值信号**（某列是否出现特定枚举值）。命中即累计权重，
+ * 取分值最高者；最高分低于阈值时推荐「通用」——宁可不猜，也不乱猜。
+ *
+ * 关键词全部从真实公开数据集的列名归纳，不凭想象编。
+ * ========================================================================== */
+
+import type { IndustryProfile } from './industries'
+
+export type IndustryId = IndustryProfile['id']
+
+export interface IndustryMatch {
+  industryId: IndustryId
+  /** 0–1，越高越有把握 */
+  confidence: number
+  /** 命中的信号词（展示给用户看"为什么推荐这个"） */
+  hits: string[]
+}
+
+/** 需要 2 个以上不同信号命中才推荐具体行业（0.6 ≈ 2/3）；低于此回落「通用」——宁可不猜 */
+/**
+ * 强信号：这些词几乎只属于一个行业，命中任意一个就有充分把握。
+ * 全部从真实数据集的独特列名归纳（'housing_median_age' 只会出现在房价数据里，
+ * 'sharpe' 只会出现在投资组合数据里）。普通信号要 2 个以上才算达标。
+ */
+const STRONG_SIGNALS: Record<IndustryId, string[]> = {
+  general: [],
+  finance: ['ebitda', 'net_income', 'cash_flow', 'ledger', '毛利', '净利', '现金流'],
+  // 'default' 不在强信号里——配置表也有 default 列；靠 loan / deposit / euribor3m 就够
+  banking: ['npl', 'borrower', 'lender', 'mortgage', 'installment', '信用卡', '还款', '授信',
+    'loan', 'deposit', 'euribor3m'],
+  securities: ['sharpe', 'drawdown', 'ticker', 'volatility', 'market_cap', 'dividend', 'etf',
+    '收益率', '回撤', '夏普', '持仓', '市值', '股价'],
+  ecommerce: ['gmv', 'sku', 'aov', 'checkout', '客单价', '转化率', '退货', '类目', 'carat', 'clarity'],
+  fashion: ['apparel', 'garment', 'sell_through', 'stock_ratio', 'markdown', '售罄率', '库销比', '折扣率'],
+  beauty: ['cosmetic', 'skincare', 'serum', 'spf', '美妆', '护肤', '色号'],
+  parenting: ['diaper', 'formula', 'stroller', 'month_age', '奶粉', '纸尿裤', '月龄'],
+  pet: ['catfood', 'dogfood', 'litter', '猫粮', '狗粮', '猫砂', '驱虫'],
+  dining: ['restaurant', 'cuisine', 'waiter', 'smoker', '翻台', '上座率', '堂食'],
+  travel: ['hotel', 'flight', 'airline', 'airport', 'destination', 'itinerary', 'occupancy', 'revpar',
+    'passenger', '酒店', '航班', '入住率', '预订', '目的地', '机票'],
+  saas: ['dau', 'mau', 'churn', 'arpu', 'ltv', 'cac', 'signup', 'activation', 'cohort',
+    '日活', '月活', '留存率', '获客成本', '订阅'],
+  gaming: ['gacha', 'pay_rate', 'guild', '抽卡', '付费率', '公会'],
+  media: ['impression', 'ctr', 'watch_time', 'completion_rate', 'subscriber', '完播率', '曝光量', '粉丝'],
+  telecom: ['imei', 'msisdn', 'mou', 'dou', 'roaming', 'drop_call', '在网', '离网', '套餐', '流量', '基站',
+    'phone', 'internet', 'streaming', 'paperless', 'tenure', 'monthlycharges'],
+  software: ['commit', 'pull_request', 'sprint', 'story_point', 'cycle_time', 'backlog',
+    '迭代', '燃尽', '代码评审', '缺陷密度'],
+  itops: ['incident', 'uptime', 'downtime', 'mttr', 'mtbf', '告警', '工单', '宕机', '可用性'],
+  commeng: ['rsrp', 'rsrq', 'sinr', 'enodeb', 'gnodeb', '邻区', '切换'],
+  manufacturing: ['oee', 'wip', 'bom', 'work_order', 'production_line', 'defect_rate',
+    '良品率', '不良率', '在制品', '工序'],
+  automotive: ['vin', 'mpg', 'horsepower', 'displacement', 'cylinders', 'odometer', 'dealership',
+    '车型', '油耗', '排量', '马力', '进厂'],
+  chemical: ['reactor', 'catalyst', 'feedstock', 'polymer', 'price_spread', '催化剂', '价差'],
+  mechanical: ['cnc', 'lathe', 'milling', 'tolerance', 'tool_wear', '数控', '公差', '夹具'],
+  electrical: ['voltage', 'transformer', 'switchgear', 'breaker', 'insulation', '变压器', '开关柜', '断路器'],
+  energy: ['generation', 'renewable', 'solar', 'nuclear', 'line_loss', 'capacity_factor', 'mwh',
+    '发电', '用电', '电网', '光伏', '线损'],
+  civil: ['foundation', 'concrete', 'steel_rebar', 'formwork', 'curing', 'earthwork',
+    '混凝土', '钢筋', '模板', '浇筑', '土方'],
+  realestate: ['housing_median_age', 'total_rooms', 'floor_area', 'presale', '去化', '户型', '楼盘',
+    '建筑面积', '房源', 'medv', 'ptratio', 'lstat', 'crim', 'nox'],
+  epc: ['epc', 'variation_order', 'progress_payment', 'subcontractor', 'commissioning',
+    '总承包', '签证', '进度款', '分包'],
+  water: ['dam', 'reservoir', 'levee', 'sluice', 'pump_station', 'flood_season',
+    '大坝', '水库', '堤防', '汛期'],
+  geo: ['orthophoto', 'lidar', 'cadastral', 'control_point', '正射', '点云', '宗地', '图幅'],
+  rail: ['metro', 'subway', 'rolling_stock', 'interlocking', 'punctuality', 'viaduct',
+    '地铁', '轻轨', '联锁', '准点'],
+  aerospace: ['spacecraft', 'satellite', 'launch', 'orbit', 'payload', 'rocket', 'thrust', 'avionics', 'telemetry',
+    '航天', '卫星', '发射', '轨道', '载荷', '遥测'],
+  surveillance: ['nvr', 'intrusion', 'access_control', 'perimeter', 'alarm_zone', '门禁', '周界', '布防'],
+  logistics: ['waybill', 'freight', 'carrier', 'picking', 'sorting', 'empty_mileage', 'pallet',
+    'fare', 'tolls', 'pickup', 'dropoff', '运单', '货运', '分拣', '空驶', '托盘', '配送'],
+  trade: ['customs', 'hs_code', 'tariff', 'bill_of_lading', 'letter_of_credit', 'incoterm',
+    '报关', '关税', '提单', '信用证', '结汇'],
+  healthcare: ['patient', 'diagnosis', 'icd', 'admission', 'discharge', 'readmission', 'length_of_stay',
+    'mortality', 'triage', 'outpatient', 'inpatient', 'prescription', 'life_expectancy', 'spending_usd',
+    '患者', '诊断', '门诊', '住院', '再入院', '住院日', '分诊', '处方'],
+  biopharma: ['clinical', 'placebo', 'adverse', 'dosage', 'molecule', 'compound', 'batch_record',
+    '临床', '受试者', '不良事件', '安慰剂', '剂量'],
+  education: ['student', 'course', 'grade', 'exam', 'homework', 'attendance', 'enrollment', 'graduation',
+    'semester', 'gpa', '学生', '课程', '成绩', '考试', '出勤', '招生', '学期', '学分'],
+  // 注意：'score' / 'waiting' / 'pulse' / 'extent' / 'sample' / 'control' / 'subject'
+  // 都**不在**强信号里——它们在教育、体育、游戏、运维数据里同样常见，
+  // 拿它们当强信号会把 ['score','note'] 误判成科研。宁可漏判，不可误判。
+  research: ['species', 'sepal', 'petal', 'bill_length', 'flipper', 'body_mass',
+    'orbital', 'firing_rate', 'coherence', 'diet', 'encoder',
+    '样本', '受试', '显著性', '回归', '方差'],
+  marketing: ['campaign', 'impression', 'click', 'lead', 'cpc', 'cpm', 'cpa', 'roas', 'audience', 'creative',
+    '投放', '线索', '曝光', '跳出'],
+  legal: ['plaintiff', 'defendant', 'court', 'statute', 'litigation', 'settlement', 'judgment', 'arbitration',
+    '原告', '被告', '诉讼', '判决', '仲裁'],
+  government: ['citizen', 'permit', 'license', 'processing_time', 'approval_rate', 'municipal',
+    'complaint', 'satisfaction', 'speeding', 'alcohol', 'not_distracted', 'no_previous', 'ins_premium',
+    'gdp', 'abbrev', '市民', '办件', '许可', '审批', '办结', '政务', '投诉', '满意', '增速', '省市', '省份'],
+  hr: ['employee', 'attrition', 'resign', 'salary', 'compensation', 'performance_rating', 'job_title',
+    'headcount', 'recruit', 'onboarding', 'promotion',
+    '员工', '离职', '入职', '薪资', '薪酬', '绩效', '岗位', '编制', '招聘', '晋升'],
+  consulting: ['benchmark', 'best_practice', 'roadmap', 'okr', 'workstream', 'deliverable', 'maturity',
+    '基准', '最佳实践', '路线图', '交付物', '成熟度'],
+  agriculture: ['crop', 'yield_per_hectare', 'harvest', 'sowing', 'irrigation', 'fertilizer', 'pesticide',
+    'livestock', 'poultry', 'aquaculture', 'cold_chain',
+    '农作物', '收获', '播种', '灌溉', '施肥', '农药', '畜牧', '冷链'],
+  sports: ['athlete', 'tournament', 'league', 'training_load', 'vo2max', 'heart_rate', 'membership',
+    '运动员', '赛事', '联赛', '训练', '心率', '会员'],
+  environment: ['emission', 'pollutant', 'pm25', 'pm10', 'aqi', 'wastewater', 'effluent',
+    'treatment_rate', 'monitoring_station', 'extent',
+    '排放', '污染物', '空气质量', '污水', '处理率', '监测点'],
+  art: ['copyright', 'merchandise', 'box_office', 'exhibition', 'artwork', 'edition', 'royalty',
+    '版权', '授权', '衍生品', '票房', '展览'],
+}
+
+/** 需要 2 个以上不同信号命中才推荐具体行业（0.6 ≈ 2/3）；低于此回落「通用」——宁可不猜 */
+export const MATCH_THRESHOLD = 0.6
+
+/**
+ * 每个行业的列名信号词。词表按"真实数据集里常见的列名 / 字段名"归纳。
+ * 匹配时把列名拆成完整单词（'total_sales' → ['total','sales']），
+ * 信号词必须命中其中一个完整单词——所以 'sales' 能命中 'total_sales'，
+ * 但 'bill' 不会命中 'paperlessbilling'（后者是不可拆的整词）。
+ */
+const INDUSTRY_SIGNALS: Record<IndustryId, string[]> = {
+  general: [],
+
+  // 金融财务：科目 / 利润表 / 现金流
+  finance: ['revenue', 'profit', 'cost', 'expense', 'margin', 'gross', 'net_income', 'ebitda',
+    'cash_flow', 'balance', 'asset', 'liability', 'equity', 'invoice', 'ledger', 'gl',
+    '营收', '收入', '成本', '费用', '利润', '毛利', '净利', '科目', '资产', '负债', '权益', '现金流', '发票', '记账'],
+
+  // 银行保险：借贷 / 存贷 / 理赔
+  banking: ['loan', 'deposit', 'interest', 'credit', 'default', 'npl', 'borrower', 'lender',
+    'mortgage', 'installment', 'overdue', 'principal',
+    '贷款', '存款', '利差', '不良', '信用卡', '还款', '逾期', '本金', '借贷', '放款', '授信'],
+  securities: ['stock', 'ticker', 'sharpe', 'drawdown', 'volatility', 'portfolio', 'holding',
+    'position', 'return', 'yield', 'index', 'etf', 'fund', 'nav', 'open', 'high', 'low', 'close',
+    'volume', 'market_cap', 'dividend', 'bond', 'futures',
+    '股票', '股价', '收益率', '回撤', '波动率', '夏普', '持仓', '市值', '指数', '基金', '证券', '分红', '债券', '期货'],
+
+  // 零售消费
+  ecommerce: ['gmv', 'order', 'sku', 'cart', 'checkout', 'conversion', 'refund', 'buyer',
+    'seller', 'shop', 'store', 'product', 'category', 'quantity_sold', 'aov',
+    '订单', '商品', '销量', '销售额', '转化率', '客单价', '退款', '退货', '店铺', '类目', 'sku'],
+  fashion: ['apparel', 'clothing', 'garment', 'textile', 'size', 'color', 'season', 'collection',
+    'sell_through', 'stock_ratio', 'markdown',
+    '服装', '款式', '尺码', '季节', '售罄', '库销比', '折扣率', '上新', '面料'],
+  beauty: ['cosmetic', 'skincare', 'makeup', 'serum', 'cream', 'shade', 'spf',
+    '美妆', '护肤', '化妆品', '口红', '面霜', '精华', '色号', '复购率', '口碑', '评分'],
+  parenting: ['baby', 'infant', 'diaper', 'formula', 'stroller', 'toy_age', 'month_age',
+    '母婴', '奶粉', '纸尿裤', '婴儿', '幼儿', '月龄', '童装', '玩具', '育儿'],
+  pet: ['pet', 'dog', 'cat', 'catfood', 'dogfood', 'litter', 'vet', 'breed',
+    '宠物', '猫粮', '狗粮', '猫砂', '驱虫', '疫苗', '宠物用品'],
+  dining: ['restaurant', 'table', 'dish', 'menu', 'cuisine', 'tip', 'bill', 'waiter', 'reservation',
+    'smoker', 'lunch', 'dinner', 'breakfast',
+    '餐厅', '菜品', '餐桌', '翻台', '上座', '菜单', '酒水', '餐饮', '堂食', '外卖'],
+  travel: ['hotel', 'flight', 'booking', 'destination', 'tourist', 'tour', 'itinerary', 'occupancy',
+    'adr', 'revpar', 'check_in', 'checkout_date', 'passenger', 'airline', 'airport', 'route',
+    '旅游', '酒店', '航班', '入住', '入住率', '预订', '目的地', '游客', '行程', '机票', '航线'],
+
+  // 互联网科技
+  saas: ['dau', 'mau', 'retention', 'churn', 'arpu', 'ltv', 'cac', 'signup', 'activation',
+    'subscription', 'seat', 'trial', 'nps', 'funnel', 'session', 'cohort',
+    '日活', '月活', '留存', '流失', '获客', '订阅', '试用', '激活', '会话'],
+  gaming: ['player', 'level', 'stage', 'gacha', 'arpu', 'pay_rate', 'session_length', 'guild',
+    'battle', 'quest', 'vip_level',
+    '玩家', '关卡', '抽卡', '付费率', '留存', '公会', '副本', '战力', '钻石'],
+  media: ['view', 'play', 'impression', 'ctr', 'engagement', 'like', 'comment', 'share',
+    'follow', 'watch_time', 'completion_rate', 'subscriber', 'content', 'article', 'video',
+    '播放', '曝光', '点击', '互动', '完播', '点赞', '评论', '转发', '粉丝', '订阅', '稿件'],
+  telecom: ['imei', 'msisdn', 'arpu', 'mou', 'dou', 'data_usage', 'plan', 'package', 'sim',
+    'network', 'signal', 'drop_call', 'latency', 'coverage', 'roaming', 'sms', 'call_duration',
+    '流量', '套餐', '通话', '短信', '上网', '信号', '掉线', '时延', '覆盖', '基站', '漫游', '在网', '离网'],
+  software: ['commit', 'pull_request', 'sprint', 'story_point', 'defect', 'bug', 'release',
+    'build', 'pipeline', 'code_review', 'cycle_time', 'velocity', 'backlog', 'issue',
+    '提交', '需求', '缺陷', '版本', '迭代', '燃尽', '工时', '代码评审', '构建', '发布'],
+  itops: ['incident', 'alert', 'ticket', 'uptime', 'downtime', 'sla', 'mttr', 'mtbf', 'latency_ms',
+    'cpu', 'memory', 'disk', 'host', 'server', 'cluster', 'node', 'log', 'monitor',
+    '告警', '工单', '宕机', '可用性', '故障', '主机', '服务器', '集群', '节点', '监控', '容量'],
+  commeng: ['rsrp', 'rsrq', 'sinr', 'throughput', 'base_station', 'cell', 'enodeb', 'gnodeb',
+    'sector', 'antenna', 'site', 'fiber', 'cable', 'transmission',
+    '基站', '小区', '扇区', '天线', '光纤', '传输', '覆盖', '邻区', '切换'],
+
+  // 工业制造
+  manufacturing: ['oee', 'yield', 'defect_rate', 'scrap', 'wip', 'bom', 'work_order', 'production_line',
+    'machine', 'shift', 'downtime', 'throughput', 'unit_cost', 'supplier', 'lead_time', 'inventory',
+    '产量', '良品率', '不良率', '报废', '工时', '产线', '工序', '工单', '设备', '供应商', '交期', '库存', '在制品'],
+  automotive: ['vin', 'model', 'make', 'trim', 'dealership', 'test_drive', 'service_visit',
+    'mpg', 'fuel', 'engine', 'displacement', 'horsepower', 'cylinders', 'odometer',
+    '车型', '油耗', '发动机', '排量', '马力', '里程', '4s店', '进厂', '售后', '上险'],
+  chemical: ['batch', 'reactor', 'catalyst', 'feedstock', 'yield_rate', 'purity', 'concentration',
+    'solvent', 'polymer', 'tonnage', 'price_spread',
+    '批次', '反应', '催化剂', '原料', '纯度', '浓度', '溶剂', '聚合物', '吨', '价差'],
+  mechanical: ['cnc', 'lathe', 'milling', 'tolerance', 'drawing', 'assembly', 'welding',
+    'torque', 'rpm', 'tool_wear', 'fixture',
+    '机加工', '数控', '车床', '铣床', '公差', '图纸', '装配', '焊接', '夹具', '刀具'],
+  electrical: ['voltage', 'current', 'power', 'kwh', 'transformer', 'switchgear', 'cable',
+    'circuit', 'breaker', 'load', 'frequency', 'insulation',
+    '电压', '电流', '功率', '变压器', '开关柜', '电缆', '回路', '断路器', '负荷', '频率', '绝缘'],
+  energy: ['generation', 'consumption', 'grid', 'renewable', 'solar', 'wind', 'coal', 'gas_plant',
+    'nuclear', 'line_loss', 'capacity_factor', 'mwh', 'load_curve',
+    '发电', '用电', '电网', '新能源', '光伏', '风电', '火电', '核电', '线损', '负荷', '容量'],
+
+  // 工程建筑
+  civil: ['site', 'foundation', 'concrete', 'steel_rebar', 'formwork', 'pouring', 'curing',
+    'survey', 'earthwork', 'structure', 'wbs',
+    '工地', '基础', '混凝土', '钢筋', '模板', '浇筑', '养护', '土方', '结构', '标段'],
+  realestate: ['parcel', 'plot', 'floor_area', 'unit_price', 'presale', 'delivery', 'occupancy',
+    'bedroom', 'bathroom', 'latitude', 'longitude', 'housing_median_age', 'total_rooms',
+    'house', 'apartment', 'property',
+    '地块', '建筑面积', '均价', '预售', '交付', '去化', '户型', '楼盘', '房源', '住房', '房价', '房间'],
+  epc: ['epc', 'contract_value', 'variation_order', 'claim', 'progress_payment', 'subcontractor',
+    'procurement', 'commissioning', 'handover',
+    '总承包', '合同额', '变更', '签证', '索赔', '进度款', '分包', '采购', '调试', '移交'],
+  water: ['dam', 'reservoir', 'levee', 'drainage', 'sluice', 'pump_station', 'flood_season',
+    'river', 'basin', 'sediment',
+    '大坝', '水库', '堤防', '排水', '闸', '泵站', '汛期', '河道', '流域', '泥沙'],
+  geo: ['coordinate', 'elevation', 'topography', 'orthophoto', 'lidar', 'gis', 'polygon',
+    'cadastral', 'control_point', 'accuracy',
+    '坐标', '高程', '地形', '正射', '点云', '测绘', '宗地', '控制点', '精度', '图幅'],
+  rail: ['metro', 'subway', 'station', 'track', 'rolling_stock', 'signal', 'interlocking',
+    'punctuality', 'gauge', 'viaduct', 'tunnel',
+    '地铁', '轻轨', '车站', '轨道', '车辆', '信号', '联锁', '准点', '限界', '高架', '隧道'],
+  aerospace: ['spacecraft', 'satellite', 'launch', 'orbit', 'payload', 'rocket', 'thrust',
+    'avionics', 'telemetry', 'mission', 'propellant',
+    '航天', '卫星', '发射', '轨道', '载荷', '火箭', '推力', '航电', '遥测', '任务'],
+  surveillance: ['camera', 'nvr', 'motion', 'intrusion', 'access_control', 'patrol', 'guard_tour',
+    'alarm_zone', 'perimeter', 'recording',
+    '摄像头', '录像', '移动侦测', '入侵', '门禁', '巡更', '周界', '报警', '布防'],
+
+  // 物流贸易
+  logistics: ['shipment', 'waybill', 'freight', 'carrier', 'warehouse', 'picking', 'sorting',
+    'route', 'vehicle', 'delivery_time', 'on_time_rate', 'empty_mileage', 'pallet',
+    '运单', '货运', '承运', '仓库', '分拣', '线路', '车辆', '时效', '准时', '空驶', '托盘', '配送'],
+  trade: ['export', 'import', 'customs', 'hs_code', 'tariff', 'bill_of_lading', 'letter_of_credit',
+    'incoterm', 'shipment_quantity', 'foreign_exchange',
+    '出口', '进口', '报关', '税则号', '关税', '提单', '信用证', '贸易条款', '外汇', '结汇'],
+
+  // 医疗健康
+  healthcare: ['patient', 'diagnosis', 'icd', 'admission', 'discharge', 'readmission',
+    'length_of_stay', 'ward', 'bed_occupancy', 'mortality', 'infection_rate', 'triage',
+    'outpatient', 'inpatient', 'prescription', 'surgery',
+    '患者', '诊断', '门诊', '住院', '出院', '再入院', '住院日', '床位', '死亡率', '感染', '分诊', '处方', '手术'],
+  biopharma: ['trial', 'clinical', 'cohort', 'dosage', 'adverse', 'placebo', 'arm', 'endpoint',
+    'molecule', 'compound', 'batch_record', 'purity', 'stability',
+    '临床', '试验', '受试者', '剂量', '不良事件', '安慰剂', '对照组', '终点', '分子', '批次', '稳定性'],
+
+  // 教育科研
+  education: ['student', 'course', 'grade', 'score', 'exam', 'homework', 'attendance',
+    'enrollment', 'graduation', 'class', 'teacher', 'semester', 'gpa',
+    '学生', '课程', '成绩', '考试', '作业', '出勤', '招生', '毕业', '班级', '教师', '学期', '学分'],
+  research: ['sample', 'subject', 'treatment', 'control', 'p_value', 'significance', 'correlation',
+    'regression', 'variance', 'mean', 'median', 'std', 'experiment', 'observation', 'measurement',
+    '样本', '受试', '实验', '对照', '显著性', '相关', '回归', '方差', '观测', '测量'],
+
+  // 专业服务
+  marketing: ['campaign', 'impression', 'click', 'lead', 'cpc', 'cpm', 'cpa', 'roi', 'roas',
+    'audience', 'creative', 'channel', 'conversion_rate', 'bounce', 'engagement_rate',
+    '活动', '广告', '投放', '线索', '点击', '曝光', '渠道', '创意', '转化', '跳出'],
+  legal: ['case', 'plaintiff', 'defendant', 'court', 'statute', 'clause', 'contract_term',
+    'litigation', 'settlement', 'judgment', 'arbitration', 'nda', 'liability',
+    '案件', '原告', '被告', '法院', '条款', '合同', '诉讼', '和解', '判决', '仲裁', '责任'],
+  government: ['citizen', 'permit', 'license', 'application', 'processing_time', 'approval_rate',
+    'district', 'municipal', 'policy', 'service_center', 'complaint', 'satisfaction',
+    '市民', '办件', '许可', '审批', '时限', '办结', '区域', '街道', '政务', '投诉', '满意'],
+  hr: ['employee', 'hire', 'attrition', 'resign', 'salary', 'compensation', 'performance_rating',
+    'department', 'job_title', 'tenure_years', 'headcount', 'recruit', 'onboarding', 'promotion',
+    '员工', '离职', '入职', '薪资', '薪酬', '绩效', '部门', '岗位', '编制', '招聘', '晋升', '工龄'],
+  consulting: ['benchmark', 'best_practice', 'roadmap', 'kpi', 'okr', 'initiative', 'workstream',
+    'deliverable', 'finding', 'recommendation', 'maturity',
+    '基准', '最佳实践', '路线图', '举措', '交付物', '发现', '建议', '成熟度', '诊断'],
+
+  // 农业食品
+  agriculture: ['crop', 'yield_per_hectare', 'harvest', 'sowing', 'irrigation', 'fertilizer',
+    'pesticide', 'livestock', 'poultry', 'aquaculture', 'cold_chain', 'origin_region',
+    '农作物', '产量', '收获', '播种', '灌溉', '施肥', '农药', '畜牧', '禽', '水产', '冷链', '产地'],
+  sports: ['athlete', 'match', 'tournament', 'score', 'goal', 'league', 'ranking', 'training_load',
+    'vo2max', 'heart_rate', 'membership', 'gym',
+    '运动员', '比赛', '赛事', '进球', '联赛', '排名', '训练', '心率', '会员', '健身', '场馆'],
+  environment: ['emission', 'pollutant', 'pm25', 'pm10', 'aqi', 'wastewater', 'effluent',
+    'treatment_rate', 'carbon', 'monitoring_station', 'extent', 'ice',
+    '排放', '污染物', '空气质量', '污水', '废水', '处理率', '碳', '监测点', '海冰', '浓度'],
+  art: ['ip', 'copyright', 'license_revenue', 'merchandise', 'box_office', 'exhibition',
+    'artwork', 'edition', 'royalty',
+    '版权', '授权', '衍生品', '票房', '展览', '作品', '版数', '分成'],
+}
+
+/**
+ * 列名拆词：小写化 → 驼峰与分隔符都切开 → 去空。
+ * 'totalBill' → ['total','bill']，'paperlessbilling' → ['paperlessbilling']（整词，不拆），
+ * 'bill_length_mm' → ['bill','length','mm']。
+ * 用**完整词**匹配而不是子串匹配——子串会让 'ice' 命中 'service'、
+ * 'bill' 命中 'paperlessbilling'，误判率极高。
+ */
+function columnWords(name: string): string[] {
+  return name
+    .trim()
+    // 先在原串上拆驼峰（'PassengerId' → 'Passenger_Id'），再小写——
+    // 顺序反了会让 'PassengerId' 变成整词 'passengerid'，'passenger' 永远匹配不上
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[_\s\-.·/]+/)
+    .filter((word) => word !== '')
+}
+
+/** 单复数兼容：'passengers' 要能命中信号 'passenger' */
+function withPlural(word: string): string[] {
+  return word.endsWith('s') && word.length > 3 ? [word, word.slice(0, -1)] : [word]
+}
+
+/**
+ * 匹配行业。只依据列名信号（取值特征留给后续迭代），
+ * 返回按分值降序的候选（最多 3 个）与最高项的置信度。
+ */
+export function matchIndustries(columns: string[], limit = 3): IndustryMatch[] {
+  const words = columns.flatMap(columnWords)
+  const wordSet = new Set(words)
+
+  const scored: { id: IndustryId; hits: string[]; strong: number }[] = []
+  for (const [id, signals] of Object.entries(INDUSTRY_SIGNALS) as [IndustryId, string[]][]) {
+    if (id === 'general' || signals.length === 0) continue
+    const strongSet = new Set(STRONG_SIGNALS[id] ?? [])
+    const hits: string[] = []
+    const strongHits: string[] = []
+    const consider = (signal: string) => {
+      // 信号词可以是词组（'life_expectancy'），按词序列匹配；
+      // 单词信号则要求某个列名词与它完全相等
+      const parts = columnWords(signal)
+      const matched =
+        parts.length > 1
+          ? columns.some((col) => columnWords(col).join('_') === parts.join('_'))
+          : parts[0].length > 0 && [...wordSet].some((w) => withPlural(w).includes(parts[0]))
+      if (!matched) return
+      if (strongSet.has(signal)) strongHits.push(signal)
+      else hits.push(signal)
+    }
+    for (const signal of signals) consider(signal)
+    for (const signal of STRONG_SIGNALS[id] ?? []) consider(signal)
+    if (hits.length + strongHits.length > 0) {
+      scored.push({ id, hits: [...strongHits, ...hits], strong: strongHits.length })
+    }
+  }
+
+  // 打分：强信号（几乎只属于本行业的词）命中 1 个即 0.8、2 个满分；
+  // 普通信号要 2 个以上才够 0.6 的推荐阈值——宁可不猜，也不乱猜。
+  const ranked = scored
+    .map(({ id, hits, strong }) => ({
+      industryId: id,
+      confidence: Math.min(1, strong >= 2 ? 1 : strong === 1 ? 0.8 : hits.length / 3),
+      hits,
+    }))
+    .sort((a, b) => b.confidence - a.confidence || b.hits.length - a.hits.length)
+    .slice(0, limit)
+
+  return ranked
+}
+
+/**
+ * 给出最终推荐：置信度达标就给具体行业，否则回落「通用」。
+ * 同时返回"为什么"（命中的信号词），供 UI 展示。
+ */
+export function recommendIndustry(columns: string[]): { industryId: IndustryId; confidence: number; reason: string; alternatives: IndustryMatch[] } {
+  const ranked = matchIndustries(columns, 3)
+  const best = ranked[0]
+  if (best === undefined || best.confidence < MATCH_THRESHOLD) {
+    return {
+      industryId: 'general',
+      confidence: best?.confidence ?? 0,
+      reason: '列名里没有足够明显的行业特征，先用通用框架',
+      alternatives: ranked,
+    }
+  }
+  return {
+    industryId: best.industryId,
+    confidence: Math.round(best.confidence * 100) / 100,
+    reason: `命中 ${best.hits.slice(0, 4).join('、')}`,
+    alternatives: ranked.slice(1),
+  }
+}

@@ -1,0 +1,28 @@
+{
+    "max_new_tokens": 8192,
+    "llm_model": "llm.mnn",
+    "llm_weight": "llm.mnn.weight",
+    "backend_type": "cpu",
+    "thread_num": 4,
+    "precision": "low",
+    "memory": "low",
+    "sampler_type": "mixed",
+    "mixed_samplers": [
+        "penalty",
+        "topK",
+        "topP",
+        "min_p",
+        "temperature"
+    ],
+    "temperature": 1,
+    "min_p": 0,
+    "jinja": {
+        "context": {
+            "enable_thinking": false
+        }
+    },
+    "tokenizer_file": "tokenizer.mtok",
+    "top_k": 20,
+    "top_p": 0.95,
+    "repetition_penalty": 1.1
+}

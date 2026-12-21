@@ -1,0 +1,58 @@
+{
+  "id": "qwen3.5-4b",
+  "name": "Qwen3.5-4B-MNN",
+  "repo": "MNN/Qwen3.5-4B-MNN",
+  "baseUrl": "https://modelscope.cn/models/MNN/Qwen3.5-4B-MNN/resolve/master/",
+  "textOnly": true,
+  "minRamMb": 6144,
+  "recommended": true,
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 1252,
+      "sha256": "4f03ac823ad79c7b68362b93839cb1eb94152f01a333cd879f53c5a613dda369"
+    },
+    {
+      "path": "config.json",
+      "bytes": 520,
+      "sha256": "cbcec42dec16b345abf7fd8439ff72b0435ce37ec32dd8e19a44285b54393648",
+      "assetPath": "local-model/overrides/qwen3.5-4b/config.json"
+    },
+    {
+      "path": "configuration.json",
+      "bytes": 46,
+      "sha256": "56c362f108bb9f17fc0e7b490b7e8927c03dc4478631b4f771c37728019beaa2"
+    },
+    {
+      "path": "export_args.json",
+      "bytes": 1040,
+      "sha256": "fb827952ef5e5b8133d931d19123171f3681132932d3d7682c0169da7d562b92"
+    },
+    {
+      "path": "llm.mnn",
+      "bytes": 3651096,
+      "sha256": "45eebc9dc433a55f0388453250a05a728a206650294be92f48e4fdd1b0348e0f"
+    },
+    {
+      "path": "llm.mnn.json",
+      "bytes": 9172204,
+      "sha256": "d2e7f54aea01444ec1bd89edc0a3b9b5203cc00fdf909474c877a79a45147b1b"
+    },
+    {
+      "path": "llm.mnn.weight",
+      "bytes": 2629387626,
+      "sha256": "a31d50e5668ce6b22655ff4750cfd48b972790ae883f2c154ba34b9173b38de1"
+    },
+    {
+      "path": "llm_config.json",
+      "bytes": 8695,
+      "sha256": "2f6610634825ce06e7d5772a4d5b5193fbd172c2db1f26bbc8b77f3734f88561",
+      "assetPath": "local-model/overrides/qwen3.5-4b/llm_config.json"
+    },
+    {
+      "path": "tokenizer.txt",
+      "bytes": 6465727,
+      "sha256": "7e75de1f279a10b65bd9dc1a5207205cb8993823861c4c42bbbd74e48e1c23a4"
+    }
+  ]
+}

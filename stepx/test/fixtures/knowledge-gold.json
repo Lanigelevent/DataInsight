@@ -1,0 +1,12 @@
+{
+  "schema": "datainsight-knowledge-gold/1",
+  "note": "六档行业包各一问；只验检索 top3 命中，不调模型。问题来自包内真实口径，不是猜的。",
+  "items": [
+    { "query": "良率按批次报，停机与缺陷怎么归因", "pack": "manufacture-batch" },
+    { "query": "完成率和成绩分布，招生转化按渠道拆", "pack": "education-cohort" },
+    { "query": "集中度、尾部敞口、收益率与波动窗口", "pack": "finance-concentration" },
+    { "query": "缺失率、就诊人次、科室小样本排名", "pack": "medical-records" },
+    { "query": "促销窗口、库存与销量、退货率与单价", "pack": "retail-promo" },
+    { "query": "有效行数与缺失，一行代表什么", "pack": "generic-quality" }
+  ]
+}

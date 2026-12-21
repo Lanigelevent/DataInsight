@@ -1,0 +1,24 @@
+web/sources.b64
+web/.test-build/
+web/.diag/
+web/node_modules/
+web/capsule/signing/*.p12
+stepx/node_modules/
+.zcode/
+# 运行时产物（控制台预览服务的日志与 pid，不入库）
+# 注意用 console-server*.log：console-server.*.log 匹配不到 console-server.log
+stepx/console-server*.log
+stepx/console-server.pid
+
+# 数据集落盘目录（D3-D-021：用户表格明文留本机，运行产物，不入库）
+stepx/.data/
+
+# 安卓出包产物（D3-D-032：build-apk.ps1 落到仓库根，产物不入库不入树）
+DataInsight-*.apk
+
+# 助手侧的会话状态与基线（本机物，15MB 级）。D4:3276 早已判定「非本项目产物，未碰」，
+# 这里只是让它别在 git status 里常年挂着、每班都要重抄一句「除 .mimosa/ 外干净」
+.mimosa/
+
+# AI 生成的图标参考图（2026-11-06 那次取舍的凭据，只留在本机；D4:2490 的判定不变）
+vibe_images/

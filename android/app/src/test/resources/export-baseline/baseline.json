@@ -1,0 +1,57 @@
+{
+  "title": "真机回归样本分析报告",
+  "markdownSha": "de9eb7db92843248e1d890d1bc04a02f164d90d1e51c6462e892297cd329c5f8",
+  "formats": {
+    "report.md": {
+      "kind": "text",
+      "bytes": 742,
+      "sha256": "969f7b4fea5ff57b78c2b1a1c2e8bff482b96aa736007db9696ab1207a83f4c8"
+    },
+    "report.html": {
+      "kind": "text",
+      "bytes": 2614,
+      "sha256": "e89e813ab9b251d5a63b4315983e278e6260548f3834c9f2a2be59967f0b9f29"
+    },
+    "report.docx": {
+      "kind": "zip",
+      "comparable": "entries + cells.json",
+      "entries": [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "word/document.xml"
+      ]
+    },
+    "report.xlsx": {
+      "kind": "zip",
+      "comparable": "entries + cells.json",
+      "entries": [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "xl/workbook.xml",
+        "xl/_rels/workbook.xml.rels",
+        "xl/styles.xml",
+        "xl/worksheets/sheet1.xml",
+        "xl/worksheets/sheet2.xml"
+      ]
+    },
+    "data.csv": {
+      "kind": "text",
+      "bytes": 128,
+      "sha256": "faa6edb3b0e087246cb579af635c427502b44f899c1f50113b0417b8e46799a8"
+    },
+    "data.tsv": {
+      "kind": "text",
+      "bytes": 124,
+      "sha256": "08189f476ffd61122b7eb1cd97561787e6d9acb01a993f8e01537f3ad83cdecb"
+    },
+    "data.json": {
+      "kind": "text",
+      "bytes": 335,
+      "sha256": "df4d3f85b8712b8eac05daf26a35ce7d71b055d4b75661e52d040d4bf7ec602d"
+    }
+  },
+  "pdf": {
+    "kind": "android-only",
+    "note": "PDF 由客户端 PdfDocument 生成，本机不可产出；本批不动它"
+  }
+}

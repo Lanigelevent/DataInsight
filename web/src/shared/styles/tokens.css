@@ -1,0 +1,210 @@
+/* =============================================================================
+ * 设计 token（唯一色值来源）
+ *
+ * 配色来源：monochrome 主题 v1.3.4（ide-assets/themes/monochrome）——
+ * 炭黑承担主要操作、中性灰承载次级信息、克制蓝只用于链接与少量重点，
+ * 白色表面和清晰边框强化内容本身。取代了初版的 STEPX 橙品牌方案：
+ * 本工程定位是效率工具，极简黑白灰比品牌橙更贴合"专业可信"的气质
+ * （门禁 G48 要求主色必须替换骨架默认色，这里是整案替换而非微调）。
+ *
+ * 约束（见 references/05-styling.md）：
+ * 1. 字面量色值只允许出现在本文件，其它任何文件都必须使用 token 或 Tailwind 语义类。
+ * 2. token 用「空格分隔的 RGB 通道」书写，便于 Tailwind 用 rgb(var(--x) / <alpha-value>) 支持透明度。
+ * 3. 新增颜色 = 在 :root 加一个原始色阶 + 一个语义映射，缺一不可。
+ * 4. 语义 token 必须成对提供前景与背景（如 --primary / --primary-foreground）。
+ * 5. 前景/背景的配对要满足 4.5:1 对比度（可读性红线，门禁 G44 会逐对计算）。
+ * 6. 本工程只有一套配色：不得写死色值，也不得加 `dark:` 变体。
+ * ========================================================================== */
+
+:root {
+  /* ---------- 原始色阶（raw palette） ---------- */
+  --gray-0: 255 255 255;
+  --gray-50: 245 246 247;
+  --gray-100: 234 236 240;
+  --gray-150: 225 227 230;
+  --gray-200: 225 227 230;
+  --gray-300: 185 189 195;
+  --gray-400: 149 153 159;
+  --gray-500: 102 106 112;
+  --gray-550: 102 106 112;
+  --gray-600: 104 107 112;
+  --gray-700: 68 71 76;
+  --gray-800: 43 45 48;
+  --gray-850: 29 31 33;
+  --gray-900: 23 24 28;
+  --gray-950: 15 17 21;
+  --gray-1000: 0 0 0;
+
+  /* 炭黑（主操作色）：monochrome 主题的 primary——按钮 / 选中态 / 图表首系列 */
+  --ink-900: 36 38 41;
+  --ink-950: 0 0 0;
+
+  /* 克制蓝（强调色）：只用于链接、focus ring 与少量重点，不大面积铺 */
+  --blue-500: 63 103 216;
+  --blue-600: 47 94 170;
+  --blue-300: 125 151 224;
+
+  /* ---------- 语义 token（monochrome 明色主题） ---------- */
+  --background: var(--gray-50);
+  --foreground: 32 33 36;
+
+  --surface: var(--gray-0);
+  --surface-foreground: 32 33 36;
+  --surface-subtle: var(--gray-100);
+  --surface-muted: var(--gray-100);
+
+  --muted: var(--gray-100);
+  /* 次要文字：必须能在 background / surface / muted 三种底上都达到 4.5:1（门禁 G44 会算） */
+  --muted-foreground: var(--gray-500);
+
+  /* Toast 浮层：本工程的 toast 是**浅色卡片**（不是骨架的深色条），
+   * 所以取值与 surface 相同——但它是 toast 自己的槽位：以后要把 toast 改深、
+   * 或给它换底色，只改这两行，不用去翻组件里写死的 bg-surface。
+   * 门禁 G44 会算 toast-foreground on toast 的对比度。 */
+  --toast: var(--gray-0);
+  --toast-foreground: 32 33 36;
+
+  --primary: var(--ink-900);
+  --primary-hover: 23 25 27;
+  --primary-active: var(--gray-1000);
+  --primary-foreground: var(--gray-0);
+  /* 主色的浅色档（徽标 / 选中底）：主题没有单独定义，取 surface-subtle 的灰 */
+  --primary-soft: var(--gray-100);
+
+  --secondary: var(--gray-600);
+  --secondary-foreground: var(--gray-0);
+
+  /* 交互底（悬停 / 按压）：**浅灰中性底**，不是强调蓝。
+   *
+   * 曾经把 --accent 映射到 --blue-500，而全工程有 34 处 `active:bg-accent`——
+   * 列表行、选择项、页头返回键按下时整块变饱和蓝，深色正文在蓝底上只有约 3.2:1、
+   * ActionSheet 的红色"删除"在蓝底上约 1.3:1、Toast 的灰色 ✕ 约 1.1:1，
+   * 按下的瞬间几乎看不清。而且主题 inspiration 明确写"克制的蓝只用于链接与少量重点"，
+   * 让它成为最频繁的按压底色正好相反。
+   * 现在：浅灰底 + 深色字（约 9:1），蓝色只保留给 link / focus ring。 */
+  --accent: var(--gray-100);
+  --accent-foreground: var(--ink-900);
+
+  /* 状态色保留功能性（不是装饰）：同时配 surface 档做浅底徽标 */
+  --success: 38 122 82;
+  --success-foreground: var(--gray-0);
+  --success-surface: 231 243 235;
+  --warning: 158 86 14;
+  --warning-foreground: var(--gray-0);
+  --warning-surface: 255 242 219;
+  --danger: 180 35 24;
+  --danger-foreground: var(--gray-0);
+  --danger-surface: 253 234 232;
+  --info: 47 94 170;
+  --info-foreground: var(--gray-0);
+  --info-surface: 234 241 251;
+
+  --border: var(--gray-200);
+  --border-strong: var(--gray-300);
+  --input: 225 227 230;
+  --ring: var(--blue-500);
+  --overlay: 15 17 21;
+  --disabled: 234 236 240;
+  --disabled-foreground: 149 153 159;
+
+  /* ---------- 形状 ---------- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* 发丝线：真机（iOS / 安卓）都是 2x/3x 屏，0.5px 刚好落在 1 物理像素上，比 1px 更细、更接近原生分隔线。
+   * 用法：App UI 的分隔线用 `border-hairline`（tailwind.config.js 已挂好）；
+   * 控件描边（按钮 / 输入框）仍用 1px（`border`），否则会糊成看不见。 */
+  --hairline: 0.5px;
+
+  --shadow-sm: 0 1px 2px 0 rgb(15 17 21 / 0.06);
+  --shadow-md: 0 4px 12px -2px rgb(15 17 21 / 0.1);
+  --shadow-lg: 0 12px 32px -8px rgb(15 17 21 / 0.18);
+  /* 卡片阴影：近距紧贴（1px 定形）+ 远距柔和扩散——单层阴影会有"贴纸感"，
+   * 双层才接近实体卡片的落影。卡片因此不再需要描边（避免圆角+描边+阴影三件套）。 */
+  --shadow-card: 0 1px 2px rgb(15 17 21 / 0.05), 0 4px 12px -4px rgb(15 17 21 / 0.07);
+
+  /* ---------- 字体与排版 ---------- */
+  /* 两套字体族，用「族」再拉一条标题 / 正文的区分通道（此前只有字号 + 字重两条）：
+   *   --font-display：标题族（衬线）。主题 tokens.css 的 --font-display 是 Lora，
+   *     但 Lora 不含汉字——中文标题会 fallback 到系统宋体，中英混排时拉丁衬线
+   *     与中文宋体气质不一致。这里保留主题「衬线 display」的意图，换成覆盖中文的
+   *     衬线族：Android 5+ 自带 Noto Serif CJK SC、iOS 自带 Songti SC，
+   *     Georgia 兜底拉丁字符与更老的内核。衬线标题 + 无衬线正文是出版物的经典配比，
+   *     也是 monochrome「工具感」里唯一允许的装饰。
+   *   --font-sans：正文族（无衬线），保持系统栈（零下载、首屏不闪）。 */
+  --font-display: Georgia, 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'HarmonyOS Sans SC', 'PingFang SC',
+    'Noto Sans CJK SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  /* 移动端 H5 字阶：对照 iOS Text Styles 收 2–3pt 的 H5 校准口径。
+   * 五档各司其职，相邻档位差 ≥2px，标题与正文差 7px + 字重差 + 字体族差（三通道区分）：
+   *   display 30/600 —— 页面大标题、hero 主标题、核心大数字、空态标题（iOS Large Title）
+   *   title   22/600 —— 卡片标题（iOS Title2）
+   *   body    15/400 —— 正文、列表项主文案、按钮（iOS Body）
+   *   label   13/400 —— 副文案、字段名、说明文字（iOS Subheadline / Footnote 之间）
+   *   caption 11/400 —— 注释、单位、时间戳（iOS Caption）
+   * 档位越少越要拉开梯度：曾经的四档（12/14/16/20）标题与正文只差 2px，
+   * 页面标题与卡片标题同字重，层级糊成一片——这是"排版杂乱"的根因。
+   * 字号之外再叠两条通道：标题走衬线族（--font-display）+ 紧字距（tracking-tight），
+   * 正文走无衬线族（--font-sans）——单靠字号在手机上撑不起"一眼分级"。
+   * 口径见 ui-design-skill 的 references/02-app-ui-mobile-h5.md §1「字级校准」。 */
+  --text-caption: 11px;
+  --leading-caption: 16px;
+  --text-label: 13px;
+  --leading-label: 18px;
+  --text-body: 15px;
+  --leading-body: 22px;
+  --text-title: 22px;
+  --leading-title: 28px;
+  --text-display: 30px;
+  --leading-display: 36px;
+
+  /* ---------- 布局尺寸（App UI） ---------- */
+  --navbar-height: 44px;
+  --tabbar-height: 56px;
+  --tap-min: 44px;
+
+  /* ---------- 动效 ---------- */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---------- 安全区 ----------
+   * --safe-top / --safe-bottom / --safe-left / --safe-right 由入口启动时调
+   * initSafeArea() 写入（真机读壳值、浏览器 / 平台预览用模拟值，见
+   * src/shared/native/safe-area.ts）。这里的 var() 链是 **首帧 / 兜底**：
+   * 壳在每次页面加载完成后还会写 --sat / --sab / --sal / --sar（px），
+   * 在拿到壳值前回落到它们，再退到 env()。 */
+  --safe-top: var(--sat, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--sab, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--sal, env(safe-area-inset-left, 0px));
+  --safe-right: var(--sar, env(safe-area-inset-right, 0px));
+}
+
+/* =============================================================================
+ * 仪表盘头图（记忆点）：深炭黑渐变卡 + 卡上白字。
+ * monochrome 下保留"深色记忆点"的结构——与纸白页面底色形成最强对比，
+ * 但色相从品牌橙换成炭黑（#242629 → #000），与主题同族。
+ * 白字最浅端 15.8:1、灰白副文字最浅端 7.2:1（均 ≥4.5）。
+ * ========================================================================== */
+:root {
+  --hero-from: 36 38 41;
+  --hero-to: 0 0 0;
+  --hero-foreground: 255 255 255;
+  --hero-muted: 181 185 190;
+}
+
+/* 图表分类色板（6 槽，固定顺序不循环）：monochrome 口径 = 炭黑 / 克制蓝 / 灰阶。
+ * 黑蓝灰三族在明度上拉开档次，CVD 下也能分离；文字 / 图例 / 轴标仍用 text token。 */
+:root {
+  --series-1: 36 38 41;
+  --series-2: 63 103 216;
+  --series-3: 104 107 112;
+  --series-4: 149 153 159;
+  --series-5: 185 189 195;
+  --series-6: 125 151 224;
+}

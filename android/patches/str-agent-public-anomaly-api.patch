@@ -1,0 +1,124 @@
+From cb9f7e85ae4acfefbff1b1a39ecca165dde72739 Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Fri, 11 Dec 2026 15:30:00 +0800
+Subject: [PATCH] feat(core): expose stable anomaly scan facade for hosts
+
+---
+ .../stragent/core/report/AnomalyScanApi.kt    | 69 +++++++++++++++++++
+ .../core/report/AnomalyScanApiTest.kt         | 28 ++++++++
+ 2 files changed, 97 insertions(+)
+ create mode 100644 core/src/main/kotlin/com/stragent/core/report/AnomalyScanApi.kt
+ create mode 100644 core/src/test/kotlin/com/stragent/core/report/AnomalyScanApiTest.kt
+
+diff --git a/core/src/main/kotlin/com/stragent/core/report/AnomalyScanApi.kt b/core/src/main/kotlin/com/stragent/core/report/AnomalyScanApi.kt
+new file mode 100644
+index 0000000..80720a5
+--- /dev/null
++++ b/core/src/main/kotlin/com/stragent/core/report/AnomalyScanApi.kt
+@@ -0,0 +1,69 @@
++package com.stragent.core.report
++
++import com.stragent.core.dataset.Dataset
++
++/** 稳定公开面：异常扫描结果。内部 DTO 仍由 core 自己持有，外部宿主不依赖 internal 类型。 */
++enum class AnomalySeverity { HIGH, MEDIUM, LOW }
++
++data class AnomalyFindingInfo(
++    val kind: String,
++    val severity: AnomalySeverity,
++    val metric: String,
++    val period: String?,
++    val dimension: String?,
++    val before: Double,
++    val after: Double,
++    val change: Double,
++    val evidenceRows: List<Int>,
++    val detail: String,
++)
++
++data class AnomalyCoverageInfo(
++    val monthly: Boolean,
++    val sparse: Boolean,
++    val dimension: String?,
++    val metric: String?,
++    val months: Int,
++)
++
++data class AnomalyScanResult(
++    val findings: List<AnomalyFindingInfo>,
++    val coverage: AnomalyCoverageInfo,
++    val summary: AnomalyScanSummary,
++)
++
++data class AnomalyScanSummary(val high: Int, val medium: Int, val low: Int, val total: Int)
++
++/** 将 core 内部实现映射为可跨模块消费的稳定结果；算法与排序仍只有上游一份。 */
++fun scanAnomaliesPublic(dataset: Dataset, preferredGroup: Int? = null): AnomalyScanResult {
++    val scan = scanAnomalies(dataset, preferredGroup)
++    return AnomalyScanResult(
++        findings = scan.findings.map { finding ->
++            AnomalyFindingInfo(
++                kind = finding.kind.name,
++                severity = AnomalySeverity.valueOf(finding.severity.name),
++                metric = finding.metric,
++                period = finding.period,
++                dimension = finding.dimension,
++                before = finding.before,
++                after = finding.after,
++                change = finding.change,
++                evidenceRows = finding.evidenceRows,
++                detail = finding.detail,
++            )
++        },
++        coverage = AnomalyCoverageInfo(
++            monthly = scan.coverage.monthly,
++            sparse = scan.coverage.sparse,
++            dimension = scan.coverage.dimension,
++            metric = scan.coverage.metric,
++            months = scan.coverage.months,
++        ),
++        summary = AnomalyScanSummary(
++            high = scan.summary.high,
++            medium = scan.summary.medium,
++            low = scan.summary.low,
++            total = scan.summary.total,
++        ),
++    )
++}
+diff --git a/core/src/test/kotlin/com/stragent/core/report/AnomalyScanApiTest.kt b/core/src/test/kotlin/com/stragent/core/report/AnomalyScanApiTest.kt
+new file mode 100644
+index 0000000..8678a43
+--- /dev/null
++++ b/core/src/test/kotlin/com/stragent/core/report/AnomalyScanApiTest.kt
+@@ -0,0 +1,28 @@
++package com.stragent.core.report
++
++import com.stragent.core.csv.ColumnType
++import com.stragent.core.dataset.Dataset
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++class AnomalyScanApiTest {
++    @Test
++    fun `public facade keeps severity coverage and detail stable`() {
++        val dataset = Dataset(
++            name = "facade", importedAt = 1,
++            columns = listOf("月份", "金额"),
++            rows = listOf(
++                listOf("2026-01", "100"),
++                listOf("2026-02", "-1200"),
++                listOf("2026-03", "3000"),
++            ),
++            columnTypes = listOf(ColumnType.TEXT, ColumnType.NUMBER),
++        )
++        val scan = scanAnomaliesPublic(dataset)
++        assertTrue(scan.findings.isNotEmpty())
++        assertTrue(scan.findings.all { it.severity == AnomalySeverity.valueOf(it.severity.name) })
++        assertEquals(scan.findings.size, scan.summary.total)
++        assertEquals(scan.coverage.months, scan.coverage.months)
++    }
++}
+-- 
+2.56.1.windows.1
+

@@ -1,0 +1,348 @@
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans text-body antialiased;
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    /* 移动端：去掉点击高亮，抑制长按选中与橡皮筋回弹 */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    overscroll-behavior-y: none;
+  }
+
+  #root {
+    min-height: 100vh;
+    /* 安卓 WebView 与 iOS 上更稳定的视口高度；老内核由构建期重写 + polyfill 兜底 */
+    min-height: 100dvh;
+  }
+
+  /* 交互元素统一 44px 最小点击区域（见 references/07-mobile-adaptation.md） */
+  button,
+  [role='button'],
+  a {
+    touch-action: manipulation;
+  }
+
+  input,
+  textarea,
+  select {
+    /* 小于 16px 会触发移动端自动放大 */
+    font-size: max(16px, var(--text-body));
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  /* App UI 默认不出现滚动条（门禁 G58）：内容仍可滚动，只是不显示滚动条槽。
+   * 挂在 <html class="ui-app"> 上（index.html），子树一并覆盖。
+   * 确需显示滚动条时给那个滚动容器加 .show-scrollbar 放行。 */
+  .ui-app {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .ui-app * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .ui-app::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ui-app *::-webkit-scrollbar {
+    display: none;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer components {
+  /* 页面容器：统一左右留白（通用档 16）+ 顶部留白（12）+ 底部“留白 + 安全区”，并用 max-width 居中。
+   * 留白是必须的：少一它，页面的第一块 / 最后一块就会贴着顶栏与屏幕底。
+   * 底部额外让出 --safe-bottom——常规页面滚到底时，最后一条内容不落在手势条 / home indicator
+   * 下面（取值见 src/shared/native/safe-area.ts；全出血 / 沉浸式页面本来就不用 `.page`，不受影响）。
+   * **留白的方向性：纵向 ≤ 横向**（横向要够、纵向收敛）——横向承担“不贴边”，
+   * 纵向是密度杠杆，手机屏幕横向窄、纵向富余，两者不要反过来。
+   * 需要更大留白时在内容块上自行加（粘性栏 / 全屏媒体内用时用 py-* 覆盖）。
+   * 口径见 ui-design-skill 的 references/02-app-ui-mobile-h5.md §1「留白的方向性」。 */
+  .page {
+    @apply mx-auto w-full max-w-[640px] px-4 pt-3;
+    padding-bottom: calc(12px + var(--safe-bottom));
+  }
+
+  /* 密集档页面容器（左右 12 / 顶部 8；底部 = 8 + 安全区）：电商、信息流这类“一屏要塞进更多条目”的场景用它。
+   * 不要为了“看起来松一点”把纵向内边距写得比横向还大（纵向 > 横向会被门禁 G42 拦）。
+   * 口径见 ui-design-skill 的 references/04-commerce.md「密度档」与 02 §1。 */
+  .page-dense {
+    @apply mx-auto w-full max-w-[640px] px-3 pt-2;
+    padding-bottom: calc(8px + var(--safe-bottom));
+  }
+
+  /* 长列表项：跳过视口外的渲染，降低移动端首屏开销。
+   * 注意：不要改名成 `list-item`——Tailwind 自带同名 utility（`display: list-item`），
+   * 位于 utilities 层，会把行布局（flex/grid）盖掉。 */
+  .lazy-item {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 72px;
+  }
+
+  /* 分组列表行：分隔线左右内缩 16px（贴近原生分组列表，不贴容器边缘）、最后一行不出线。
+   * 线宽用发丝线（0.5px → 视网膜屏上的 1 物理像素，比 1px 更细，见 tokens.css 的 --hairline）。
+   * 用法：`<li className="list-row py-3">…</li>`（行高自己用 py-* 控制；长列表再叠加 `lazy-item`）。
+   * 口径见 ui-design-skill 的 references/02-app-ui-mobile-h5.md §3。 */
+  .list-row {
+    @apply relative flex items-center gap-3 px-4;
+  }
+
+  .list-row::after {
+    content: '';
+    @apply pointer-events-none absolute inset-x-4 bottom-0 bg-border;
+    height: var(--hairline);
+  }
+
+  .list-row:last-child::after {
+    display: none;
+  }
+
+  /* =============================================================================
+   * 卡片标题区 / 内容区（模块的"标题 vs 内容"分隔）
+   *
+   * 修的是一条真实存在的问题：此前标题与内容之间只有一个 16px 间距、**没有任何分隔**，
+   * 22px 衬线标题和 15px 正文读起来像同一段文字的开头——"每个模块的标题要和内容
+   * 做明显区分"说的就是它。
+   *
+   * 做法走 monochrome 主题 inspiration 的原话「依靠字号、间距、字重和**边框**建立层级」：
+   * 标题区底部一条**内缩发丝线**（inset-x-4，不贴卡片圆角边缘；线宽 0.5px），
+   * 线上留 12px（标题与线的呼吸）、线下留 12px（线与内容的呼吸）。
+   * 不用灰底条：分析页有 8 张卡，8 条色带会让页面出现强烈的横向 patterning，
+   * 而发丝线是这套主题既定的分层手段，轻且不抢内容。
+   *
+   * 用法（卡片根不再用 p-4，改成头 / 身两段）：
+   *   <div className="rounded-lg bg-surface shadow-card">
+   *     <div className="card-head"><h2 className="font-display text-title …">标题</h2></div>
+   *     <div className="card-body">…内容…</div>
+   *   </div>
+   * 标题行右侧还有徽标 / 切换器时，card-head 挂在那一行的容器 div 上（线横贯整行）。
+   * ========================================================================== */
+  .card-head {
+    @apply relative px-4 pb-3 pt-4;
+  }
+
+  .card-head::after {
+    content: '';
+    @apply pointer-events-none absolute inset-x-4 bottom-0 bg-border;
+    height: var(--hairline);
+  }
+
+  /* 内容区：与线保持 12px 呼吸，底部 16px（与标题区顶部对称） */
+  .card-body {
+    @apply px-4 pb-4 pt-3;
+  }
+
+  /* 单行/多行截断 */
+  .line-clamp-1 {
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .line-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+@layer utilities {
+  /* 安全区工具类 */
+  .pt-safe-top {
+    padding-top: var(--safe-top);
+  }
+
+  .pb-safe-bottom {
+    padding-bottom: var(--safe-bottom);
+  }
+
+  .safe-bottom-inset {
+    bottom: var(--safe-bottom);
+  }
+
+  /* 顶部安全区垫底：把滚动容器的顶部安全区垫成页面主体背景色。
+   * 用 border 而不是 padding——滚动内容会被裁在状态栏之下，不会从状态栏区域透出来。
+   * 顶部是「全出血媒体」的页面不要加这个类，改用 useTopBleed() 声明穿透
+   * （见 references/07-mobile-adaptation.md §2）。 */
+  .safe-top-backdrop {
+    border-top: var(--safe-top) solid rgb(var(--background));
+  }
+
+  .animate-dialog-in {
+    animation: dialog-in var(--duration-base) var(--ease-standard);
+  }
+
+  .animate-fade-in {
+    animation: fade-in var(--duration-fast) var(--ease-standard);
+  }
+
+  .animate-slide-up {
+    animation: slide-up var(--duration-base) var(--ease-standard);
+  }
+
+  /* 切页入场（Tab 切换 / 路由跳转）：极轻的上移 + 淡入。
+   * 用 key={pathname} 包内容区实现，位移只有 6px——再大就成了"页面在飘"。
+   * 口径见 ui-design-skill 的 references/02-app-ui-mobile-h5.md §6「动效」。 */
+  .animate-page-in {
+    animation: page-in var(--duration-base) var(--ease-standard);
+  }
+
+  /* 卡片依次入场（RiseIn 组件用）：单卡 10px 上移 + 淡入，delay 由组件按序号内联给出。
+   * 不用 `.parent > *` 选择器做 stagger——页面里的 Dialog 是 inline 渲染的
+   * （fixed 定位但仍在 React 树内），选择器会把弹层也拖进入场队列、和它自己的
+   * animate-dialog-in 互相覆盖。显式包一层可控且不会误伤。 */
+  .animate-rise-in {
+    animation: rise-in var(--duration-base) var(--ease-standard) both;
+  }
+
+  /* 弹层列表的依次入场（ActionSheet 操作项 / Dialog 选项列表用）：
+   * 只给前 6 项排延迟——行业类型有 47 项，全排会让最后一项等 2 秒。
+   * 第 7 项起没有 delay，`both` 填充模式下立即到位，不会卡在半透明状态。
+   * 选择器只作用于弹层内部的 ul（里面只有 li），不会误伤页面内容。 */
+  .stagger-list > * {
+    animation: rise-in var(--duration-base) var(--ease-standard) both;
+  }
+
+  .stagger-list > *:nth-child(1) {
+    animation-delay: 20ms;
+  }
+
+  .stagger-list > *:nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  .stagger-list > *:nth-child(3) {
+    animation-delay: 100ms;
+  }
+
+  .stagger-list > *:nth-child(4) {
+    animation-delay: 140ms;
+  }
+
+  .stagger-list > *:nth-child(5) {
+    animation-delay: 180ms;
+  }
+
+  .stagger-list > *:nth-child(6) {
+    animation-delay: 220ms;
+  }
+
+  /* 折线 / 迷你线的"画出来"：dashoffset 从满偏到 0（SVG path 描边生长）。
+   * duration 由组件内联给（比入场稍长，图形要跟着眼睛走完）。 */
+  .chart-draw {
+    transition: stroke-dashoffset var(--duration-draw, 620ms) var(--ease-standard);
+  }
+
+  /* 条形图的"长出来"：宽度从 0 过渡到目标百分比 */
+  .chart-grow {
+    transition: width var(--duration-base) var(--ease-standard);
+  }
+
+  /* 整屏高度：这里只写原生 dvh，构建期由 postcss.config.js 的 viewport-unit 插件统一重写成
+     老内核可用的 calc(var(--1dvh))(原生内核经 var() 无损回退)；100vh 一行给「连 CSS 变量都不支持」的内核兜底 */
+  .h-screen-dvh {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .min-h-screen-dvh {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .scroll-y {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

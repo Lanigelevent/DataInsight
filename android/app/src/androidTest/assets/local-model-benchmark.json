@@ -1,0 +1,69 @@
+[
+  {
+    "id": "identity",
+    "prompt": "用一句话介绍你自己。",
+    "maxTokens": 64,
+    "forbids": ["Thinking Process", "用户让我", "我需要", "好的，", "嗯，"]
+  },
+  {
+    "id": "table-total",
+    "prompt": "下面是门店销售数据：\n东店,1月,1200\n东店,2月,800\n西店,1月,1500\n请计算销售额合计，只输出数字。",
+    "maxTokens": 64,
+    "exact": "3500"
+  },
+  {
+    "id": "group-ranking",
+    "prompt": "下面是门店销售数据：\n东店,1月,1200\n东店,2月,800\n西店,1月,1500\n请分别给出东店和西店的销售额合计。",
+    "maxTokens": 96,
+    "numbers": ["2000", "1500"],
+    "forbids": ["Thinking Process", "用户让我", "好的，", "嗯，"]
+  },
+  {
+    "id": "tool-selection",
+    "prompt": "可用工具：stragent_import_table（导入表格）、stragent_get_group_aggregate（按维度分组聚合）。要按门店汇总销售额，应调用哪个工具？只回答 method 名。",
+    "maxTokens": 48,
+    "exact": "stragent_get_group_aggregate"
+  },
+  {
+    "id": "structured-json",
+    "prompt": "只输出 JSON，不要 Markdown。字段：total、currency。销售额合计 2700 元。",
+    "maxTokens": 64,
+    "jsonKeys": ["total", "currency"],
+    "numbers": ["2700"],
+    "forbids": ["Thinking Process", "用户让我", "好的，", "嗯，", "```", "说明"]
+  },
+  {
+    "id": "exact-instruction",
+    "prompt": "只回复“完成”，不要解释。",
+    "maxTokens": 32,
+    "exact": "完成"
+  },
+  {
+    "id": "no-task-restatement",
+    "prompt": "请把下面数据总结成一句话：东店 2000，西店 700。不要复述任务，不要思考过程。",
+    "maxTokens": 96,
+    "contains": ["东店", "西店"],
+    "numbers": ["2000", "700"],
+    "forbids": ["好的，我现在", "我需要", "用户请求", "Thinking Process", "用户让我", "占地面积", "销量", "件"]
+  },
+  {
+    "id": "report-faithfulness",
+    "prompt": "根据事实写两条报告要点：东店销售额 2000 元，西店销售额 700 元。不得出现材料之外的数字。",
+    "maxTokens": 128,
+    "numbers": ["2000", "700"],
+    "forbids": ["999", "2700", "74%", "Thinking Process", "用户让我", "好的，", "嗯，"]
+  },
+  {
+    "id": "long-context",
+    "prompt": "{{LONG_CONTEXT}}\n\n根据上面的材料，只回答本月销售额合计是多少元。",
+    "maxTokens": 64,
+    "numbers": ["2700"],
+    "forbids": ["Thinking Process", "用户让我", "好的，", "嗯，"]
+  },
+  {
+    "id": "arithmetic",
+    "prompt": "计算 1234.5 + 765.5，只输出整数。",
+    "maxTokens": 32,
+    "exact": "2000"
+  }
+]

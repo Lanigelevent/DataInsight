@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- 几何探针页（**不是产品界面**）：由 test/geometry-probe.js 在验收期间临时复制进
+     stepx/console/ 下，跑完即删——所以它必须与同源部署才能读 index.html 的布局并把结果回传。
+
+     为什么要绕这一圈：无头 Edge 在本机 --dump-dom 返回 0 字节（D5-T-020），
+     量测结果拿不回来；而 /exec 是同源现成的通道，导入能力会把数据落到**本次自起的隔离目录**，
+     Node 侧读回那个文件就是机器可读的几何。base64 是为了绕开 CSV 的分隔符与引号转义。
+
+     单栏档之后加了第二件事：光量"首屏那一次的矩形"不够了——窄屏同一时刻只有一块面板在屏，
+     "没重叠"可以靠把另外两块藏掉来骗过去。所以探针逐个点切换条上的按钮，每点一次记一帧，
+     由 Node 侧的矩形算术判"在屏的那块是不是刚点的那块"。显示状态（display / hidden）也一起回传，
+     隐藏的面板矩形为 0 是**应当如此**，不能再被当成"没渲染"。（0 高有两种成因，不分开就会
+     把正确的降级读成缺陷，或把消失的面板读成没消失。）-->
+<html>
+<head><meta charset="utf-8"><title>geometry probe</title></head>
+<body style="margin:0;background:#444">
+<iframe id="f" src="./index.html" style="display:block;border:0"></iframe>
+<div id="out" style="font:12px monospace;white-space:pre-wrap;background:#fff;color:#000;padding:4px">PENDING</div>
+<script>
+const q = new URLSearchParams(location.search);
+const W = Number(q.get('w') || 900);
+const H = Number(q.get('h') || 700);
+const TAG = q.get('tag') || W + 'x' + H;
+const f = document.getElementById('f');
+f.style.width = W + 'px';
+f.style.height = H + 'px';
+const PANE_KEYS = ['catalog', 'form', 'result'];
+f.addEventListener('load', () => {
+  setTimeout(async () => {
+    const d = f.contentDocument;
+    const w = f.contentWindow;
+    const sel = { topbar: '.topbar', workbench: '.workbench', catalog: '.panel--catalog',
+      form: '.panel--form', result: '.panel--result', workflow: '.workflow', bar: '#paneSwitch' };
+    const snap = () => {
+      const geo = {};
+      for (const [k, s] of Object.entries(sel)) {
+        const e = d.querySelector(s);
+        if (!e) { geo[k] = null; continue; }
+        const r = e.getBoundingClientRect();
+        const cs = w.getComputedStyle(e);
+        geo[k] = { r: [Math.round(r.top), Math.round(r.bottom), Math.round(r.left), Math.round(r.right)],
+          sh: e.scrollHeight, ch: e.clientHeight, oy: cs.overflowY, maxH: cs.maxHeight,
+          disp: cs.display, hid: e.hasAttribute('hidden') };
+      }
+      geo.win = [w.innerWidth, w.innerHeight, d.documentElement.scrollHeight];
+      geo.bodyRows = w.getComputedStyle(d.body).gridTemplateRows;
+      const wb = d.querySelector('.workbench');
+      geo.wbCols = wb ? w.getComputedStyle(wb).gridTemplateColumns : '?';
+      geo.wbRows = wb ? w.getComputedStyle(wb).gridTemplateRows : '?';
+      return geo;
+    };
+    const shown = (geo) => PANE_KEYS.filter((k) => geo[k] && geo[k].disp !== 'none' && !geo[k].hid);
+    const geo = snap();
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    /* 逐帧点切换条：只有切换条真的在屏时才点（宽屏那条控件根本不该存在，点不到也不该报错）。 */
+    const frames = [];
+    const buttons = Array.from(d.querySelectorAll('.pane'));
+    geo.barButtons = buttons.length;
+    const barShown = buttons.length && geo.bar && geo.bar.disp !== 'none' && !geo.bar.hid;
+    if (barShown) {
+      for (const b of buttons) {
+        b.click();
+        await wait(120);
+        const g = snap();
+        frames.push({ pane: b.getAttribute('data-pane'),
+          pressed: Object.fromEntries(buttons.map((x) => [x.getAttribute('data-pane'), x.getAttribute('aria-pressed')])),
+          shown: shown(g), wbShown: g.workbench ? g.workbench.r[1] - g.workbench.r[0] : 0,
+          geo: g });
+      }
+    }
+    /* 自动跟随也要真点一次才知道：切完栏之后走一遍真实动线头两步——
+     * 「载入示例数据」应当把人带到填参（刚选中的是导入能力），按下执行拿到结果应当把人带到结果。
+     * 这两跳是**界面替用户做的决定**，判错方向就是"我明明在填参数，屏幕自己跑了"。 */
+    const flow = [];
+    if (barShown) {
+      const sample = d.getElementById('btnLoadSample');
+      if (sample) {
+        sample.click();
+        await wait(600);
+        flow.push({ step: '载入示例', shown: shown(snap()) });
+      }
+      const execBtn = d.getElementById('btnExec');
+      const resultBox = d.getElementById('resultBox');
+      if (execBtn && !execBtn.disabled) {
+        execBtn.click();
+        for (let t = 0; t < 24 && (!resultBox || resultBox.hidden); t += 1) await wait(150);
+        await wait(250);
+        flow.push({ step: '按下执行', shown: shown(snap()),
+          hasResult: !!resultBox && !resultBox.hidden });
+      }
+    }
+    /* 键盘通路：方向键换栏。合成事件不是真人按键（isTrusted=false），但它走的是
+     * 与真人按键完全相同的那条监听器 + 判据 + 显隐路径；"能不能被 Tab 到"这一半
+     * 由按钮本身是原生 button 保证（探针这里只验换栏逻辑对键盘也成立）。 */
+    const keys = [];
+    if (barShown && buttons.length > 1) {
+      const bar = d.getElementById('paneSwitch');
+      buttons[0].click();
+      await wait(80);
+      for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+        bar.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        await wait(80);
+        keys.push({ key, shown: shown(snap()) });
+      }
+    }
+    const payload = { tag: TAG, geo, shown: shown(geo), frames, flow, keys };
+    const text = 'PROBE ' + JSON.stringify(payload);
+    const el = document.getElementById('out');
+    el.style.font = '18px monospace';
+    el.textContent = (text.match(/.{1,70}/g) || []).join('\n');
+    try {
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+      const r = await fetch('/exec', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'insight_import_table', params: { csv: 'probe\n' + b64, name: 'probe:' + TAG } }),
+      });
+      el.textContent += '\nSEND ' + JSON.stringify(await r.json()).slice(0, 240);
+    } catch (err) {
+      el.textContent += '\nSEND-ERR ' + String(err);
+    }
+  }, 800);
+}, { once: true });
+</script>
+</body>
+</html>

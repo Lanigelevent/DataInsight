@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只开放导出目录：分享面板拿到的 content:// 映射到 files/exports/，
+     数据集、审计、Studio 会话等目录一律不在映射里。 -->
+<paths>
+    <files-path name="exports" path="exports/" />
+    <!-- 批 CJ（D-061 DC-1）：CameraX 临时件窄路径，一次性 grant；不开放 ocr/ 全目录。 -->
+    <files-path name="capture" path="capture/" />
+</paths>

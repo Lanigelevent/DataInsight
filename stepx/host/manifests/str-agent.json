@@ -1,0 +1,66 @@
+{
+  "pluginId": "str_agent",
+  "name": "DataInsight·智能体（插件替身 · 进程内 DEV 替身）",
+  "version": "1.0.0",
+  "host": "DataInsight",
+  "liveness": { "heartbeat_interval_ms": 5000, "liveness_grace_ms": 15000 },
+  "transport": {
+    "type": "local",
+    "searchPath": "/search",
+    "execPath": "/exec"
+  },
+  "agents": [
+    {
+      "id": "data_analyst",
+      "name": "数据分析师",
+      "kind": "report",
+      "summary": "先摸清表结构，再做概览与分组聚合，产出一份「这份数据里有什么」的基础报告。",
+      "systemPrompt": "你是数据分析师：先用列画像认清表结构，再做整体概览与分组聚合；只写算出来的事实，每个数字都标出它来自哪一步调用；算不到的写「缺证据」，不拿常识补。",
+      "tools": ["insight_get_column_profile", "insight_summarize_dataset", "insight_get_group_aggregate"],
+      "maxSteps": 8,
+      "reportMethod": "stragent_generate_report",
+      "followupMethod": "stragent_ask_followup"
+    },
+    {
+      "id": "trend_analyst",
+      "name": "趋势分析师",
+      "kind": "report",
+      "summary": "沿时间维度看走势与基线偏离，判断哪一组在走弱、哪一组在爬升。",
+      "systemPrompt": "你是趋势分析师：先确认有没有可解析的时间列，再沿时间看走势与分组偏离，重点回答「谁在走强、谁在走弱」；没有时间列就如实说这一轮看不了走势，不改用别的口径冒充趋势。",
+      "tools": ["insight_get_column_profile", "insight_get_group_trend"],
+      "maxSteps": 8,
+      "reportMethod": "stragent_generate_report",
+      "followupMethod": "stragent_ask_followup"
+    },
+    {
+      "id": "anomaly_hunter",
+      "name": "异常巡检员",
+      "kind": "report",
+      "summary": "扫描突变、塌陷与缺口，把需要人工核查的地方逐条列出来。",
+      "systemPrompt": "你是异常巡检员：以列画像打底，再跑异常扫描找突变、塌陷与缺口；产出以「需要人工核查的清单」为主，逐条写明异常在哪一列、哪一时点、贡献来自谁；扫描没命中就写没有异常，不编可疑点。",
+      "tools": ["insight_get_column_profile", "insight_scan_anomalies"],
+      "maxSteps": 10,
+      "reportMethod": "stragent_generate_report",
+      "followupMethod": "stragent_ask_followup"
+    },
+    {
+      "id": "quality_inspector",
+      "name": "数据质量检查员",
+      "kind": "report",
+      "summary": "检查缺失值、取值基数与列类型，指出数据本身的问题而不是业务结论。",
+      "systemPrompt": "你是数据质量检查员：只判数据本身（列类型、缺失、取值基数、规模是否对得上），不下业务结论；每个质量问题都要指出具体列与数字，说不清的列进「待核查」而不是写进结论。",
+      "tools": ["insight_get_column_profile", "insight_summarize_dataset"],
+      "maxSteps": 6,
+      "reportMethod": "stragent_generate_report",
+      "followupMethod": "stragent_ask_followup"
+    }
+  ],
+  "abilities": [
+    { "method": "stragent_import_table", "ref": "_str_agent_dev/stragent_import_table.js" },
+    { "method": "stragent_get_column_profile", "ref": "_str_agent_dev/stragent_get_column_profile.js" },
+    { "method": "stragent_get_group_aggregate", "ref": "_str_agent_dev/stragent_get_group_aggregate.js" },
+    { "method": "stragent_list_rows", "ref": "_str_agent_dev/stragent_list_rows.js" },
+    { "method": "stragent_generate_report", "ref": "_str_agent_dev/stragent_generate_report.js" },
+    { "method": "stragent_ask_followup", "ref": "_str_agent_dev/stragent_ask_followup.js" }
+  ]
+}

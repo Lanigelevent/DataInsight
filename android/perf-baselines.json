@@ -1,0 +1,8 @@
+{
+  "PZ261A": {
+    "baselineMs": 639,
+    "source": "records/perf-gate-2026-12-10.md §5：P4.3 真机 A/B 中位 631/639ms，漂移 8ms ≪ 130ms 波动带",
+    "apk": "DataInsight 1.2.1（versionCode 4），干净包 625 条目",
+    "recordedAt": "2026-12-11"
+  }
+}

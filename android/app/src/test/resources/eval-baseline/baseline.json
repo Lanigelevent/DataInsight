@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "tuneFailed": 0,
+  "digest": "16947557d04304c554ddeab3afd30cb8ce857bca103e3084f9dfdaa8c251e56a",
+  "holdoutPassed": 7,
+  "holdoutFailed": 0,
+  "results": [
+    {
+      "split": "TUNE",
+      "detail": "rows=24.0",
+      "taskId": "tune-csv",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "rows=19.0",
+      "taskId": "tune-xlsx",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "importedRows=4.0｜truncated=1.0",
+      "taskId": "tune-json",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "rows=5.0",
+      "taskId": "tune-ocr",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "selectedRows=2.0｜emptySheetsSkipped=1.0",
+      "taskId": "tune-empty",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "accepted=0.0",
+      "taskId": "tune-bad",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "rows=15.0",
+      "taskId": "tune-followup",
+      "status": "PASS"
+    },
+    {
+      "split": "TUNE",
+      "detail": "rows=4.0｜exportFormats=7.0",
+      "taskId": "tune-export",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "rows=36.0",
+      "taskId": "holdout-csv",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "sheets=2.0",
+      "taskId": "holdout-xlsx",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "rows=2.0",
+      "taskId": "holdout-json",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "NO_OCR_IMAGE_FIXTURE",
+      "taskId": "holdout-ocr",
+      "status": "SKIP"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "selectedRows=1.0｜emptySheetsSkipped=1.0",
+      "taskId": "holdout-empty",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "accepted=0.0",
+      "taskId": "holdout-bad",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "rows=4.0",
+      "taskId": "holdout-followup",
+      "status": "PASS"
+    },
+    {
+      "split": "HOLDOUT",
+      "detail": "rows=4.0",
+      "taskId": "holdout-export",
+      "status": "PASS"
+    }
+  ],
+  "tunePassed": 8,
+  "skipped": 1
+}

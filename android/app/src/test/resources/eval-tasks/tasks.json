@@ -1,0 +1,229 @@
+[
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-csv",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/golden/finance_yoy.csv",
+        "digest": "2fb69f80e9aa5a066b9d6dcaf967712c1636632747b1f8f4ebd30de9d6c2451d"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 24, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-xlsx",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-fixture/report.xlsx",
+        "digest": "a2820c124b7f23c4e3b8fe222f8261da9831f53d582a031d0aa7bf6352079a2b"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 19, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-json",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-fixture/simple.json",
+        "digest": "c6265404335367e66a671d03205afb123f71c6840624fb64884811554c379f37"
+      }
+    ],
+    "expected": [
+      { "name": "importedRows", "value": 4, "textDigest": null },
+      { "name": "truncated", "value": 1, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-ocr",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/golden/ocr_noisy.csv",
+        "digest": "887e11d7a708a6ff565435f97ff1fc38160083b9c71808fd2b1ea0ed52ebbad3"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 5, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-empty",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-fixture/empty-first.xlsx",
+        "digest": "0f28b065caa0dad0fbc7b671a44b3408fbbc3b54e0a65919c834b4bd9ed5a938"
+      }
+    ],
+    "expected": [
+      { "name": "selectedRows", "value": 2, "textDigest": null },
+      { "name": "emptySheetsSkipped", "value": 1, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-bad",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-fixture/pdf-as-csv.csv",
+        "digest": "6d8bf8626b476721eafe64aff26b23b53436a735ec8fbbf70d342969c0055a5d"
+      }
+    ],
+    "expected": [
+      { "name": "accepted", "value": 0, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-followup",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/golden/duplicate_ids.csv",
+        "digest": "0ba863644bdb931cee2dc6ac53f905c405da7b43f133f43f4bac9626476b2449"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 15, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "tune-export",
+    "split": "TUNE",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/export-baseline/data.csv",
+        "digest": "faa6edb3b0e087246cb579af635c427502b44f899c1f50113b0417b8e46799a8"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 4, "textDigest": null },
+      { "name": "exportFormats", "value": 7, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-csv",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/golden/retail_monthly.csv",
+        "digest": "e198991f33377aea227c92cd7dbb8effc389cfbc1a248159ffac808132e0a77d"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 36, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-xlsx",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-multisheet.xlsx",
+        "digest": "8a98dee6e024f625df6a1fb98481e7e82e97e737248532487d532f71aadbedaf"
+      }
+    ],
+    "expected": [
+      { "name": "sheets", "value": 2, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-json",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-fixture/arrays.json",
+        "digest": "358cbd1fc2fa59e023d86b553fd97a3c612e6180d4bd46aa78e8165d88f34443"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 2, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-ocr",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/golden/missing_values.csv",
+        "digest": "171fe3b2f45a0165b50c168b6de951761c662dd49ed0f4c1bf67ac00542e8dd2"
+      }
+    ],
+    "expected": [],
+    "skipReason": "NO_OCR_IMAGE_FIXTURE"
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-empty",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-matrix/import-empty-first.xlsx",
+        "digest": "85dbf11a29c09b7718a14251ae6d5091ec27d4dc8c8c0cf373ef268a21873528"
+      }
+    ],
+    "expected": [
+      { "name": "selectedRows", "value": 1, "textDigest": null },
+      { "name": "emptySheetsSkipped", "value": 1, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-bad",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/import-matrix/import-missing-part.xlsx",
+        "digest": "67b61d0fd63fb2780f406d5fdf20e7ce734145f390298933086d43d8e33e0251"
+      }
+    ],
+    "expected": [
+      { "name": "accepted", "value": 0, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-followup",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/golden/injection_cells.csv",
+        "digest": "710e5417b7ffb5ffbdf5f7bc751fd6e496796c0d15a7589591f1336efcc8789d"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 4, "textDigest": null }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "taskId": "holdout-export",
+    "split": "HOLDOUT",
+    "inputRefs": [
+      {
+        "path": "android/app/src/test/resources/export-baseline/data.json",
+        "digest": "df4d3f85b8712b8eac05daf26a35ce7d71b055d4b75661e52d040d4bf7ec602d"
+      }
+    ],
+    "expected": [
+      { "name": "rows", "value": 4, "textDigest": null }
+    ]
+  }
+]

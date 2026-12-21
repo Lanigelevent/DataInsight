@@ -1,0 +1,204 @@
+{
+  "_why": "签名规范串的**唯一一份样本表**：Node（stepx/lib/host-security.js）与 Kotlin（platform/HostSigning.kt）两份实现必须对同一行给出同一个 payload 与同一个 sig 长度。照 console-check 第 17 类「前端 numericText 与服务端 parseNumber 同样本一致」的口径——重复消灭不了（两端各一份实现），就钉住『重复的是同一件事』。",
+  "_format": "payload 恒等于 token 无关的三段拼接：ts + \"\\n\" + nonce + \"\\n\" + body。少一个换行、多一个空格、把 nonce 放错位，都会与另一端算出不同 HMAC ⇒ 真机上表现为『永远 401 但本地全绿』，正是最难查的那类缺陷。",
+  "_authority": "本文件由 stepx/test/auth-check.js 与 android 侧 HostSigningTest 共同读取；Node 侧另有一条判据核对『payload 确实等于三段拼接』与『去掉换行的错写法不等于 payload』，防止这张表被写成空证书。",
+  "version": 1,
+  "samples": [
+    {
+      "name": "最短：空请求体",
+      "token": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "ts": "1700000000000",
+      "nonce": "01234567",
+      "body": "",
+      "payload": "1700000000000\n01234567\n"
+    },
+    {
+      "name": "典型 exec 请求体",
+      "token": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+      "ts": "1700000000001",
+      "nonce": "89abcdef",
+      "body": "{\"method\":\"insight_list_datasets\",\"params\":{}}",
+      "payload": "1700000000001\n89abcdef\n{\"method\":\"insight_list_datasets\",\"params\":{}}"
+    },
+    {
+      "name": "带中文查询",
+      "token": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+      "ts": "1700000000002",
+      "nonce": "fedcba98",
+      "body": "{\"query\":\"零售 周报\"}",
+      "payload": "1700000000002\nfedcba98\n{\"query\":\"零售 周报\"}"
+    },
+    {
+      "name": "尾随空白不得被吞",
+      "token": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+      "ts": "1700000000003",
+      "nonce": "11223344",
+      "body": "{\"query\":\"a\"} ",
+      "payload": "1700000000003\n11223344\n{\"query\":\"a\"} "
+    },
+    {
+      "name": "键序差异必须算不同请求",
+      "token": "e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4",
+      "ts": "1700000000004",
+      "nonce": "55667788",
+      "body": "{\"params\":{},\"method\":\"x\"}",
+      "payload": "1700000000004\n55667788\n{\"params\":{},\"method\":\"x\"}"
+    },
+    {
+      "name": "ts 为 0",
+      "token": "f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5",
+      "ts": "0",
+      "nonce": "aabbccdd",
+      "body": "{}",
+      "payload": "0\naabbccdd\n{}"
+    },
+    {
+      "name": "ts 大数值（超 32 位）",
+      "token": "060606060606060606060606060606060606060606060606",
+      "ts": "9999999999999",
+      "nonce": "eeff0011",
+      "body": "{}",
+      "payload": "9999999999999\neeff0011\n{}"
+    },
+    {
+      "name": "nonce 大写形态",
+      "token": "171717171717171717171717171717171717171717171717",
+      "ts": "1700000000007",
+      "nonce": "DEADBEEF01",
+      "body": "{\"n\":1}",
+      "payload": "1700000000007\nDEADBEEF01\n{\"n\":1}"
+    },
+    {
+      "name": "nonce 最短 8 位",
+      "token": "282828282828282828282828282828282828282828282828",
+      "ts": "1700000000008",
+      "nonce": "12345678",
+      "body": "{\"n\":2}",
+      "payload": "1700000000008\n12345678\n{\"n\":2}"
+    },
+    {
+      "name": "nonce 最长 64 位",
+      "token": "393939393939393939393939393939393939393939393939",
+      "ts": "1700000000009",
+      "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "body": "{}",
+      "payload": "1700000000009\n000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n{}"
+    },
+    {
+      "name": "body 内含转义换行（两字符，非真换行）",
+      "token": "4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+      "ts": "1700000000010",
+      "nonce": "aa11bb22",
+      "body": "{\"csv\":\"a\\nb\"}",
+      "payload": "1700000000010\naa11bb22\n{\"csv\":\"a\\nb\"}"
+    },
+    {
+      "name": "body 是数组",
+      "token": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+      "ts": "1700000000011",
+      "nonce": "cc33dd44",
+      "body": "[1,2,3]",
+      "payload": "1700000000011\ncc33dd44\n[1,2,3]"
+    },
+    {
+      "name": "body 含花括号嵌套",
+      "token": "6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c",
+      "ts": "1700000000012",
+      "nonce": "ee55ff66",
+      "body": "{\"a\":{\"b\":{\"c\":true}}}",
+      "payload": "1700000000012\nee55ff66\n{\"a\":{\"b\":{\"c\":true}}}"
+    },
+    {
+      "name": "body 含 null 与数字 0",
+      "token": "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d",
+      "ts": "1700000000013",
+      "nonce": "00ff00ff",
+      "body": "{\"x\":null,\"y\":0}",
+      "payload": "1700000000013\n00ff00ff\n{\"x\":null,\"y\":0}"
+    },
+    {
+      "name": "body 含 U+2028（行分隔符，压平口径要一致）",
+      "token": "8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e",
+      "ts": "1700000000014",
+      "nonce": "11ee11ee",
+      "body": "{\"s\":\"a\\u2028b\"}",
+      "payload": "1700000000014\n11ee11ee\n{\"s\":\"a\\u2028b\"}"
+    },
+    {
+      "name": "body 含等号与 &（易被误当 query 编码）",
+      "token": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+      "ts": "1700000000015",
+      "nonce": "22ff22ff",
+      "body": "{\"q\":\"a=b&c\"}",
+      "payload": "1700000000015\n22ff22ff\n{\"q\":\"a=b&c\"}"
+    },
+    {
+      "name": "body 含正斜杠与反斜杠",
+      "token": "a000a000a000a000a000a000a000a000a000a000a000a000",
+      "ts": "1700000000016",
+      "nonce": "33003300",
+      "body": "{\"p\":\"a/b\\\\c\"}",
+      "payload": "1700000000016\n33003300\n{\"p\":\"a/b\\\\c\"}"
+    },
+    {
+      "name": "body 为长文本（1024 个 a）",
+      "token": "b111b111b111b111b111b111b111b111b111b111b111b111",
+      "ts": "1700000000017",
+      "nonce": "44114411",
+      "body": "{\"t\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "payload": "1700000000017\n44114411\n{\"t\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "name": "body 是空字符串的 JSON",
+      "token": "c222c222c222c222c222c222c222c222c222c222c222c222",
+      "ts": "1700000000018",
+      "nonce": "55225522",
+      "body": "\"\"",
+      "payload": "1700000000018\n55225522\n\"\""
+    },
+    {
+      "name": "非 JSON 文本（传输层也要能签）",
+      "token": "d333d333d333d333d333d333d333d333d333d333d333d333",
+      "ts": "1700000000019",
+      "nonce": "66336633",
+      "body": "plain-text-not-json",
+      "payload": "1700000000019\n66336633\nplain-text-not-json"
+    },
+    {
+      "name": "search 的省略形态",
+      "token": "e444e444e444e444e444e444e444e444e444e444e444e444",
+      "ts": "1700000000020",
+      "nonce": "77447744",
+      "body": "{}",
+      "payload": "1700000000020\n77447744\n{}"
+    }
+  ],
+  "katNote": "已知答案向量（KAT）：由 Node 侧 crypto 计算并钉死，用于跨运行时验真——Kotlin 少一个换行、多一个空格、UTF-8 编码不同，算出的签名就不会等于这里记的值。",
+  "vectors": [
+    {
+      "name": "最短：空请求体",
+      "token": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "ts": "1700000000000",
+      "nonce": "01234567",
+      "body": "",
+      "sig": "f93253c45057892ff0f3eaad80b1c60993cd42eda182c7508d1fe8222d64adb1"
+    },
+    {
+      "name": "典型 exec 请求体",
+      "token": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+      "ts": "1700000000001",
+      "nonce": "89abcdef",
+      "body": "{\"method\":\"insight_list_datasets\",\"params\":{}}",
+      "sig": "a2da1eed3611ba0ea847531e46ad8437aea06b5551cc63355ee156e9081c20e0"
+    },
+    {
+      "name": "带中文查询",
+      "token": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+      "ts": "1700000000002",
+      "nonce": "fedcba98",
+      "body": "{\"query\":\"零售 周报\"}",
+      "sig": "68a57aeb84f8a979e21b5dcf91d3a15e67da14a44376d509d30ef1eccd1c041a"
+    }
+  ],
+  "execVectorSig": "a2da1eed3611ba0ea847531e46ad8437aea06b5551cc63355ee156e9081c20e0"
+}

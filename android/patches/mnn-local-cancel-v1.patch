@@ -1,0 +1,164 @@
+diff --git a/transformers/llm/engine/include/llm/llm.hpp b/transformers/llm/engine/include/llm/llm.hpp
+index e188daf..ef68f30 100644
+--- a/transformers/llm/engine/include/llm/llm.hpp
++++ b/transformers/llm/engine/include/llm/llm.hpp
+@@ -18,6 +18,7 @@
+ #include <streambuf>
+ #include <functional>
+ #include <unordered_map>
++#include <atomic>
+ 
+ #include <MNN/expr/Expr.hpp>
+ #include <MNN/expr/Module.hpp>
+@@ -142,6 +143,9 @@ struct LlmContext {
+     std::string generate_str;
+     // llm status
+     LlmStatus status = LlmStatus::NOT_LOADED;
++    // Cross-thread cancellation latch. cancel() only flips this atomic; the generation
++    // thread observes it and publishes USER_CANCEL through status.
++    std::atomic<bool> cancel_requested{false};
+     // log buffer (per-instance, no locking needed)
+     std::string log_buffer;
+     // Guards history_tokens / output_tokens / generate_str / end_with against
+@@ -190,6 +194,11 @@ public:
+     std::vector<int> generate(const std::vector<int>& input_ids, int max_new_tokens = -1);
+     std::vector<int> generate(MNN::Express::VARP input_embeds, int max_tokens = -1);
+     bool stoped();
++    // Request cancellation from another thread. The decode loop observes the latch
++    // between tokens and finishes with USER_CANCEL; no weight/handle teardown is needed.
++    void cancel();
++    // Clear a consumed cancellation before the next independent prompt.
++    void reset_cancel();
+     bool reuse_kv();
+     // Prompt cache: call after decode completes to sync the cached text with the
+     // full conversation (including assistant response). Optional — the cache
+diff --git a/transformers/llm/engine/src/llm.cpp b/transformers/llm/engine/src/llm.cpp
+index 2477b75..3f4c2e9 100644
+--- a/transformers/llm/engine/src/llm.cpp
++++ b/transformers/llm/engine/src/llm.cpp
+@@ -1008,6 +1008,17 @@ bool Llm::stoped() {
+     return is_stop(mContext->current_token);
+ }
+ 
++void Llm::cancel() {
++    mContext->cancel_requested.store(true, std::memory_order_release);
++}
++
++void Llm::reset_cancel() {
++    mContext->cancel_requested.store(false, std::memory_order_release);
++    if (mContext->status == LlmStatus::USER_CANCEL) {
++        mContext->status = LlmStatus::RUNNING;
++    }
++}
++
+ void Llm::generate(int max_token) {
+     CHECK_LLM_RUNNING(mContext);
+     MNN::Express::ExecutorScope s(mExecutor);
+@@ -1018,6 +1029,10 @@ void Llm::generate(int max_token) {
+     if (mConfig->backend_type() == "opencl") {
+         mRuntimeManager->setHint(MNN::Interpreter::OP_ENCODER_NUMBER_FOR_COMMIT, 512);
+     }
++    if (mContext->cancel_requested.load(std::memory_order_acquire)) {
++        mContext->status = LlmStatus::USER_CANCEL;
++        return;
++    }
+     mGenerateParam->max_new_tokens = max_token;
+     mGenerationStrategy->generate(*mGenerateParam);
+ }
+@@ -1074,6 +1089,10 @@ std::vector<int> Llm::generate(const std::vector<int>& input_ids, int max_tokens
+         int total_size = (int)input_ids.size();
+         int loop_size = UP_DIV(total_size, mBlockSize);
+         for (int i = 0; i < loop_size; i++) {
++            if (mContext->cancel_requested.load(std::memory_order_acquire)) {
++                mContext->status = LlmStatus::USER_CANCEL;
++                return {};
++            }
+             auto start = i * mBlockSize;
+             auto end = (i+1) * mBlockSize;
+             if (end >= total_size) {
+@@ -1212,6 +1231,10 @@ std::vector<int> Llm::generate(MNN::Express::VARP input_embeds, int max_tokens)
+         return mContext->output_tokens;
+     }
+     // call generation function
++    if (mContext->cancel_requested.load(std::memory_order_acquire)) {
++        mContext->status = LlmStatus::USER_CANCEL;
++        return mContext->output_tokens;
++    }
+     if (0 < max_tokens) {
+         // Enable record queue during decode for better performance
+         if (mConfig->backend_type() == "opencl") {
+diff --git a/transformers/llm/engine/src/speculative_decoding/dflash.cpp b/transformers/llm/engine/src/speculative_decoding/dflash.cpp
+index 71b47fa..4e87207 100644
+--- a/transformers/llm/engine/src/speculative_decoding/dflash.cpp
++++ b/transformers/llm/engine/src/speculative_decoding/dflash.cpp
+@@ -456,6 +456,10 @@ void DFlashGeneration::generate(GenerationParams& param) {
+ 
+     int len = 0;
+     while (len < max_token) {
++        if (mContext->cancel_requested.load(std::memory_order_acquire)) {
++            mContext->status = LlmStatus::USER_CANCEL;
++            break;
++        }
+         if (mContext->status == LlmStatus::USER_CANCEL) {
+             break;
+         }
+diff --git a/transformers/llm/engine/src/speculative_decoding/eagle.cpp b/transformers/llm/engine/src/speculative_decoding/eagle.cpp
+index 6e9cdb1..211e952 100644
+--- a/transformers/llm/engine/src/speculative_decoding/eagle.cpp
++++ b/transformers/llm/engine/src/speculative_decoding/eagle.cpp
+@@ -343,6 +343,10 @@ void EagleGeneration::generate(GenerationParams& param) {
+     std::vector<int> accpetLens;
+     auto newTokens = 0, steps = 0;
+     while (true) {
++        if(mContext->cancel_requested.load(std::memory_order_acquire)) {
++            mContext->status = LlmStatus::USER_CANCEL;
++            break;
++        }
+         if(mContext->status == LlmStatus::USER_CANCEL || mContext->status == LlmStatus::INTERNAL_ERROR) {
+             break;
+         }
+diff --git a/transformers/llm/engine/src/speculative_decoding/generate.cpp b/transformers/llm/engine/src/speculative_decoding/generate.cpp
+index c8f8419..1943f03 100644
+--- a/transformers/llm/engine/src/speculative_decoding/generate.cpp
++++ b/transformers/llm/engine/src/speculative_decoding/generate.cpp
+@@ -48,6 +48,10 @@ void ArGeneration::generate(GenerationParams& param) {
+     int64_t ar_forward_us = 0, ar_sample_us = 0, ar_other_us = 0;
+ #endif
+     while (len < max_token) {
++        if(mContext->cancel_requested.load(std::memory_order_acquire)) {
++            mContext->status = LlmStatus::USER_CANCEL;
++            break;
++        }
+         if(mContext->status == LlmStatus::USER_CANCEL || mContext->status == LlmStatus::INTERNAL_ERROR) {
+             break;
+         }
+diff --git a/transformers/llm/engine/src/speculative_decoding/lookahead.cpp b/transformers/llm/engine/src/speculative_decoding/lookahead.cpp
+index 229a7d1..6c968a7 100644
+--- a/transformers/llm/engine/src/speculative_decoding/lookahead.cpp
++++ b/transformers/llm/engine/src/speculative_decoding/lookahead.cpp
+@@ -88,6 +88,10 @@ void LookaheadGeneration::generate(GenerationParams& param) {
+     int spl_count = 0;
+     int verify_len = mLlm->mDraftLength + 1;
+     while (len < max_token) {
++        if(mContext->cancel_requested.load(std::memory_order_acquire)) {
++            mContext->status = LlmStatus::USER_CANCEL;
++            break;
++        }
+         if(mContext->status == LlmStatus::USER_CANCEL || mContext->status == LlmStatus::INTERNAL_ERROR) {
+             break;
+         }
+diff --git a/transformers/llm/engine/src/speculative_decoding/mtp.cpp b/transformers/llm/engine/src/speculative_decoding/mtp.cpp
+index e3bb27f..2b43ac7 100644
+--- a/transformers/llm/engine/src/speculative_decoding/mtp.cpp
++++ b/transformers/llm/engine/src/speculative_decoding/mtp.cpp
+@@ -160,6 +160,10 @@ void MtpGeneration::generate(GenerationParams& param) {
+     int spl_count = 0;
+ 
+     while (len < max_token) {
++        if(mContext->cancel_requested.load(std::memory_order_acquire)) {
++            mContext->status = LlmStatus::USER_CANCEL;
++            break;
++        }
+         if(mContext->status == LlmStatus::USER_CANCEL || mContext->status == LlmStatus::INTERNAL_ERROR) {
+             break;
+         }

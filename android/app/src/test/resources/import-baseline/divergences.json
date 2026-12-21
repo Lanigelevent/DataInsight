@@ -1,0 +1,77 @@
+{
+  "schema": "datainsight-import-divergence/1",
+  "generator": "stepx/lib/table-formats.js:parseTableFile",
+  "files": {
+    "bare-key.json": {
+      "fixtureSha256": "d62abcfaf933e60b96002758db7bec4fb5c00dd3d37d176706fea75d5408d3bd",
+      "engine": {
+        "error": "JSON 解析失败：Expected property name or '}' in JSON at position 2 (line 1 column 3)。请确认文件是完整、合法的 JSON"
+      },
+      "localReading": {
+        "error": "JSON 源码扫描与解析结果条目数不一致（扫描 0／解析 1），没有导入"
+      },
+      "differenceLayer": "org.json.JSONTokener 的宽松 + 本地 JSON 那一路\"扫描数 vs 解析数\"的自证（两侧都拒，拒的话术不同）",
+      "closesIn": "CT-0b 之后自批：报错话术要不要与引擎逐字一致（用户可见文本），或者明确接受宽松",
+      "deviceReading": {
+        "outcome": "rejected",
+        "said": "文件导入失败：JSON 源码扫描与解析结果条目数不一致（扫描 0／解析 1），没有导入",
+        "addedDataset": null
+      }
+    },
+    "single-quote.json": {
+      "fixtureSha256": "128b4cb04046127ad7b46aac53553aef668bf1d508c3049cb28f427001cfab68",
+      "engine": {
+        "error": "JSON 解析失败：Expected property name or '}' in JSON at position 2 (line 1 column 3)。请确认文件是完整、合法的 JSON"
+      },
+      "localReading": {
+        "error": "表格没有表头：第一行是空的，无法确定列名"
+      },
+      "differenceLayer": "org.json 宽松 + 本地那一路把它落到\"没有表头\"（两侧都拒，但本机那句没说 JSON 坏了）",
+      "closesIn": "同 bare-key：归到报错话术那一条一起判",
+      "deviceReading": {
+        "outcome": "rejected",
+        "said": "文件导入失败：表格没有表头：第一行是空的，无法确定列名",
+        "addedDataset": null
+      }
+    },
+    "trailing-comma.json": {
+      "fixtureSha256": "5c3dab96c65dcfdaa2c71f5c3c752cbc992752e7574b5a96ca0cf1f94f84445e",
+      "engine": {
+        "error": "JSON 解析失败：Expected double-quoted property name in JSON at position 8 (line 1 column 9)。请确认文件是完整、合法的 JSON"
+      },
+      "localReading": {
+        "notes": [],
+        "columns": [
+          "a",
+          "b"
+        ],
+        "format": "json",
+        "rows": [
+          [
+            "1",
+            ""
+          ],
+          [
+            "",
+            "2"
+          ]
+        ]
+      },
+      "differenceLayer": "两个 org.json 实现：Maven 那份吃尾逗号（JVM 测试接成 2列×2行），Android 框架那份拒（机子上报\"Expected literal value at character 8\"）——与引擎的 V8 一致地拒",
+      "closesIn": "CT-0b 之后自批：这一件不再是\"接受超集\"，要谈的是 JVM 与设备两种答案要不要收敛（要么把测试口径换到 Robolectric/设备，要么在解析层自己做严格性判定）",
+      "deviceReading": {
+        "outcome": "rejected",
+        "said": "文件导入失败：JSON 解析失败：Expected literal value at character 8 of [{\"a\":1,},{\"b\":2}]。请确认文件是完整、合法的 JSON",
+        "addedDataset": null
+      }
+    }
+  },
+  "deviceLeg": {
+    "device": "YOUR_DEVICE_SERIAL (PZ261A / Android 16)",
+    "takenAt": "2026-11-11",
+    "apkSha256": "9b4028f897147921637e7cf4d47f1365f893ef01c9cd22fcdbaf0b007546563a",
+    "driver": "android/import-device-probe.mjs",
+    "takenWith": "android/build/ct0b2-device-probe.mjs + ct0b2-device-div5.mjs（本批取数用的会话脚本，在 .gitignore 里 ⇒ 只算出处，不能当复跑路径）",
+    "why": "localReading 是 JVM 侧（Maven org.json）读数；产品跑的是 Android 框架自带的 org.json，同一字节可以给出不同答案 ⇒ 两侧分开钉，不合并"
+  }
+}

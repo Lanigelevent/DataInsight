@@ -1,0 +1,19 @@
+{
+  "pluginId": "str_agent_agents",
+  "name": "DataInsight·智能体（含 agent 工具的 opt-in 清单）",
+  "version": "1.0.0",
+  "host": "DataInsight",
+  "transport": {
+    "type": "mcp",
+    "mode": "stdio",
+    "pluginManifest": "stepx/test/fixtures/plugin-pkg/.zcode-plugin/plugin.json"
+  },
+  "abilities": [
+    { "method": "stragent_import_table", "timeout": 30 },
+    { "method": "stragent_get_column_profile", "timeout": 15 },
+    { "method": "stragent_get_group_aggregate", "timeout": 15 },
+    { "method": "stragent_list_rows", "timeout": 15 },
+    { "method": "stragent_generate_report", "timeout": 150, "requiresEnv": ["STRAGENT_API_KEY"] },
+    { "method": "stragent_ask_followup", "timeout": 150, "requiresEnv": ["STRAGENT_API_KEY"] }
+  ]
+}

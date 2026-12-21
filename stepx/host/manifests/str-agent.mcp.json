@@ -1,0 +1,629 @@
+{
+  "pluginId": "str_agent",
+  "name": "DataInsight·智能体（真实插件进程 · MCP 通道）",
+  "version": "1.4.2",
+  "host": "DataInsight",
+  "transport": {
+    "type": "mcp",
+    "mode": "stdio",
+    "pluginManifest": "${STR_AGENT_PLUGIN_MANIFEST}"
+  },
+  "abilities": [
+    {
+      "method": "stragent_add_caliber",
+      "timeout": 30,
+      "displayName": "记录口径修正",
+      "surface": "catalog",
+      "keywords": [
+        "口径",
+        "记忆",
+        "修正"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_aggregate_csv",
+      "timeout": 60,
+      "displayName": "本地 CSV 分组聚合",
+      "surface": "catalog",
+      "keywords": [
+        "CSV",
+        "聚合",
+        "分组"
+      ]
+    },
+    {
+      "method": "stragent_ask_followup",
+      "timeout": 150,
+      "displayName": "智能体·继续追问",
+      "surface": "agent",
+      "keywords": [
+        "追问",
+        "继续问",
+        "智能体",
+        "补充问题",
+        "细节"
+      ],
+      "requiresEnv": [
+        "STRAGENT_API_KEY"
+      ],
+      "resultPolicy": {
+        "maxChars": 4000,
+        "overflowHint": "回答全文已由插件保存，可用 stragent_ask_followup 继续追问"
+      }
+    },
+    {
+      "method": "stragent_define_metric",
+      "timeout": 30,
+      "displayName": "定义指标",
+      "surface": "catalog",
+      "keywords": [
+        "指标",
+        "定义",
+        "口径"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_elicit_input",
+      "timeout": 65,
+      "displayName": "向用户提问",
+      "surface": "catalog",
+      "keywords": [
+        "提问",
+        "补充信息",
+        "交互"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_evaluate_metric",
+      "timeout": 30,
+      "displayName": "指标求值",
+      "surface": "catalog",
+      "keywords": [
+        "指标",
+        "计算",
+        "求值"
+      ]
+    },
+    {
+      "method": "stragent_export_report",
+      "timeout": 60,
+      "displayName": "导出报告",
+      "surface": "catalog",
+      "keywords": [
+        "导出",
+        "报告",
+        "文件"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_forecast",
+      "timeout": 60,
+      "displayName": "时序预测",
+      "surface": "catalog",
+      "keywords": [
+        "预测",
+        "趋势",
+        "时序"
+      ]
+    },
+    {
+      "method": "stragent_generate_report",
+      "timeout": 150,
+      "displayName": "智能体·分析报告",
+      "surface": "agent",
+      "keywords": [
+        "报告",
+        "分析报告",
+        "智能体",
+        "生成报告",
+        "总结",
+        "自动分析"
+      ],
+      "requiresEnv": [
+        "STRAGENT_API_KEY"
+      ],
+      "resultPolicy": {
+        "maxChars": 4000,
+        "overflowHint": "报告全文已由插件保存，可用 stragent_ask_followup 继续追问"
+      }
+    },
+    {
+      "method": "stragent_get_column_profile",
+      "timeout": 15,
+      "displayName": "智能体·列画像",
+      "surface": "builtin",
+      "keywords": [
+        "列画像",
+        "画像",
+        "均值",
+        "样本量",
+        "分位数"
+      ]
+    },
+    {
+      "method": "stragent_get_group_aggregate",
+      "timeout": 15,
+      "displayName": "智能体·分组聚合",
+      "surface": "builtin",
+      "keywords": [
+        "分组聚合",
+        "聚合",
+        "分组",
+        "占比"
+      ]
+    },
+    {
+      "method": "stragent_hypothesis_test",
+      "timeout": 60,
+      "displayName": "假设检验",
+      "surface": "catalog",
+      "keywords": [
+        "假设检验",
+        "统计",
+        "显著性"
+      ]
+    },
+    {
+      "method": "stragent_import_file",
+      "timeout": 60,
+      "displayName": "导入文件",
+      "surface": "catalog",
+      "keywords": [
+        "导入",
+        "文件",
+        "数据集"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_import_pdf",
+      "timeout": 60,
+      "displayName": "导入 PDF",
+      "surface": "catalog",
+      "keywords": [
+        "PDF",
+        "导入",
+        "文档"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_import_table",
+      "timeout": 30,
+      "displayName": "智能体·导入表格",
+      "surface": "builtin",
+      "keywords": [
+        "导入",
+        "表格导入",
+        "数据集",
+        "CSV",
+        "导入表格"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_import_text",
+      "timeout": 30,
+      "displayName": "导入正文",
+      "surface": "catalog",
+      "keywords": [
+        "正文",
+        "文本",
+        "导入"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_list_caliber",
+      "timeout": 30,
+      "displayName": "查看口径修正",
+      "surface": "catalog",
+      "keywords": [
+        "口径",
+        "记忆",
+        "列表"
+      ]
+    },
+    {
+      "method": "stragent_list_metrics",
+      "timeout": 30,
+      "displayName": "查看指标目录",
+      "surface": "catalog",
+      "keywords": [
+        "指标",
+        "目录",
+        "列表"
+      ]
+    },
+    {
+      "method": "stragent_list_profiles",
+      "timeout": 30,
+      "displayName": "查看输出预设",
+      "surface": "catalog",
+      "keywords": [
+        "预设",
+        "配置",
+        "列表"
+      ]
+    },
+    {
+      "method": "stragent_list_rows",
+      "timeout": 15,
+      "displayName": "智能体·数据行浏览",
+      "keywords": [
+        "溯源",
+        "行级溯源",
+        "原始行",
+        "回查",
+        "数据行浏览"
+      ],
+      "surface": "builtin"
+    },
+    {
+      "method": "stragent_list_semantic_terms",
+      "timeout": 30,
+      "displayName": "查看语义术语",
+      "surface": "catalog",
+      "keywords": [
+        "语义",
+        "术语",
+        "列表"
+      ]
+    },
+    {
+      "method": "stragent_profile_csv",
+      "timeout": 60,
+      "displayName": "CSV 文件画像",
+      "surface": "catalog",
+      "keywords": [
+        "CSV",
+        "画像",
+        "文件"
+      ]
+    },
+    {
+      "method": "stragent_provenance",
+      "timeout": 60,
+      "displayName": "数字溯源核查",
+      "surface": "catalog",
+      "keywords": [
+        "溯源",
+        "数字",
+        "证据"
+      ]
+    },
+    {
+      "method": "stragent_read_segments",
+      "timeout": 30,
+      "displayName": "阅读正文分段",
+      "surface": "catalog",
+      "keywords": [
+        "正文",
+        "分段",
+        "阅读"
+      ]
+    },
+    {
+      "method": "stragent_recall_memory",
+      "timeout": 30,
+      "displayName": "回忆历史会话",
+      "surface": "catalog",
+      "keywords": [
+        "记忆",
+        "历史",
+        "会话"
+      ]
+    },
+    {
+      "method": "stragent_regression",
+      "timeout": 60,
+      "displayName": "回归分析",
+      "surface": "catalog",
+      "keywords": [
+        "回归",
+        "分析",
+        "统计"
+      ]
+    },
+    {
+      "method": "stragent_remove_caliber",
+      "timeout": 30,
+      "displayName": "删除口径修正",
+      "surface": "catalog",
+      "keywords": [
+        "口径",
+        "删除",
+        "记忆"
+      ],
+      "riskLevel": "high"
+    },
+    {
+      "method": "stragent_render_chart",
+      "timeout": 30,
+      "displayName": "渲染图表",
+      "surface": "catalog",
+      "keywords": [
+        "图表",
+        "渲染",
+        "可视化"
+      ]
+    },
+    {
+      "method": "stragent_review_document",
+      "timeout": 300,
+      "displayName": "独立文档审阅",
+      "surface": "catalog",
+      "keywords": [
+        "审阅",
+        "审查",
+        "方案",
+        "报告",
+        "文档",
+        "规范"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_route_intent",
+      "timeout": 60,
+      "displayName": "对话意图路由",
+      "surface": "catalog",
+      "keywords": [
+        "意图",
+        "路由",
+        "追问",
+        "审阅",
+        "分析",
+        "澄清"
+      ]
+    },
+    {
+      "method": "stragent_save_profile",
+      "timeout": 30,
+      "displayName": "保存输出预设",
+      "surface": "catalog",
+      "keywords": [
+        "预设",
+        "保存",
+        "配置"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_semantic_check",
+      "timeout": 60,
+      "displayName": "语义检查",
+      "surface": "catalog",
+      "keywords": [
+        "语义",
+        "检查",
+        "口径"
+      ]
+    },
+    {
+      "method": "stragent_semantic_export",
+      "timeout": 30,
+      "displayName": "导出语义定义",
+      "surface": "catalog",
+      "keywords": [
+        "语义",
+        "导出",
+        "定义"
+      ]
+    },
+    {
+      "method": "stragent_semantic_import",
+      "timeout": 30,
+      "displayName": "导入语义定义",
+      "surface": "catalog",
+      "keywords": [
+        "语义",
+        "导入",
+        "定义"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "method": "stragent_session_anomalies",
+      "timeout": 60,
+      "displayName": "异常扫描",
+      "surface": "catalog",
+      "keywords": [
+        "异常",
+        "风险",
+        "扫描"
+      ]
+    },
+    {
+      "method": "stragent_session_attribution_chain",
+      "timeout": 60,
+      "displayName": "异常归因链",
+      "surface": "catalog",
+      "keywords": [
+        "归因",
+        "异常",
+        "贡献"
+      ]
+    },
+    {
+      "method": "stragent_session_audit_report",
+      "timeout": 150,
+      "displayName": "报告审查",
+      "surface": "agent",
+      "keywords": [
+        "报告",
+        "审查",
+        "审计"
+      ]
+    },
+    {
+      "method": "stragent_session_column_profile",
+      "timeout": 30,
+      "displayName": "会话列画像",
+      "surface": "catalog",
+      "keywords": [
+        "列画像",
+        "会话",
+        "统计"
+      ]
+    },
+    {
+      "method": "stragent_session_correlations",
+      "timeout": 60,
+      "displayName": "相关性分析",
+      "surface": "catalog",
+      "keywords": [
+        "相关性",
+        "分析",
+        "关系"
+      ]
+    },
+    {
+      "method": "stragent_session_cross_tab",
+      "timeout": 60,
+      "displayName": "交叉表",
+      "surface": "catalog",
+      "keywords": [
+        "交叉",
+        "二维",
+        "表格"
+      ]
+    },
+    {
+      "method": "stragent_session_drill_down",
+      "timeout": 60,
+      "displayName": "数据下钻",
+      "surface": "catalog",
+      "keywords": [
+        "下钻",
+        "明细",
+        "分组"
+      ]
+    },
+    {
+      "method": "stragent_session_extremes",
+      "timeout": 60,
+      "displayName": "极值定位",
+      "surface": "catalog",
+      "keywords": [
+        "极值",
+        "最大",
+        "最小"
+      ]
+    },
+    {
+      "method": "stragent_session_group_aggregate",
+      "timeout": 60,
+      "displayName": "会话分组聚合",
+      "surface": "catalog",
+      "keywords": [
+        "分组",
+        "聚合",
+        "会话"
+      ]
+    },
+    {
+      "method": "stragent_session_group_trend",
+      "timeout": 60,
+      "displayName": "分组趋势",
+      "surface": "catalog",
+      "keywords": [
+        "趋势",
+        "分组",
+        "走势"
+      ]
+    },
+    {
+      "method": "stragent_session_group_yoy",
+      "timeout": 60,
+      "displayName": "分组同比",
+      "surface": "catalog",
+      "keywords": [
+        "同比",
+        "分组",
+        "对比"
+      ]
+    },
+    {
+      "method": "stragent_session_outliers",
+      "timeout": 60,
+      "displayName": "离群值检测",
+      "surface": "catalog",
+      "keywords": [
+        "离群",
+        "异常值",
+        "检测"
+      ]
+    },
+    {
+      "method": "stragent_session_overview",
+      "timeout": 30,
+      "displayName": "数据概览",
+      "surface": "catalog",
+      "keywords": [
+        "概览",
+        "规模",
+        "统计"
+      ]
+    },
+    {
+      "method": "stragent_session_quality",
+      "timeout": 60,
+      "displayName": "数据质量",
+      "surface": "catalog",
+      "keywords": [
+        "质量",
+        "缺失",
+        "完整性"
+      ]
+    },
+    {
+      "method": "stragent_session_report_context",
+      "timeout": 30,
+      "displayName": "报告上下文",
+      "surface": "catalog",
+      "keywords": [
+        "报告",
+        "上下文",
+        "证据"
+      ]
+    },
+    {
+      "method": "stragent_session_series",
+      "timeout": 60,
+      "displayName": "时序序列",
+      "surface": "catalog",
+      "keywords": [
+        "时序",
+        "序列",
+        "月份"
+      ]
+    },
+    {
+      "method": "stragent_summarize_text",
+      "timeout": 150,
+      "displayName": "正文总结",
+      "surface": "catalog",
+      "keywords": [
+        "正文",
+        "总结",
+        "摘要"
+      ]
+    },
+    {
+      "method": "stragent_whatif",
+      "timeout": 60,
+      "displayName": "假设分析",
+      "surface": "catalog",
+      "keywords": [
+        "假设",
+        "情景",
+        "分析"
+      ]
+    }
+  ]
+}

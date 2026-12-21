@@ -1,0 +1,1 @@
+<!doctype html><html><body><table><tr><td>门店</td><td>销售额</td></tr><tr><td>A店</td><td>1200</td></tr></table></body></html>

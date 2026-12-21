@@ -1,0 +1,28 @@
+From 353a63d9d17b7e441f1de8978ce07938e2a642e9 Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 17 Dec 2026 12:50:00 +0800
+Subject: [PATCH] fix(cancel): only treat GenerationCancelled as cancel when
+ cancelSignal is set
+
+---
+ core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+index 7a6cdbb..13a0137 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+@@ -409,7 +409,9 @@ private fun summarizeChunk(
+             val pts = parseChunkPoints(result.content)
+             return pts.copy(totalTokens = result.totalTokens)
+         } catch (e: GenerationCancelled) {
+-            throw e
++            // 取消只认 cancelSignal：模型/下层自抛的 GenerationCancelled 在未取消时按块失败处理
++            if (cancelSignal()) throw e
++            if (attempt >= 2) return null
+         } catch (e: java.io.IOException) {
+             // 传输层抖动/超时：不再在块内吞掉重试（外层缓存已增量落盘，重挂后续跑更省）
+             throw e
+-- 
+2.56.1.windows.1
+

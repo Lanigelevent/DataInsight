@@ -1,0 +1,754 @@
+From 1f713336cf3f5f19dc46101fa5044fc5c86efd4e Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Sun, 13 Dec 2026 13:00:00 +0800
+Subject: [PATCH] fix(verify): calibrate derived-number formulas and precision
+ tolerance
+
+---
+ .../com/stragent/core/report/ReportGate.kt    |   4 +-
+ .../com/stragent/core/report/ReviewerAgent.kt |   8 +-
+ .../com/stragent/core/verify/VerifyCore.kt    | 136 +++++++++++++++++-
+ .../com/stragent/core/verify/VerifyReport.kt  |   6 +-
+ .../core/verify/VerifyCalibrationTest.kt      | 112 +++++++++++++++
+ .../anomaly-manufacturing.md                  |  74 ++++++++++
+ .../bulletin-concise-length-enforced.md       |   6 +
+ .../compare-ecommerce.md                      |  69 +++++++++
+ .../deepdive-ecommerce-after-prompt.md        |  86 +++++++++++
+ .../executive-brief-length-enforced.md        |   7 +
+ .../standard-general.md                       |  50 +++++++
+ .../com/stragent/agent/EditorialDept.kt       |   2 +-
+ 12 files changed, 552 insertions(+), 8 deletions(-)
+ create mode 100644 core/src/test/kotlin/com/stragent/core/verify/VerifyCalibrationTest.kt
+ create mode 100644 core/src/test/resources/calibration-2026-12-12/anomaly-manufacturing.md
+ create mode 100644 core/src/test/resources/calibration-2026-12-12/bulletin-concise-length-enforced.md
+ create mode 100644 core/src/test/resources/calibration-2026-12-12/compare-ecommerce.md
+ create mode 100644 core/src/test/resources/calibration-2026-12-12/deepdive-ecommerce-after-prompt.md
+ create mode 100644 core/src/test/resources/calibration-2026-12-12/executive-brief-length-enforced.md
+ create mode 100644 core/src/test/resources/calibration-2026-12-12/standard-general.md
+
+diff --git a/core/src/main/kotlin/com/stragent/core/report/ReportGate.kt b/core/src/main/kotlin/com/stragent/core/report/ReportGate.kt
+index 5130128..958892a 100644
+--- a/core/src/main/kotlin/com/stragent/core/report/ReportGate.kt
++++ b/core/src/main/kotlin/com/stragent/core/report/ReportGate.kt
+@@ -144,7 +144,7 @@ fun runReportGate(
+  */
+ fun assessAnswer(answer: String, brief: String): GateOutcome {
+     val verification = verifyReport(answer, brief)
+-    val review = reviewReport(answer, emptyList(), buildAllowedNumbers(brief))
++    val review = reviewReport(answer, emptyList(), buildAllowedNumbers(brief, answer))
+     // T-192：追问回答同样过定性断言回链（软问题）
+     val claimIssues = checkClaimTracing(answer, brief).map { GateIssue("untraced_claim", "定性断言证据缺失：$it") } // lint:allow zh-first（T-192 审计文案）
+     val issues = numericIssues(verification) + claimIssues + review.issues.map { GateIssue(it.kind, it.detail) }
+@@ -186,7 +186,7 @@ private fun assessReport(
+ ): GateAssessment {
+     val verification = verifyReport(report, brief)
+     val audit = WritingAudit.audit(report, targetChars, structured, language)
+-    val review = reviewReport(report, findings, buildAllowedNumbers(brief))
++    val review = reviewReport(report, findings, buildAllowedNumbers(brief, report))
+ 
+     val issues = buildList {
+         addAll(numericIssues(verification))
+diff --git a/core/src/main/kotlin/com/stragent/core/report/ReviewerAgent.kt b/core/src/main/kotlin/com/stragent/core/report/ReviewerAgent.kt
+index 5a1d511..19825df 100644
+--- a/core/src/main/kotlin/com/stragent/core/report/ReviewerAgent.kt
++++ b/core/src/main/kotlin/com/stragent/core/report/ReviewerAgent.kt
+@@ -310,14 +310,20 @@ private fun hitsAllowed(value: Double, allowed: Set<Double>): Boolean {
+ /**
+  * 从 brief 文本构建允许数字集合（与 verifyReport 同源逻辑但独立，
+  * 避免修改既有 VerificationResult 契约）。
++ *
++ * 2026-12-13：传入 draft 时并入 verifyReport 已授权的派生值（占比/差值/倍数等
++ * 验算通过的算式结果），避免"合法派生数字被结论溯源误报"。
+  */
+-fun buildAllowedNumbers(brief: String): Set<Double> {
++fun buildAllowedNumbers(brief: String, draft: String? = null): Set<Double> {
+     val set = mutableSetOf<Double>()
+     for (item in com.stragent.core.verify.extractNumbers(com.stragent.core.verify.citableBriefText(brief))) {
+         set.add(item.value)
+         if (item.value > 0 && item.value < 1) set.add(item.value * 100)
+         if (item.value > 1 && item.value < 100) set.add(item.value / 100)
+     }
++    if (draft != null) {
++        set.addAll(com.stragent.core.verify.verifyReport(draft, brief).authorized)
++    }
+     return set
+ }
+ 
+diff --git a/core/src/main/kotlin/com/stragent/core/verify/VerifyCore.kt b/core/src/main/kotlin/com/stragent/core/verify/VerifyCore.kt
+index 4319bad..699f4a1 100644
+--- a/core/src/main/kotlin/com/stragent/core/verify/VerifyCore.kt
++++ b/core/src/main/kotlin/com/stragent/core/verify/VerifyCore.kt
+@@ -462,6 +462,12 @@ private fun evaluateChain(values: List<Double>, ops: List<Char>): Double? {
+ /**
+  * 验算一行里的**所有**算式（T-051）：支持多项链式算式与运算优先级，
+  * 操作数可以是裸数/百分比/中文数字。
++ *
++ * 2026-12-13 校准：
++ * - 容差补「写体精度半格」：1.2%（一位小数百分比）允许 ±0.0005，
++ *   26.77% 允许 ±0.00005——正确四舍五入的结果不再被 0.5% 相对口径误杀；
++ *   「1 ÷ 3 = 0.38」这类真实写错仍红（半格 0.005 < 差值 0.0467）。
++ * - 新增「结果（A ÷ B）」括号算式识别（报告常用写法，此前只在有 `=` 时才验算）。
+  */
+ internal fun checkArithmeticAll(line: String): List<ArithmeticCheck> {
+     val out = mutableListOf<ArithmeticCheck>()
+@@ -486,8 +492,9 @@ internal fun checkArithmeticAll(line: String): List<ArithmeticCheck> {
+         // 四舍五入设计的）；算式是同一式子算出来的数，0.05 的绝对底会放过占比类
+         // 5–15% 的相对误差（实测「1 ÷ 3 = 0.38」相对差 14%）。因此取 min(分档, 0.5% 相对)：
+         // 大数更严（0.1%/0.05%，与正文一致），小值不宽于原 0.5% 相对口径。
++        // 再与「写体精度半格」取 max：声称值只写一位小数时，半格就是它的舍入上限。
+         val matched = abs(expected - claimed.value) <=
+-            minOf(tolerance(expected), abs(expected) * 0.005)
++            maxOf(minOf(tolerance(expected), abs(expected) * 0.005), halfUnitOfRaw(claimed.raw)) + 1e-9
+         out.add(
+             ArithmeticCheck(
+                 operators = ops,
+@@ -501,9 +508,130 @@ internal fun checkArithmeticAll(line: String): List<ArithmeticCheck> {
+             ),
+         )
+     }
++    // 括号算式：`结果（A ÷ B）`、`结果（(A − B) ÷ B）`——无 `=` 的常见写法。
++    for (m in PAREN_EXPR.findAll(line)) {
++        val inner = m.groupValues[1].trim()
++        if (inner.isEmpty() || EQUALS.containsMatchIn(inner)) continue
++        val evaluated = evaluateExpression(inner) ?: continue
++        val (value, operands) = evaluated
++        // 必须至少两个操作数（真算式）；「（59.3%）」「（12 行）」不是算式。
++        if (operands.size < 2) continue
++        val prefixStart = maxOf(0, m.range.first - 24)
++        val prefix = line.substring(prefixStart, m.range.first)
++        val claimed = extractNaturalNumbers(prefix).lastOrNull() ?: continue
++        val between = prefix.substring(claimed.end).trim()
++        if (between.length > 10 || between.any { it.isDigit() }) continue
++        val claimedRange = (prefixStart + claimed.start) until (prefixStart + claimed.end)
++        if (!claimedRanges.add(claimedRange)) continue
++        val expected = value
++        val matched = abs(expected - claimed.value) <=
++            maxOf(minOf(tolerance(expected), abs(expected) * 0.005), halfUnitOfRaw(claimed.raw)) + 1e-9 + 1e-9
++        out.add(
++            ArithmeticCheck(
++                operators = emptyList(),
++                operands = operands,
++                claimed = claimed,
++                expected = expected,
++                matched = matched,
++                range = m.range.first until m.range.last + 1,
++                operandRanges = emptyList(),
++                claimedRange = claimedRange,
++            ),
++        )
++    }
+     return out
+ }
+ 
++private val PAREN_EXPR = Regex("（([^（）=＝]{1,80})）")
++
++/** 行内是否有可求值的括号算式（`（A ÷ B）` / `（(A − B) ÷ B）`）——决定该行是否按算式行处理。 */
++internal fun hasParenFormula(line: String): Boolean {
++    if (!line.contains('（')) return false
++    for (m in PAREN_EXPR.findAll(line)) {
++        val inner = m.groupValues[1].trim()
++        if (inner.isEmpty() || EQUALS.containsMatchIn(inner)) continue
++        val evaluated = evaluateExpression(inner) ?: continue
++        if (evaluated.second.size >= 2) return true
++    }
++    return false
++}
++
++/** 写体的舍入半格：1.2% → 0.0005；26.77% → 0.00005；0.38 → 0.005；29.2 → 0.05。 */
++internal fun halfUnitOfRaw(raw: String): Double {
++    val text = raw.replace(",", "").replace("，", "")
++    val m = Regex("([+＋\\-－−]?\\d+(?:\\.(\\d+))?)\\s*(%|％|万元|亿元|元|倍|个百分点)?").find(text) ?: return 0.0
++    val decimals = m.groupValues[2].length
++    val unit = when (m.groupValues[3]) {
++        "%", "％", "个百分点" -> 0.01
++        "万元" -> 1e4
++        "亿元" -> 1e8
++        else -> 1.0
++    }
++    return unit * Math.pow(10.0, -decimals.toDouble()) / 2
++}
++
++/** 括号算式求值：支持 + − × ÷ 与嵌套括号，操作数走 parseNumberExpression。 */
++internal fun evaluateExpression(expr: String): Pair<Double, List<NaturalToken>>? {
++    val parser = object {
++        var i = 0
++        val operands = mutableListOf<NaturalToken>()
++        fun skip() { while (i < expr.length && (expr[i].isWhitespace() || expr[i] in "个行元人单次倍条项")) i++ }
++        fun peek(): Char? { skip(); return if (i < expr.length) expr[i] else null }
++        fun factor(): Double? {
++            skip()
++            if (i < expr.length && (expr[i] == '(' || expr[i] == '（')) {
++                i += 1
++                val v = sum() ?: return null
++                skip()
++                if (i < expr.length && (expr[i] == ')' || expr[i] == '）')) i += 1
++                return v
++            }
++            val m = EXPR_HEAD.find(expr.substring(i)) ?: return null
++            val tok = parseNumberExpression(m.groupValues[1]) ?: return null
++            operands.add(tok)
++            i += m.range.last + 1
++            return tok.value
++        }
++        fun term(): Double? {
++            var v = factor() ?: return null
++            while (true) {
++                val c = peek() ?: break
++                if (c == '×' || c == '*' || c == '✕') {
++                    i += 1
++                    val r = factor() ?: return null
++                    v *= r
++                } else if (c == '÷' || c == '/') {
++                    i += 1
++                    val r = factor() ?: return null
++                    if (r == 0.0) return null
++                    v /= r
++                } else break
++            }
++            return v
++        }
++        fun sum(): Double? {
++            var v = term() ?: return null
++            while (true) {
++                val c = peek() ?: break
++                if (c == '+' || c == '＋') {
++                    i += 1
++                    val r = term() ?: return null
++                    v += r
++                } else if (c == '-' || c == '−' || c == '－') {
++                    i += 1
++                    val r = term() ?: return null
++                    v -= r
++                } else break
++            }
++            return v
++        }
++    }
++    val value = parser.sum() ?: return null
++    parser.skip()
++    if (parser.i < expr.length) return null
++    return value to parser.operands
++}
++
+ /** 验算 `A ÷ B = C`；算不通就是确定的错（保留旧入口，返回首个错） */
+ internal fun checkArithmetic(line: String): ArithmeticMistake? {
+     val bad = checkArithmeticAll(line).firstOrNull { !it.matched } ?: return null
+@@ -589,6 +717,9 @@ internal val NOT_A_FIELD = Regex(
+ 
+ internal data class FieldIssueRaw(val field: String, val context: String)
+ 
++/** 2026-12-13 校准：引号内容的「句子性」线索——出现虚词/动词/标点时按强调句处理，不当字段名。 */
++private val QUOTE_SENTENCE_HINT = Regex("[的是了在能否该被把与和或、，。；：！？—－·]|冲|打|卖|买|涨|跌|增|减|改|错|录|算|说|看|做|用|给|让|要|会|可|应|需|得|变|转|走|来|去|出|进")
++
+ internal fun checkFields(line: String, fields: Set<String>): List<FieldIssueRaw> {
+     if (fields.isEmpty()) return emptyList()
+     val issues = mutableListOf<FieldIssueRaw>()
+@@ -607,7 +738,8 @@ internal fun checkFields(line: String, fields: Set<String>): List<FieldIssueRaw>
+             if (NON_ASCII.containsMatchIn(name)) {
+                 val looksLikeField = name.length in 2..20 &&
+                     name.none { it.isWhitespace() } &&
+-                    name.lastOrNull()?.isLetter() == true
++                    name.lastOrNull()?.isLetter() == true &&
++                    !QUOTE_SENTENCE_HINT.containsMatchIn(name)
+                 if (!looksLikeField) continue
+             }
+             seen.add(name)
+diff --git a/core/src/main/kotlin/com/stragent/core/verify/VerifyReport.kt b/core/src/main/kotlin/com/stragent/core/verify/VerifyReport.kt
+index 305b312..e61c23a 100644
+--- a/core/src/main/kotlin/com/stragent/core/verify/VerifyReport.kt
++++ b/core/src/main/kotlin/com/stragent/core/verify/VerifyReport.kt
+@@ -21,6 +21,8 @@ data class VerificationResult(
+     val relations: List<RelationIssue>,
+     val fields: List<FieldIssue>,
+     val briefNumbers: Int,
++    /** 2026-12-13：算式/隐含算式验算通过并授权的派生值（审校白名单复用）。 */
++    val authorized: Set<Double> = emptySet(),
+ )
+ 
+ // ---------- 隐含算式 ----------
+@@ -122,7 +124,7 @@ fun verifyReport(report: String, brief: String): VerificationResult {
+         val line = rawLine.trim()
+         if (line.isEmpty()) continue
+         if (HEADING_LINE.containsMatchIn(line) || TABLE_SEPARATOR.matches(line)) continue
+-        val inFormula = isFormulaLine(line)
++        val inFormula = isFormulaLine(line) || hasParenFormula(line)
+         val checks = if (inFormula) checkArithmeticAll(line).sortedBy { it.range.first } else emptyList()
+         for (check in checks) {
+             if (!check.matched) {
+@@ -176,7 +178,7 @@ fun verifyReport(report: String, brief: String): VerificationResult {
+         }
+     }
+ 
+-    return VerificationResult(checked, unsourced, formula, arithmetic, relations, fields, briefNatural.size)
++    return VerificationResult(checked, unsourced, formula, arithmetic, relations, fields, briefNatural.size, authorized.toSet())
+ }
+ 
+ /** JS Number(x.toFixed(6)) */
+diff --git a/core/src/test/kotlin/com/stragent/core/verify/VerifyCalibrationTest.kt b/core/src/test/kotlin/com/stragent/core/verify/VerifyCalibrationTest.kt
+new file mode 100644
+index 0000000..58fa227
+--- /dev/null
++++ b/core/src/test/kotlin/com/stragent/core/verify/VerifyCalibrationTest.kt
+@@ -0,0 +1,112 @@
++package com.stragent.core.verify
++
++import com.stragent.core.brief.buildDatasetBrief
++import com.stragent.core.csv.Csv
++import com.stragent.core.dataset.Dataset
++import com.stragent.core.report.buildAllowedNumbers
++import java.io.File
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++/**
++ * 2026-12-13 质量门禁校准的冻结夹具（数据来源：records/evidence/remote-report-matrix-2026-12-12）。
++ *
++ * 校准内容：
++ * - 算式容差补「写体精度半格」：`120 ÷ 9,800 = 1.2%` 这类一位小数百分比不再误报；
++ * - 识别 `结果（A ÷ B）` / `（(A − B) ÷ B）` 括号算式（报告常用写法）；
++ * - 引号内容的句子性线索（虚词/动词/标点）按强调句处理，不再当幻觉字段；
++ * - 审校白名单并入 verifyReport 已授权的派生值（占比/差值/倍数）。
++ *
++ * 已知残差（如实冻结，不冒充已清零）：
++ * - 行级值、非主/次指标的分组聚合（如订单量分组和 338、利润分组和 2,020）
++ *   不在简报覆盖内 ⇒ 仍计 unsourced/formula；属「简报覆盖缺口」，不是算式误判。
++ * - 关系判定（「单行产出低于西店」按销售额标签比对）仍有 3 处上下文归属误报，待后续校准。
++ */
++class VerifyCalibrationTest {
++    private val csv = """
++        月份,门店,销售额,利润,订单量,折扣率
++        1月,东店,1200,300,40,0.05
++        2月,东店,800,220,32,0.08
++        3月,东店,1500,420,55,0.04
++        4月,东店,9800,120,60,0.35
++        5月,东店,1600,450,58,0.04
++        6月,东店,1750,510,62,0.03
++        1月,西店,1500,390,48,0.06
++        2月,西店,1650,430,52,0.05
++        3月,西店,1820,480,55,0.05
++        4月,西店,1980,530,58,0.04
++        5月,西店,2150,590,61,0.04
++        6月,西店,2320,650,64,0.03
++    """.trimIndent()
++
++    private val dir = File("src/test/resources/calibration-2026-12-12")
++
++    private fun datasetOf(name: String): Dataset {
++        val parsed = Csv.parseDelimited(csv)
++        val limited = Csv.limitRows(parsed)
++        val types = Csv.inferTypes(limited.rows, limited.columns.size)
++        return Dataset(
++            name = name, importedAt = 1,
++            columns = limited.columns, rows = limited.rows, columnTypes = types,
++            delimiter = limited.delimiter, truncated = limited.truncated, sourceRows = limited.totalRows,
++        )
++    }
++
++    private fun brief() = buildDatasetBrief(datasetOf("matrix-sample.csv"))
++    private fun report(name: String) = File(dir, name).readText()
++
++    @Test
++    fun `六份真实报告没有算式误判`() {
++        val b = brief()
++        for (f in dir.listFiles()!!.filter { it.name.endsWith(".md") }) {
++            val r = verifyReport(f.readText(), b)
++            assertTrue(r.arithmetic.isEmpty(), "${f.name} 仍有算式误判：${r.arithmetic.map { it.context }}")
++        }
++    }
++
++    @Test
++    fun `一位小数百分比按半格容差判对`() {
++        val r = verifyReport("4 月利润率 120 ÷ 9,800 = 1.2% 利润额占比。", brief())
++        assertTrue(r.arithmetic.isEmpty(), "1.2% 不应误报：${r.arithmetic}")
++        assertTrue(r.authorized.contains(0.012) || r.authorized.contains(1.2), "1.2% 应被授权")
++    }
++
++    @Test
++    fun `括号算式授权差值`() {
++        val line = "42.0% 的收入对 12.8% 的利润，差 29.2 个百分点（42.0 − 12.8）。"
++        val full = "| 4 月利润 | 650 | 650 ÷ 5,090 = 12.8% |\n" + line
++        val r = verifyReport(full, brief())
++        assertTrue(r.authorized.contains(29.2), "百分点差值 29.2 应被括号算式授权：${r.unsourced.map { it.value }}")
++    }
++
++    @Test
++    fun `审校白名单包含已授权的派生值`() {
++        val b = brief()
++        val draft = report("executive-brief-length-enforced.md")
++        val allowed = buildAllowedNumbers(b, draft)
++        assertTrue(allowed.any { kotlin.math.abs(it - 68.6) < 0.01 }, "68.6%（0.59÷0.86）应进入审校白名单")
++        assertTrue(allowed.any { kotlin.math.abs(it - 1370.0) < 0.5 }, "1,370（(16,650−9,800)÷5）应进入审校白名单")
++    }
++
++    @Test
++    fun `强调句不再冒充幻觉字段`() {
++        val b = brief()
++        val anomaly = verifyReport(report("anomaly-manufacturing.md"), b)
++        assertTrue(anomaly.fields.size <= 1, "强调句不应计字段：${anomaly.fields.map { it.field }}")
++        val deepdive = verifyReport(report("deepdive-ecommerce-after-prompt.md"), b)
++        assertEquals(0, deepdive.fields.size)
++    }
++
++    @Test
++    fun `残差冻结：简报覆盖缺口计数不回升`() {
++        val b = brief()
++        val deepdive = verifyReport(report("deepdive-ecommerce-after-prompt.md"), b)
++        assertTrue(deepdive.unsourced.size <= 12, "deepdive unsourced 回升：${deepdive.unsourced.size}")
++        assertTrue(deepdive.relations.size <= 2, "deepdive 关系误报回升：${deepdive.relations.size}")
++        val exec = verifyReport(report("executive-brief-length-enforced.md"), b)
++        assertTrue(exec.relations.size <= 1)
++        val standard = verifyReport(report("standard-general.md"), b)
++        assertEquals(0, standard.unsourced.size + standard.arithmetic.size + standard.fields.size + standard.relations.size)
++    }
++}
+diff --git a/core/src/test/resources/calibration-2026-12-12/anomaly-manufacturing.md b/core/src/test/resources/calibration-2026-12-12/anomaly-manufacturing.md
+new file mode 100644
+index 0000000..942359f
+--- /dev/null
++++ b/core/src/test/resources/calibration-2026-12-12/anomaly-manufacturing.md
+@@ -0,0 +1,74 @@
++# 异常排查报告：一行数字如何改写两个门店的排名
++
++## 线索一：第 4 行，9,800
++
++全表 12 行里最扎眼的不是平均值，是第 4 行（4 月）。销售额 9,800，是 IQR 1.5 倍口径下的极端值，偏离 13.4 个 IQR，正常区间上界只到 2,806.25；它一个数就占全表销售额合计 28,070 的 34.9%（9,800 ÷ 28,070 = 34.9%）。同一行的折扣率 0.35 也是全表最大，比折扣率中位数 0.05 高 7 倍（0.35 ÷ 0.05 = 7），偏离 22.3 个 IQR，正常区间 0.02~0.07。
++
++同一行两列同时越过箱须边界，方向还一致——金额大、折扣狠。这不是随机噪声的样子，得往下查。
++
++## 线索二：大折扣并没有换来好利润
++
++如果这一行是「深度打折冲销量」，逻辑上应看到量价齐升、利润偏薄但不至于垫底。数据给了相反的答案：该行利润 120，是 12 行里的最小值（区间 120~650，中位数 440）；利润÷销售额 = 120 ÷ 9,800 = 1.2%，而 6 月利润最高的那一行是 650 ÷ 2,320 = 28%。差二十多个百分点，同一张表里的两条记录不在一个量级上。
++
++结论：**「促销冲量」假设不成立**。0.35 的折扣打到这个程度，销量端的订单量只有 60，落在 P75（60.25）以内，算不上爆量。折扣没换来量，钱也没挣到——这一行更像「金额与折扣两项被单独改动」，不是一次正常的生意。
++
++## 线索三：门店排名的反转
++
++这是全表最反常的一处。按分组求和，东店销售额 16,650，占 59.3%，单店均值 2,775；西店 11,420，占 40.7%，均值 1,903.33。东店领先 1.46 倍（2,775 ÷ 1,903.33 = 1.46）。
++
++可这一行就属于东店。把它拿掉：16,650 − 9,800 = 6,850，除以剩下的 5 行 = 1,370。西店的 1,903.33 立刻反超。**东店看起来领先，全部来自这一行；剔掉后它反而落后 28%**（1,370 相对 1,903.33）。这就是必须先把这一行定性、再谈门店对比的原因——带着它做任何门店排名，结论都是反的。
++
++## 线索四：4 月的 42.0% 是被抬起来的
++
++按月分组求和，4 月合计 11,780，占全表 42.0%，单组均值 5,890，是第二名 6 月（4,070、14.5%、2,035）的近三倍。剔除第 4 行后，4 月剩 11,780 − 9,800 = 1,980，低于 1 月的 2,700、2 月的 2,450，也低于 3 月的 3,320。
++
++换句话说，4 月真实的量级是六个月里偏低的，不是最高的。这点很关键：如果按未剔除的数据做月度复盘，会得出「4 月是旺季」的相反判断。
++
++## 线索五：另一处越界，但性质不同
++
++第 2 行（2 月）订单量 32，偏离 0.6 个 IQR，正常区间 37.13~74.13；同行销售额 800，是全表最小值。两列同向偏低、方向一致、偏离幅度都小（订单量仅 0.6 个 IQR，远低于常用判定阈值），更像是 2 月的真实淡季形态，不是数据错误。
++
++判定：弱异常，本次不处理，只记录。
++
++## 线索六：折扣的结构性问题
++
++折扣率合计 0.86，均值 0.07。东店 6 行合计 0.59，占 0.86 的 68.6%（0.59 ÷ 0.86 = 68.6%），单均 0.1（0.59 ÷ 6 = 0.098）；西店 0.27，单均 0.045（0.27 ÷ 6 = 0.045）。东店折扣水平是西店的两倍多。
++
++这是本轮唯一一条**未解**的线索：折扣高、销售额高、但利润分担情况我一概说不出来。这份数据摘要里没有按门店或按月的利润分组，我算不出哪家店利润被折扣吃掉。数据不足，停在这里。
++
++## 结案
++
++最可能的原因：**第 4 行的销售额与折扣率属于数据层面的一次性异常**，性质落在「一次性特殊单」或「金额录入错误」之间，置信度中等。
++
++理由是三条互相印证：金额单独越界而订单量（60）并未同步越界——若整行记录错位，订单量该一起偏；9,800 ÷ 60 = 163.3 的单均金额，对比全表单均 28,070 ÷ 645 = 43.5，高出 3.75 倍，量价不匹配；同行的利润率 1.2% 与全表 28% 的对照相差一个数量级。
++
++还不能确定的：是录入错误该剔除，还是一次真实的清库存甩卖不该剔除。两种定性下「4 月是旺季」的结论刚好相反。**这份数据里没有活动字段、没有客单价、没有渠道，区分不了。** 往上一层做业务归因（东店是不是在清库存、是不是有大客户一次性提货），属于推测，数据不足以证实。
++
++接下来盯三个数：第 4 行原始单据与录入日志（定性用）、剔除后东店与西店的单均销售额（1,370 对 1,903.33 这条差距是不是常态）、东店折扣率单均 0.1 是否在后续月份延续。
++
++| 指标 | 全期值 | 最值定位 | 变化或占比 |
++|---|---|---|---|
++| 销售额 | 合计 28,070（12 行） | 最大 9,800，第 4 行／4 月；最小 800，第 2 行／2 月 | 9,800 ÷ 28,070 = 34.9% 集中于单行 |
++| 折扣率 | 合计 0.86（均值 0.07） | 最大 0.35，第 4 行；正常上界 0.07 | 0.35 ÷ 0.05（中位数）= 7 倍 |
++| 利润 | 合计 5,090（均值 424.17） | 最小 120，第 4 行；最大 650，第 12 行 | 120 ÷ 9,800 = 1.2% 利润额占比 |
++| 门店销售额 | 东店 16,650／西店 11,420 | 东店单均 2,775，西店 1,903.33 | 剔除第 4 行后东店 6,850 ÷ 5 = 1,370，被反超 |
++| 月度销售额 | 4 月合计 11,780 | 占 42.0%，单组均值 5,890 | 剔除后 11,780 − 9,800 = 1,980，低于 1 月 2,700 |
++| 订单量 | 合计 645（均值 53.75） | 最小 32，第 2 行；最大 64，第 12 行 | 第 4 行 60，在 P75（60.25）以内，未越界 |
++
++这几行是按「能否指向具体行号或分组、能否支撑一条判断」挑的，其余列（如利润的分组求和）摘要未提供。
++
++## 适用范围
++
++**判定对象**：基于全部 12 行（东店 6 行、西店 6 行，每月各 2 行）记录，无缺失、无重复行，完整性 100。所有结论覆盖全量，未做抽样。
++
++**前提条件**：异常判定用 IQR 1.5 倍口径（销售额正常区间 716.25~2,806.25，折扣率 0.02~0.07，订单量 37.13~74.13）；月度与门店数字均为**分组求和**，单行金额不得与月度合计互相印证；折扣率合计（0.86）是各月或各店比率的相加，不是加权平均，只能用于结构对比。
++
++**不覆盖的部分**：利润的月度与门店分组未在摘要中，因此本文没有做利润归因；时序类检测（突变、缺口、序列塌陷）因数据无日期列而未运行，本文不对 4 月前后是否发生趋势变化作任何判断。
++
++## 数据未能回答的问题
++
++1. **第 4 行到底是录入错误还是一次真实大单？** 缺原始单据、改单记录或活动标识；补上任一条即可定性，定性后 4 月的 42.0% 该保留还是该剔除才有答案。
++2. **东店是不是全市折扣最深的店？** 需要按门店的折扣率加权平均（当前只有合计 0.59 与 0.27，以及 6 行的简单单均），补上每行交易额权重才能算准。
++3. **折扣吃掉了多少利润？** 缺按门店、按月的利润分组求和，现有数据只有全表合计 5,090 与均值 424.17。
++4. **2 月的低量是季节性还是异常？** 只有 12 行、每月 2 行，没有去年同期，无法做同口径比较。
++5. **高折扣行的量到底有没有起来？** 缺「折扣档位—订单量」的交叉分组，现有 12 行里折扣 0.35 只有一条记录，样本量不足以支撑任何档位结论。
+\ No newline at end of file
+diff --git a/core/src/test/resources/calibration-2026-12-12/bulletin-concise-length-enforced.md b/core/src/test/resources/calibration-2026-12-12/bulletin-concise-length-enforced.md
+new file mode 100644
+index 0000000..e5d58cc
+--- /dev/null
++++ b/core/src/test/resources/calibration-2026-12-12/bulletin-concise-length-enforced.md
+@@ -0,0 +1,6 @@
++**数据快讯｜4月冲量不赚钱：销售额占 42.0%，利润只占 13.0%**
++
++- 4月：销售额 11,780（占全量 28,070 的 42.0%），利润 650（占 5,090 的 13.0%），卖得最多赚得最少，需关注
++- 东店：销售额 16,650（59.3%），利润 2,020（40.0%）；利润率 2,020÷16,650=12.1%，低于西店的 3,070÷11,420=26.9%，量大但更薄
++- 4月折扣率的单月均值 0.19（0.39÷2），是第二高月份 2月 0.07（0.13÷2）的近 3 倍，在涨
++- 销售额：均值 2,339.17 是中位数 1,700 的 1.…
+\ No newline at end of file
+diff --git a/core/src/test/resources/calibration-2026-12-12/compare-ecommerce.md b/core/src/test/resources/calibration-2026-12-12/compare-ecommerce.md
+new file mode 100644
+index 0000000..f79e47f
+--- /dev/null
++++ b/core/src/test/resources/calibration-2026-12-12/compare-ecommerce.md
+@@ -0,0 +1,69 @@
++# 东店与西店 1–6 月对比评估
++
++## 对比口径说明
++
++12 行记录、2 家门店各 6 行（1–6 月各一条），样本量对称。全表无空值、无重复行，完整性 100、唯一性 100。下文使用两种口径：**合计**用于观察规模，分母是该指标全体合计；**单组均值**用于观察单店或单月水平，分母是 6 行或 2 行。销售额与折扣率衡量的是不同维度，不能互相替代。
++
++摘要中按月、按店给出的“利润率 0.0%”，计算方式是折扣率合计 ÷ 销售额合计，并非利润 ÷ 销售额，因此本报告不把它当作利润率使用。真正的利润率需要分店利润合计，摘要未提供。
++
++## 关键指标速览
++
++| 指标 | 全期值 | 最值定位 | 变化或占比 |
++|---|---|---|---|
++| 销售额 | 合计 28,070 | 最大 9,800（第 4 行，4 月）；最小 800（第 2 行，2 月） | 东店 16,650 ÷ 28,070 = 59.3%；西店 11,420 ÷ 28,070 = 40.7% |
++| 利润 | 合计 5,090；均值 424.17；中位数 440 | 最大 650（第 12 行，6 月）；最小 120（第 4 行，4 月） | 均值 424.17 低于中位数 440 |
++| 订单量 | 合计 645；均值 53.75；中位数 56.5 | 最大 64（第 12 行，6 月）；最小 32（第 2 行，2 月） | — |
++| 折扣率 | 合计 0.86；均值 0.07 | 最大 0.35（第 4 行，4 月）；最小 0.03（第 6 行，6 月） | 东店合计 0.59、单组均值 0.1；西店合计 0.27、单组均值 0.05 |
++| 4 月销售额 | 11,780 | 月度合计（4 月） | 11,780 ÷ 28,070 = 42.0% |
++
++这几行按规模、效率、代价三个角度看：规模看销售额，效率看利润与订单量，代价看折扣率。
++
++## 总排名：销售额与折扣率是两张榜
++
++按销售额合计排：东店 16,650 第一（16,650 ÷ 28,070 = 59.3%），西店 11,420 第二（11,420 ÷ 28,070 = 40.7%）。
++
++按折扣率合计排：东店 0.59，西店 0.27。摘要给出的单组均值：东店 0.1，西店 0.05。东店销售额 16,650、折扣合计 0.59；西店销售额 11,420、折扣合计 0.27。两组数字方向一致，但这只是关联。摘要没有分店利润合计、没有成本拆分，不能把“销售额高”直接等同于“更赚钱”。
++
++利润全表合计 5,090、均值 424.17、中位数 440，但无法拆到门店。订单量全表合计 645、均值 53.75，摘要同样没有分店订单量，因此不能比较两家店的单数或客单价。分店利润榜、分店订单量榜，这份数据都做不了。
++
++## 月份分层：4 月销售额 11,780、折扣合计 0.39
++
++月份销售额分档：4 月 11,780（11,780 ÷ 28,070 = 42.0%），折扣合计 0.39；6 月 4,070（14.5%），折扣合计 0.06；5 月 3,750（13.4%），折扣合计 0.08；3 月 3,320（11.8%），折扣合计 0.09；1 月 2,700（9.6%），折扣合计 0.11；2 月 2,450（8.7%），折扣合计 0.13。
++
++4 月销售额 11,780，高于 6 月 4,070、5 月 3,750、3 月 3,320、1 月 2,700、2 月 2,450；4 月折扣合计 0.39，高于 2 月 0.13、1 月 0.11、3 月 0.09、5 月 0.08、6 月 0.06。4 月合计 11,780 中含第 4 行 9,800；摘要极值定位显示：销售额最大 9,800（第 4 行，4 月）、折扣率最大 0.35（第 4 行，4 月）、利润最小 120（第 4 行，4 月）。这份数据没有订单明细，无法判断 9,800 是常规大单、清仓还是一次性录入；在定性之前，4 月的高销售额不宜直接当作可复制的经营结果。
++
++2 月销售额 2,450，低于 1 月 2,700、3 月 3,320、5 月 3,750、6 月 4,070、4 月 11,780；2 月折扣合计 0.13 高于 1 月 0.11、3 月 0.09。月份层面，销售额与折扣合计没有同步升降。利润列均值 424.17 低于中位数 440，最小值 120 落在 4 月，说明均值受低值影响，不能把 424.17 当作常态单月利润。
++
++## 头部与尾部差异归因
++
++折扣率是最可能的机制，但只能看方向。东店 6 个月折扣合计 0.59，单组均值 0.1；西店合计 0.27，单组均值 0.05。全表折扣异常值 2 个，最极端 0.35（偏高 22.3 个 IQR，第 4 行），正常区间 0.02~0.07（IQR 1.5 倍口径）。销售额异常值 1 个，最极端 9,800（偏高 13.4 个 IQR，第 4 行），正常区间 716.25~2,806.25。订单量异常值 1 个，最极端 32（偏低 0.6 个 IQR，第 2 行），正常区间 37.13~74.13。
++
++第 4 行的 9,800、0.35、120 三个极值集中在同一行，说明 4 月的高销售额与高折扣、低利润是绑在一起的。但这是关联，不是因果：摘要没有成本拆分，无法区分利润低是折扣让利、进货成本还是其他费用造成。
++
++6 月折扣合计 0.06，低于 5 月 0.08、3 月 0.09、1 月 0.11、2 月 0.13、4 月 0.39；单笔最小 0.03（第 6 行，6 月）。折扣低时销售额是否更好，摘要没有分店分月利润，不能验证。另一条解释来自商品结构，但数据里没有品类字段，无法验证。
++
++## 结论与建议
++
++第一，汇报时同时列出销售额与折扣率：东店销售额 16,650（16,650 ÷ 28,070 = 59.3%）、西店 11,420（11,420 ÷ 28,070 = 40.7%）；东店折扣合计 0.59、单组均值 0.1，西店折扣合计 0.27、单组均值 0.05。
++
++第二，把第 4 行（4 月）9,800 那笔调出来核实。摘要极值定位：销售额最大 9,800（第 4 行，4 月）、折扣率最大 0.35（第 4 行，4 月）、利润最小 120（第 4 行，4 月）。先查它是团购、清仓还是一次性录入；在核实前，4 月销售额 11,780 不作为基线。
++
++第三，若要做折扣审批，可把 0.07 作为参考上沿。摘要给出的折扣率正常区间是 0.02~0.07；全表有一笔 0.35（第 4 行，4 月）和一笔 0.03（第 6 行，6 月）。摘要没有折扣金额，让利额算不出来，只能按折扣率复核各店合计与单组均值。
++
++第四，西店销售额 11,420（40.7%）、折扣合计 0.27、单组均值 0.05；东店销售额 16,650（59.3%）、折扣合计 0.59、单组均值 0.1。分店利润与分店订单量未提供，不能判断哪家更赚钱；可先补这两个口径，再做折扣实验。
++
++## 适用范围
++
++① **判定对象**：全量 12 行记录（东店 6 行、西店 6 行，1–6 月各一条），没有抽样、没有剔除，所有合计与单组均值都基于这 12 行。
++
++② **前提条件**：涉及门店、月份对比时用**合计口径**，单组均值只做辅助，分母为 6 行或 2 行。利润率无法按门店计算，因为摘要没有分店利润合计；摘要中的“利润率 0.0%”是折扣率合计 ÷ 销售额合计，不是利润 ÷ 销售额。均值未剔除极值，涉及 9,800 与 120 两笔时已单独说明。
++
++③ **不覆盖的部分**：摘要字段只有月份、门店、销售额、利润、订单量、折扣率；没有访客数、点击量、曝光量，也没有成本拆分、去年同期、品类、渠道、价格带。月份只有 6 个、每点 2 行，不做季节性判断。
++
++## 数据未能回答的问题
++
++1. 第 4 行 9,800 那笔是常规大单还是清仓？缺订单明细（客户类型、是否促销活动），补上后才能判定是否该从基线剔除。
++2. 折扣到底让掉了多少利润？缺折扣金额与毛利率字段，现在只有折扣率与利润额两个端点，中间没有换算桥。
++3. 两家店的客户结构是否可比？缺客群/会员字段，若东店以大客户为主、西店以散客为主，销售额与折扣率的差距就不全是运营水平。
++4. 利润率下滑从哪个月开始？只有 6 个月、每店每月 1 行，月度趋势只能作为参考，做不了拐点判断。
++5. 西店的低折扣能否放大？缺库存与产能字段，不知道它单量再往上走是否受供给限制；分店利润未提供，也无法判断其利润率是否更高。
+\ No newline at end of file
+diff --git a/core/src/test/resources/calibration-2026-12-12/deepdive-ecommerce-after-prompt.md b/core/src/test/resources/calibration-2026-12-12/deepdive-ecommerce-after-prompt.md
+new file mode 100644
+index 0000000..f6bd417
+--- /dev/null
++++ b/core/src/test/resources/calibration-2026-12-12/deepdive-ecommerce-after-prompt.md
+@@ -0,0 +1,86 @@
++# 卖得最多的那家店，利润少了一半：一笔 9,800 元订单的账
++
++东店销售额 16,650 元，比西店 11,420 元高 45.8%（(16,650 − 11,420) ÷ 11,420）；东店利润 2,020 元，比西店的 3,070 元低 34.2%（(3,070 − 2,020) ÷ 3,070）。销售额排第一的门店，利润只占全期的 39.69%（2,020 ÷ 5,090）。这篇只回答一个问题：这个销量与利润的排名反转，是哪一笔、哪个环节造成的，能不能修。
++
++选它，是因为 12 行数据里它是唯一一处两个核心指标排名直接相反的地方，而且幅度会改变门店考核结论——按销售额奖励东店，等于奖励了一次用 34.91% 的营收（9,800 ÷ 28,070）换 2.36% 的利润（120 ÷ 5,090）的交易。
++
++| 指标 | 全期值 | 最值定位 | 变化或占比 |
++| --- | --- | --- | --- |
++| 销售额 | 合计 28,070 | 最大 9,800，第 4 行（4月） | 9,800 ÷ 28,070 = 34.91% |
++| 4 月销售额 | 月度合计 11,780 | 月度最高 | 11,780 ÷ 28,070 = 42.0% |
++| 利润 | 合计 5,090 | 最小 120，第 4 行（4月） | 120 ÷ 5,090 = 2.36% |
++| 4 月利润 | 月度合计 650 | 与 2 月并列最低 | 650 ÷ 5,090 = 12.8% |
++| 订单量 | 合计 645 | 最大 64，第 12 行（6月） | 东店 307 ÷ 645 = 47.6% |
++| 折扣率 | 均值 0.07（0.86 ÷ 12） | 最大 0.35，第 4 行（4月） | 0.35 ÷ 0.07 = 5.0 倍 |
++
++六行按重要性取：前四行是这场反转的分子与分母，后两行给必要参照（单量份额、折扣强度）。其余数值列（销售额 P25 1,500、中位数 1,700、利润中位数 440 等）在这条论证链上用不到，不往表里塞。
++
++## 适用范围
++
++**判定对象**：全部 12 行，2 家门店 × 6 个月各 1 行，有效样本 12，无空值、无重复行，单元格密度 1。下面所有合计、均值、利润率都基于这 12 行。
++
++**前提条件**：①每月 2 行，月度合计就是两家店各一行相加，不等于全月全部交易；②本文的"利润率"一律是 利润合计 ÷ 销售额合计（加权口径），不是各月利润率的算术平均；③全文未剔除任何极值，9,800 那笔含在总额里，凡给"剔除后"数字必写明剔哪一行并附算式；④折扣率是比率，0.86 只是 12 行相加，本身无业务含义，只在算单均与分组对比时用。
++
++**不覆盖的部分**：没有访客数、会员或复购字段、件数、品类、渠道、退款、库存——转化率、复购率、件单价、退款率一个都算不出；没有去年同期，全文只说环比与首末月对比，一个字不提同比；门店对比只有 2 组、每组 6 行，做不了显著性检验。
++
++## 一、反转不在"店"这一层，只在一个月里
++
++东店销售额合计 16,650 元（占 59.3%，16,650 ÷ 28,070），西店 11,420 元（占 40.7%，11,420 ÷ 28,070）。订单量的排名相反：西店 338 单（338 ÷ 645 = 52.4%），东店 307 单（47.6%）。东店单量更少、销售额更高，客单价 54.23 元（16,650 ÷ 307）对西店 33.79 元（11,420 ÷ 338）——表面看像东店卖的东西更贵。
++
++按月拆开，这个"更贵"只出现在 4 月。六个月的单均客单价（月度销售额合计 ÷ 月度订单量合计）：1 月 30.68（2,700 ÷ 88）、2 月 29.17（2,450 ÷ 84）、3 月 30.18（3,320 ÷ 110）、4 月 99.83（11,780 ÷ 118）、5 月 31.51（3,750 ÷ 119）、6 月 32.30（4,070 ÷ 126）。除 4 月外，五个月全挤在 29.17 到 32.30 元这条窄带上，4 月是 5 月的 3.17 倍（99.83 ÷ 31.51）。
++
++一个月跳出三倍，通常不是需求变了，是某一笔订单变了。顺着这条线索往下找。
++
++## 二、这笔订单能指到具体行号
++
++4 月销售额 11,780 元，占全期 42.0%，是唯一份额超过两成的月份；4 月利润 650 元，占 12.8%。42.0% 的收入对 12.8% 的利润，差 29.2 个百分点（42.0 − 12.8）。
++
++4 月只有 2 行，两家店各一行。三个极值同时落在第 4 行：销售额 9,800（全表最大，IQR 口径偏高 13.4 个 IQR）、利润 120（全表最小）、折扣率 0.35（全表最大，偏高 22.3 个 IQR）。这一行占全期销售额 34.91%，占东店销售额 58.86%（9,800 ÷ 16,650）；它带来的利润占全期 2.36%，占东店利润 5.94%（120 ÷ 2,020）。
++
++一行撑起三分之一的收入，只出 2.36% 的利润。这一行自己算了笔账：9,800 ÷ 60 = 163.33 元单均（第 4 行订单量 60），是 5 月单均 31.51 元的 5.19 倍（163.33 ÷ 31.51）。按销售额它是大单，按利润它是全表最差的一单。
++
++## 三、动因：折扣把毛利吃干净了
++
++全期折扣率均值 0.07（0.86 ÷ 12）。东店 6 行折扣率合计 0.59、单均 0.1（0.59 ÷ 6 = 0.0983），西店合计 0.27、单均 0.05（0.27 ÷ 6 = 0.045）——东店的平均折扣是西店的两倍。第 4 行那个 0.35，等于 IQR 正常上限 0.07 的 5 倍（0.35 ÷ 0.07）。
++
++折扣与不赚钱落在同一行，方向完全一致。4 月利润率 5.52%（650 ÷ 11,780）；把第 4 行拿掉，4 月只剩西店那一行：销售额 1,980（11,780 − 9,800）、利润 530（650 − 120），利润率 26.77%（530 ÷ 1,980），立刻落回其他月份的区间里——1 月 25.56%（690 ÷ 2,700）、5 月 27.73%（1,040 ÷ 3,750）、6 月 28.50%（1,160 ÷ 4,070）。
++
++所以 4 月的问题不是成本涨了，是一笔打了 0.35 折扣的单把当月利润率从 26.77% 压到 5.52%。机制就这么简单，不需要更复杂的解释。
++
++这里必须先说一句：这笔是录入错误、是冲量硬做的一单，还是真实的清仓或大客户团购？三种定性下结论完全不同——前者该从考核里剔掉，后者 9,800 的收入是真实的，代价是 1.22% 的利润率（120 ÷ 9,800）。这份数据没有商品、库存、客户字段，我判不了性质，只能量化幅度。
++
++## 四、反证：剔掉这一行，东店反而赢了西店
++
++东店剔除第 4 行后：销售额 6,850（16,650 − 9,800）、利润 1,900（2,020 − 120），利润率 27.74%（1,900 ÷ 6,850）；西店是 26.88%（3,070 ÷ 11,420）。含这一行时东店 12.13%（2,020 ÷ 16,650），比西店低 14.75 个百分点（26.88 − 12.13）；剔除后反高 0.86 个百分点（27.74 − 26.88）。
++
++单行均值同向翻转：东店 6 行均值 2,775 元（16,650 ÷ 6），剔除后剩 5 行均值 1,370 元（6,850 ÷ 5），低于西店的 1,903.33 元（11,420 ÷ 6）。
++
++这是辛普森悖论的典型形态——合并看东店销售额第一，拆开看东店每月单行产出都低于西店。两个结论都得摆出来："东店总量高"成立；"东店经营质量更好"在含这笔时不成立，在不含时也只是轻微成立（高 0.86 个百分点，2 组 × 6 行的样本量，谈不上稳健）。
++
++## 五、去掉 4 月，趋势是慢涨，不是爆发
++
++1 月销售额 2,700 到 6 月 4,070，+50.7%（(4,070 − 2,700) ÷ 2,700）；2 月回落 2,450（环比 −9.26%，(2,450 − 2,700) ÷ 2,700），3 月到 3,320（+35.51%，(3,320 − 2,450) ÷ 2,450）。利润从 1 月 690 到 6 月 1,160，+68.1%（(1,160 − 690) ÷ 690）。
++
++口径得说清：每月只有 2 行，单月波动完全可能只来自一家店的一次行为。2 月是唯一的双低月——销售额 2,450（占 8.73%，2,450 ÷ 28,070）与订单量 84 都是六个月的谷底，全表最小销售额 800 与最小订单量 32 也同在 2 月东店那一行。我不认为这反映了季节性：5 个可用月份点（1、2、3、5、6 月）撑不起一条趋势线，而且没有去年同期，谈不上同比。
++
++真正稳的是利润率：除 4 月外，五个点挤在 25.56% 到 28.50% 之间。两店的定价与成本结构基本没动，水分全在 4 月一处。
++
++## 六、最终判断
++
++我倾向于认为，4 月那笔是"以价换量"的一次性单，不是需求自然扩张。三条依据：折扣 0.35 是全表唯一落在 IQR 异常区间的折扣；单笔利润率 1.22% 只有其他月份的零头；同一笔把月度单均从 5 月的 31.51 元抬到 99.83 元。
++
++这个判断卡在一个前提上，就是那笔的性质。数据能确定的是幅度：含与不含，东店利润率差 15.61 个百分点（27.74 − 12.13）。方向不依赖定性，幅度依赖。这也是我把它列为专题而不是顺手写进月报的原因——一个会影响门店排名的数字，定性悬着就不能下结论。
++
++## 运营动作
++
++1. **门店排名换口径**。凡单笔销售额超过 2,806.25 元（销售额 IQR 正常区间 716.25 至 2,806.25 的上沿）的订单，列为非常规单单独核算，门店按月先看剔除后的销售额与利润率。不换口径，下个月东店还会是"第一"。
++2. **折扣留痕**。全期折扣率均值 0.07、IQR 正常区间 0.02 至 0.07，凡超过 0.07 的单必须记用途（清仓、大客户、冲量三选一）。第 4 行这种 0.35 的折扣连备注都没有，事后连它是不是真单都说不清。
++3. **大额单设毛利门槛**。其他月份利润率在 25.56% 到 28.50%，低于 25% 的单不计入门店销售额考核。否则"卖 9,800 赚 120"和"卖 1,650 赚 430"在考核表上完全等价，前者还会被表扬。
++
++## 数据未能回答的问题
++
++1. **9,800 那笔到底是什么？** 缺商品、渠道、客户类型、促销活动字段。补上订单级明细就能直接判断它是团购、清仓还是录入错误，这也决定动作 1 里"非常规单"的判定口径。
++2. **是折扣换来了单量，还是大单本身要求折扣？** 每月只有 2 行汇总，折扣率与订单量在月级无法分离。需要订单级数据（每单折扣 + 每单金额/件数）才定得了因果方向，现在只能说两者在 4 月重合。
++3. **5、6 月是否还有隐藏的高折扣单？** 两个月利润率回到 27.73% 与 28.50%，看着干净；但月级汇总分不清"一笔高折扣 + 一笔高毛利互相抵消"和"确实没有高折扣"。要订单级数据才看得见。
++4. **转化率、复购率、件单价一个都算不出来。** 没有访客数、会员 ID、件数。上面所有结论只覆盖成交侧的钱，不覆盖流量侧，也不能说"卖得好是因为来的人多"。
++5. **西店是真健康还是被摊薄了？** 西店利润率 26.88%，但它单量也多（338 单，占 52.4%）。它有没有同样的高折扣单，只是被更多正常单分摊掉？每组 6 行，答不了。
+\ No newline at end of file
+diff --git a/core/src/test/resources/calibration-2026-12-12/executive-brief-length-enforced.md b/core/src/test/resources/calibration-2026-12-12/executive-brief-length-enforced.md
+new file mode 100644
+index 0000000..420f1fe
+--- /dev/null
++++ b/core/src/test/resources/calibration-2026-12-12/executive-brief-length-enforced.md
+@@ -0,0 +1,7 @@
++现状：12 行、两家店各 6 个月，销售额合计 28,070，均值 2,339.17 高于中位数 1,700，属右偏分布——谈“平均销售”要说是均值，否则会被那一笔 9,800 带偏。
++变化：东店销售额 16,650（占 59.3%），却占了 68.6% 的折扣额（0.59÷0.86）；西店销售额 11,420（占 40.7%），只占 31.4% 折扣。东店靠让利换量，西店靠原价卖。
++建议：先查 4 月那笔折扣 0.35 的审批与用途，再决定东店这套打法要不要复制到西店。
++
++关键数字
++- 4 月销售额 11,780，占合计 42.0%；其中单行 9,800 高出 IQR 上限 2,806.25 达 13.4 个 IQR，该行利润只有 120（全局最小）、折扣 0.35（全局最大）。
++- 剔掉 9,800 后东店单均降到 1,370（(16,650−9,800)÷5），低于西店 1,903.…
+\ No newline at end of file
+diff --git a/core/src/test/resources/calibration-2026-12-12/standard-general.md b/core/src/test/resources/calibration-2026-12-12/standard-general.md
+new file mode 100644
+index 0000000..9d6611f
+--- /dev/null
++++ b/core/src/test/resources/calibration-2026-12-12/standard-general.md
+@@ -0,0 +1,50 @@
++## 总体概览
++
++12 行数据对应 2 家门店在 6 个月内的记录，无缺失、无重复。全期销售额合计 28,070、利润合计 5,090、订单量合计 645、折扣率合计 0.86。先给结论：4 月销售额 11,780（占 42.0%），但利润最低的一行 120 也在 4 月；利润最高的一行 650 在 6 月。高流水与低利润落在同一行，这是全文的主线。
++
++| 指标 | 全期值 | 最值定位 | 变化或占比 |
++| --- | --- | --- | --- |
++| 销售额 | 合计 28,070 | 最大 9,800（第 4 行，4月） | 4月 11,780，占 42.0%（11,780 ÷ 28,070） |
++| 利润 | 合计 5,090 | 最大 650（第 12 行，6月）；最小 120（第 4 行，4月） | 分店利润未提供，不做门店利润排名 |
++| 订单量 | 合计 645 | 最大 64（第 12 行，6月）；最小 32（第 2 行，2月） | 月度合计未提供 |
++| 折扣率 | 合计 0.86，均值 0.07 | 最大 0.35（第 4 行，4月） | 4月合计 0.39；东店 0.59、西店 0.27 |
++| 销售额分布 | 中位数 1,700 | 均值 2,339.17，P75 2,022.5 | 均值高于中位数与 P75 |
++
++这张表把规模、效益、让利和分布放在同一口径下：销售额与订单量看规模，利润看效益，折扣率看让利，中位数与均值看分布。
++
++**适用范围**：①判定对象是全部 12 行（2 店 × 6 月），未抽样，覆盖率 100%。②口径：四个数值列都用全量求和或全量均值，未剔除极值；每月恰好 2 行（东西店各一行），所以月合计就是两店之和，月均值是两行平均。③不覆盖：只有 6 个月且无去年同期，本报告不做任何同比；没有商品、成本、客流字段，利润差异无法归到品类或人群；分店利润、月度订单量合计不在本次数据范围内。
++
++## 关键发现
++
++**1. 东店销售额和折扣都更高，但分店利润拆不开。** 东店销售额 16,650（占 59.3%）、折扣合计 0.59、单均 0.1；西店销售额 11,420（占 40.7%）、折扣合计 0.27、单均 0.05。销售额与折扣都集中在东店。为什么重要：如果只看流水分配资源，东店会拿到更多预算，但它同时也是折扣消耗更高的一家；这份数据没有分店利润，不能直接判断哪家店更赚钱，需要补分店利润字段后再做门店效益排名。
++
++**2. 4 月销售额最高，但利润最低的一行也在 4 月。** 4 月销售额 11,780（42.0%），是单月最高；同一行（第 4 行）利润 120，是全期最低；折扣率 0.35，是全期最高。6 月销售额 4,070（14.5%），利润最高的一行 650 在 6 月。为什么重要：高流水、低利润、高折扣集中在同一行，按销售额给月份排名会掩盖利润端的异常。
++
++**3. 折扣与低利润在同一行出现，但因果不能由 12 行样本定死。** 4 月折扣率合计 0.39、单均 0.19；6 月合计 0.06、单均 0.03。第 4 行折扣 0.35、利润 120，两者同处一行；门店维度东店折扣合计 0.59、单均 0.1，西店 0.27、单均 0.05。推测折扣吃掉了利润，但 12 行样本无法排除大单本身毛利低这一可能，且没有成本字段，不能把相关直接写成因果。
++
++**4. 订单量极值与销售额极值不在同一个月。** 订单量全期合计 645，最大 64（第 12 行，6月），最小 32（第 2 行，2月）。按月合计与分店合计这份数据里没有，因此不能把销售额的月度走势直接说成订单量走势。能确认的是订单量最高与最低分别落在 6 月和 2 月；销售额最高却在 4 月，两者不同步。
++
++**5. 销售额右偏，均值高于中位数和 P75。** 销售额均值 2,339.17、中位数 1,700、P75 2,022.5、最大 9,800。均值高于中位数，也高于 P75，说明分布右偏，均值受高值影响；描述单月常态时，中位数 1,700 比均值更稳。
++
++## 风险与异常
++
++IQR（1.5 倍）检测标出 3 个点：销售额 9,800（第 4 行，偏高 13.4 个 IQR）、折扣率 0.35（同一行，偏高 22.3 个 IQR）、订单量 32（第 2 行，偏低 0.6 个 IQR）。前两者是同一行，它到底是真实促销还是一次录入错误，这份数据判断不了。报告保留全量口径，不剔除第 4 行；剔除与否会改变 4 月销售额占比，但不改变“4 月这一行利润最低、折扣最高”的定位。订单量 32 只偏离 0.6 个 IQR，属正常波动，不必处理。
++
++数据质量本身没有硬伤：完整性、唯一性均为 100，无缺失无重复。真正要提防的是口径——每个月只有 2 行观测，月度汇总的波动可能完全由一笔业务造成。月度数字只适合做核对，不适合外推。此外时序类异常检测（时间缺口、序列塌陷）因缺少日期列未运行，跨月走势没有经过自动校验。
++
++## 行动建议
++
++1. **先定性第 4 行那笔单**（4 月，销售额 9,800、折扣 0.35、利润 120）：核实是促销让利还是录入错误。真实促销就把这笔的折扣与利润记录进审批复核；录入错误就重算 4 月再做月度评价。对应风险节的极值定性问题，这一步不做，后面所有月度结论都悬着。
++2. **单独拉东店的折扣结构对账**：东店折扣合计 0.59、单均 0.1，西店 0.27、单均 0.05。在查清差额来自哪几个月之前，不建议把东店当标杆复制。对应发现 1 和 3。
++3. **月度复盘改成两个口径并列展示**：销售额（4 月 11,780，占 42.0%）与利润极值（最低行 120 在 4 月，最高行 650 在 6 月）。避免只看流水做下月预算。对应发现 2。
++4. **在西店做一次提客单测试**：西店销售额 11,420、折扣合计 0.27、单均 0.05，基数相对低。先补客单价字段，设基线后再复算；这份数据里没有客单价，不能直接给出现有客单价。对应发现 4。
++
++## 数据未能回答的问题
++
++1. 4 月那笔单利润只有 120，是折扣导致还是这批货本身毛利低？现有字段只有折扣率和利润合计，没有成本字段，拆不开；补上单笔成本或商品毛利率即可算。
++2. 销售额有没有季节性？只有 6 个月、没有去年同期，按口径纪律不做同比也不做趋势外推；补上一年同月数据才能说同比。
++3. 西店利润率能不能维持？分店利润这份数据里没有，缺客流、门店面积、人力成本，无法判断门店效率；补上分店利润与这些字段才能做门店对比。
++4. 每月的波动是两家店一起变还是某一家变的？每月只有 2 行，月合计无法拆分；需要日粒度或订单粒度数据才能得到门店 × 月的稳定估计。
++5. 折扣率 0.35 算不算越界？数据里没有折扣政策或预警阈值，无法判断它是违规促销还是被允许的定价；补上政策阈值即可直接判定。
++
++（四个数值列均已用于描述；利润的分店拆分、订单量的月度合计不在本次数据范围内。）
+\ No newline at end of file
+diff --git a/str-agent/src/main/kotlin/com/stragent/agent/EditorialDept.kt b/str-agent/src/main/kotlin/com/stragent/agent/EditorialDept.kt
+index a59a4ef..bbe0b1f 100644
+--- a/str-agent/src/main/kotlin/com/stragent/agent/EditorialDept.kt
++++ b/str-agent/src/main/kotlin/com/stragent/agent/EditorialDept.kt
+@@ -299,7 +299,7 @@ class EditorialDept(
+                 com.stragent.core.report.ReportLanguage.from(prefs.get(com.stragent.core.report.ReportLanguage.PREF_KEY, "zh")),
+             )
+             finalAudit = audit
+-            val allowedNumbers = com.stragent.core.report.buildAllowedNumbers(brief)
++            val allowedNumbers = com.stragent.core.report.buildAllowedNumbers(brief, draft)
+             val review = com.stragent.core.report.reviewReport(draft, journal.toList(), allowedNumbers)
+             finalReview = review
+             val hard = countHardIssues(verification)
+-- 
+2.56.1.windows.1
+

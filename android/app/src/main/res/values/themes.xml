@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 纯 Compose 界面：宿主主题只负责"无 ActionBar + 浅底"，真正的配色在 ui/Theme.kt。 -->
+    <style name="Theme.DataInsight.Base" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Theme.DataInsight" parent="Theme.DataInsight.Base" />
+</resources>

@@ -1,0 +1,11 @@
+{
+  "applicationId": "ai_p_f985c8155c2024ad",
+  "name": "数读",
+  "version": "0.1.0",
+  "versionCode": 1,
+  "entry": "web/index.html",
+  "description": "导入表格，本机统计分析，AI 生成中文数据洞察",
+  "orientation": "portrait",
+  "fullscreen": false,
+  "permissions": []
+}

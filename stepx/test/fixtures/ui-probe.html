@@ -1,0 +1,248 @@
+<!doctype html>
+<!-- 界面行为探针页（**不是产品界面**）：由 test/browser-check.js 在验收期间临时复制进
+     stepx/console/ 下，跑完即删——同源才既读得到控制台 DOM，又用得上现成的 /exec 回传通道。
+
+     为什么长这样（三条实测换来的）：
+     · 本机无头 Edge `--dump-dom` 返回 0 字节（D5-T-020）⇒ 结果必须由页面自己 POST 回来；
+     · 回传口径与几何量测共用同一个：base64 → /exec → insight_import_table，落进本次自起的
+       隔离目录（名字前缀 `probe:`），Node 侧读回。两份探针页各自实现这一段是本仓允许的
+       唯一重复，且由 console-check 第 15 类钉住"两个文件必须走同一个通道"（C-024：闸门守写法）；
+     · **这里只做事、不判定**：执行计划（点哪个、填什么、等什么）由 Node 传进来，
+       页面只把每一步之后的**原始观察值**（矩形 / display / hidden / 可见文本 / aria-*）回传，
+       期望全部留在 Node 侧——尺子必须在被测对象之外（C-023），页面说"我切好了"不算数。
+
+     查询参数：tag=… w=… h=… plan=<base64(JSON)>
+     plan = { selectors: { 名字: 选择器 },
+              seqs: { 名字: 选择器 | { sel, attr } },   // 整列按 DOM 顺序抄回，attr 省略就抄文本
+              steps: [ {do:…} … ] } -->
+<html>
+<head><meta charset="utf-8"><title>ui probe</title></head>
+<body style="margin:0;background:#444">
+<iframe id="f" src="./index.html" style="display:block;border:0"></iframe>
+<div id="out" style="font:12px monospace;white-space:pre-wrap;background:#fff;color:#000;padding:4px">PENDING</div>
+<script>
+const q = new URLSearchParams(location.search);
+const W = Number(q.get('w') || 1100);
+const H = Number(q.get('h') || 700);
+const TAG = q.get('tag') || W + 'x' + H;
+const PLAN = JSON.parse(decodeURIComponent(escape(atob(q.get('plan') || '{}'))));
+const f = document.getElementById('f');
+f.style.width = W + 'px';
+f.style.height = H + 'px';
+const PANE_KEYS = ['catalog', 'form', 'result'];
+const out = document.getElementById('out');
+
+f.addEventListener('load', () => {
+  setTimeout(async () => {
+    const d = f.contentDocument;
+    const w = f.contentWindow;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const selectors = PLAN.selectors || {};
+    const seqSpecs = PLAN.seqs || {};
+    const snaps = [];
+    const stepErrors = [];
+
+    /* 原始观察值：一个选择器对应一条记录。取不到就如实标 missing——
+       Node 侧把 missing 读成"没验到"，不是"没问题"。
+       `list`：匹配到的**每一条**都留一条有界摘要（属性 + 文本前缀），供"逐条看状态"的断言用
+       （比如"按下去的那个按钮才是 aria-pressed=true 的那个"——只看第一条等于没看）。
+       上限 12 条：够覆盖目录里同类条目，又不至于把回传的 CSV 单元格撑爆。
+       aria-sort 在清单里：表头的排序方向只有这一个地方说得准（▲▼ 是给人看的装饰，
+       读屏与验收都该读属性），而"哪一列被标了方向"必须由逐条记录回答。 */
+    const brief = (e, w2) => {
+      const rec = { text: (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 70) };
+      for (const attr of ['aria-pressed', 'aria-selected', 'aria-current', 'aria-sort', 'aria-invalid', 'aria-required', 'aria-describedby', 'tabindex', 'data-pane', 'class']) {
+        const v = e.getAttribute(attr);
+        if (v !== null) rec[attr] = v;
+      }
+      if (typeof e.checked === 'boolean') rec.checked = e.checked;
+      if (typeof e.disabled === 'boolean') rec.disabled = e.disabled;
+      rec.disp = w2.getComputedStyle(e).display;
+      rec.hid = e.hasAttribute('hidden');
+      return rec;
+    };
+    function readOne(sel) {
+      const nodes = Array.from(d.querySelectorAll(sel));
+      if (!nodes.length) return { sel, missing: true, count: 0 };
+      const e = nodes[0];
+      const r = e.getBoundingClientRect();
+      const cs = w.getComputedStyle(e);
+      const rec = {
+        sel, count: nodes.length,
+        r: [Math.round(r.top), Math.round(r.bottom), Math.round(r.left), Math.round(r.right)],
+        disp: cs.display, hid: e.hasAttribute('hidden'), vis: cs.visibility,
+        text: (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      };
+      for (const attr of ['aria-pressed', 'aria-selected', 'aria-current', 'aria-sort', 'aria-invalid', 'aria-required', 'aria-describedby', 'tabindex', 'disabled', 'data-pane']) {
+        const v = e.getAttribute(attr);
+        if (v !== null) rec[attr] = v;
+      }
+      if (typeof e.checked === 'boolean') rec.checked = e.checked;
+      if (typeof e.disabled === 'boolean') rec.disabled = e.disabled;
+      if (typeof e.value === 'string') rec.value = e.value.slice(0, 80);
+      if (nodes.length > 1) rec.list = nodes.slice(0, 12).map((n) => brief(n, w));
+      return rec;
+    }
+    /* 序列观察：把选择器命中的**每一条**按 DOM 顺序抄回来（不排序、不去重、不猜类型），
+       要么抄文本、要么抄指定属性（`{sel, attr}`）。它是"这一列现在是什么顺序"的唯一原始凭据——
+       表格里读得出顺序，但读的人没法机械比对，所以整列抄回来交给 Node 判。
+       上限 SEQ_MAX=60（行类能力单页最多 50 行，留一点余量）：**触顶必须如实标 capped**，
+       否则"裁掉的后半截"会被读成"整列都按期望排好了"——那是空证书，不是验收。 */
+    const SEQ_MAX = 60;
+    function readSeq(spec) {
+      const sel = typeof spec === 'string' ? spec : spec.sel;
+      const attr = typeof spec === 'string' ? null : spec.attr;
+      const nodes = Array.from(d.querySelectorAll(sel));
+      const values = nodes.slice(0, SEQ_MAX).map((n) => (attr === null
+        ? (n.textContent || '').replace(/\s+/g, ' ').trim()
+        : n.hasAttribute(attr) ? n.getAttribute(attr) : null));
+      return { sel, attr, count: nodes.length, capped: nodes.length > SEQ_MAX, limit: SEQ_MAX, values };
+    }
+    /* 文字墨色观察（实测层的原始值）：**只抄不算** —— 合成、门槛、结论全在 Node 侧那把尺子里
+       （test/contrast-ruler.js），页面里再写一份颜色算术就成了第二把尺子（C-023）。
+       只统计真的画出字的元素：有非空直接文本子节点 + 矩形有尺寸 + 没被 visibility 藏掉。
+       底色栈用 ' | ' 连接，越靠前越靠近那行字；撞到不透明层就停（再往上的层压不到它）；
+       看不懂的底色写法不猜，原样带回让尺子判"读不出"。
+       同 (墨, 底栈, 字号, 字重) 归组计数：回传要装进一个 CSV 单元格，逐条传会撑爆，
+       也看不出"这一类字有几处"——而"某一类有几处"正是这轮要的答案。 */
+    const INK_LAYERS = 4, INK_GROUPS = 48;
+    const alphaOf = (bg) => {
+      const m = /^rgba?\(([^)]*)\)$/i.exec(String(bg).trim());
+      if (!m) return /transparent/i.test(String(bg)) ? 0 : NaN;
+      const p = m[1].trim().split(/[\s,/]+/).filter((x) => x !== '');
+      return p.length < 3 ? NaN : (p.length > 3 ? Number(p[3]) : 1);
+    };
+    function inkOf() {
+      const g = new Map();
+      let total = 0, capped = false;
+      for (const e of Array.from(d.querySelectorAll('body *'))) {
+        if (!Array.from(e.childNodes).some((n) => n.nodeType === 3 && /\S/.test(n.data || ''))) continue;
+        const box = e.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) continue;
+        const cs = w.getComputedStyle(e);
+        if (cs.visibility === 'hidden' || cs.visibility === 'collapse') continue;
+        total += 1;
+        const stack = [];
+        for (let n = e; n && stack.length < INK_LAYERS; n = n.parentElement) {
+          const bg = w.getComputedStyle(n).backgroundColor, a = alphaOf(bg);
+          if (Number.isNaN(a)) { stack.push(bg); break; }
+          if (a > 0) { stack.push(bg); if (a >= 1) break; }
+        }
+        const px = Math.round(parseFloat(cs.fontSize) * 100) / 100;
+        const wt = Math.round(Number(cs.fontWeight));
+        const key = [cs.color, stack.join(' | '), Number.isFinite(px) ? px : 'px?', Number.isFinite(wt) ? wt : 'wt?'].join(' @ ');
+        const hit = g.get(key);
+        if (hit) { hit.n += 1; continue; }
+        if (g.size >= INK_GROUPS) { capped = true; continue; }
+        g.set(key, {
+          fg: cs.color,
+          bg: stack.join(' | '),
+          px: Number.isFinite(px) ? px : null,
+          wt: Number.isFinite(wt) ? wt : null,
+          n: 1,
+          t: (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24),
+        });
+      }
+      return { total, capped, groups: Array.from(g.values()) };
+    }
+
+    function snap(as) {
+      const els = {};
+      for (const [k, sel] of Object.entries(selectors)) els[k] = readOne(sel);
+      const seqs = {};
+      for (const [k, spec] of Object.entries(seqSpecs)) seqs[k] = readSeq(spec);
+      const wb = d.querySelector('.workbench');
+      const cols = wb ? w.getComputedStyle(wb).gridTemplateColumns : '?';
+      const shown = (geo) => PANE_KEYS.filter((k) => geo[k] && geo[k].disp !== 'none' && geo[k].hid !== true);
+      const listSel = { catalog: '.panel--catalog', form: '.panel--form', result: '.panel--result' };
+      const paneGeo = {};
+      for (const [k, s] of Object.entries(listSel)) paneGeo[k] = els[`panel__${k}`] || readOne(s);
+      snaps.push({ as, cols, shownPanes: shown(paneGeo), ink: inkOf(), els, seqs, paneGeo });
+    }
+
+    const first = (sel) => d.querySelector(sel);
+    const fire = (e, type) => e.dispatchEvent(new w.Event(type, { bubbles: true }));
+
+    const ACTS = {
+      click: (s) => { const e = first(s.sel); if (!e) throw new Error(`没有元素：${s.sel}`); e.click(); },
+      clickText: (s) => {
+        const nodes = Array.from(d.querySelectorAll(s.list));
+        const hit = nodes.find((n) => (n.textContent || '').includes(s.text));
+        if (!hit) throw new Error(`列表 ${s.list} 里没有含「${s.text}」的条目（共 ${nodes.length} 条）`);
+        hit.click();
+      },
+      /* 按能力名选目录条目：**必须以条目开头为准**，不能用 includes。
+         实测踩过（2026-10-26，D5-T-030）：条目文本是"方法名 + 描述"，而
+         insight_get_column_profile 的描述里就写着"需要先 insight_import_table 导入"；
+         目录排序是 rank（宿主能力优先）→ 注册顺序，画像能力正排在导入之前，
+         用 includes 找 insight_import_table 就先命中它、于是选中了画像能力——
+         表单整个是错的，后面每一步都在错误页面上做动作。 */
+      clickName: (s) => {
+        const nodes = Array.from(d.querySelectorAll(s.list));
+        const hit = nodes.find((n) => (n.textContent || '').trim().startsWith(s.name));
+        if (!hit) throw new Error(`列表 ${s.list} 里没有以「${s.name}」开头的条目（共 ${nodes.length} 条）`);
+        hit.click();
+      },
+      fill: (s) => { const e = first(s.sel); if (!e) throw new Error(`没有元素：${s.sel}`); e.value = s.value; fire(e, 'input'); fire(e, 'change'); },
+      fillFrom: (s) => {
+        const src = first(s.src); const dst = first(s.sel);
+        if (!src) throw new Error(`没有取值来源：${s.src}`);
+        if (!dst) throw new Error(`没有填值目标：${s.sel}`);
+        dst.value = (src.textContent || '').trim();
+        fire(dst, 'input'); fire(dst, 'change');
+      },
+      check: (s) => { const e = first(s.sel); if (!e) throw new Error(`没有元素：${s.sel}`); if (!e.checked) e.click(); },
+      press: (s) => {
+        const e = first(s.sel); if (!e) throw new Error(`没有元素：${s.sel}`);
+        e.dispatchEvent(new w.KeyboardEvent('keydown', { key: s.key, bubbles: true, cancelable: true }));
+      },
+      wait: (s) => wait(Number(s.ms) || 100),
+      until: async (s) => {
+        const ms = Number(s.ms) || 4000;
+        const deadline = Date.now() + ms;
+        for (;;) {
+          const e = first(s.sel);
+          const hid = !e || e.hasAttribute('hidden') || w.getComputedStyle(e).display === 'none';
+          const text = e ? (e.textContent || '') : '';
+          const ok = s.state === 'hidden' ? !e || hid
+            : s.state === 'text' ? text.includes(s.has || '')
+              : !!e && !hid;
+          if (ok) return;
+          if (Date.now() > deadline) throw new Error(`等 ${s.sel} ${s.state || 'shown'} 超时 ${ms}ms`);
+          await wait(120);
+        }
+      },
+      snap: (s) => snap(s.as || '未命名'),
+    };
+
+    for (let i = 0; i < (PLAN.steps || []).length; i += 1) {
+      const step = PLAN.steps[i];
+      const act = ACTS[step.do];
+      if (!act) { stepErrors.push({ index: i, do: step.do, error: '不认识的动作' }); continue; }
+      try {
+        await act(step);
+      } catch (err) {
+        stepErrors.push({ index: i, do: step.do, sel: step.sel || step.list || null, error: String(err && err.message || err) });
+      }
+    }
+
+    const payload = { tag: TAG, kind: 'ui-probe', snaps, stepErrors, win: [w.innerWidth, w.innerHeight] };
+    out.style.font = '18px monospace';
+    const text = 'UIPROBE ' + JSON.stringify(payload);
+    out.textContent = (text.match(/.{1,70}/g) || []).join('\n');
+    try {
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+      const r = await fetch('/exec', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'insight_import_table', params: { csv: 'probe\n' + b64, name: 'probe:' + TAG } }),
+      });
+      out.textContent += '\nSEND ' + JSON.stringify(await r.json()).slice(0, 240);
+    } catch (err) {
+      out.textContent += '\nSEND-ERR ' + String(err);
+    }
+  }, 700);
+}, { once: true });
+</script>
+</body>
+</html>

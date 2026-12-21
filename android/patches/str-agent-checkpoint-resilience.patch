@@ -1,0 +1,563 @@
+From 19e514110d8d3874be7c4018b037a924cabb1670 Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 17 Dec 2026 12:00:00 +0800
+Subject: [PATCH] feat(resume): persist review drafts and keep checkpoints on
+ transport failures
+
+TextReview now caches chunk points, per-section drafts and gate revisions in the host kv store (signature includes material/prefs/section layout) and clears them on delivery. AgentIntegratedOrchestrator no longer swallows engine exceptions into a classic fallback that clears checkpoints; transport failures propagate so the next run resumes from the last completed round. runKey also hashes dataset.text so prose datasets never collide.
+---
+ .../stragent/core/ai/InsightOrchestrator.kt   |   1 +
+ .../kotlin/com/stragent/core/ai/TextReview.kt | 157 +++++++++++++++---
+ .../com/stragent/core/ai/TextSummarizer.kt    |   2 +-
+ .../com/stragent/core/ai/TextReviewTest.kt    |  94 +++++++++++
+ .../com/stragent/agent/AgentCheckpoint.kt     |  10 ++
+ .../agent/AgentIntegratedOrchestrator.kt      |  41 ++---
+ .../com/stragent/agent/AgentCheckpointTest.kt |  16 ++
+ .../agent/AgentCheckpointWiringTest.kt        |  58 +++++++
+ 8 files changed, 334 insertions(+), 45 deletions(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/InsightOrchestrator.kt b/core/src/main/kotlin/com/stragent/core/ai/InsightOrchestrator.kt
+index f9f292c..357888f 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/InsightOrchestrator.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/InsightOrchestrator.kt
+@@ -220,6 +220,7 @@ class InsightOrchestrator(
+         if (dataset.text != null) {
+             return generateTextReview(
+                 requestLlm, prefs, model, reviewModelName, dataset, onStage, cancelSignal, onBody, memory, semantic,
++                drafts = drafts,
+             )
+         }
+         val brief = buildDatasetBrief(dataset, prefs, metrics, reportTypes)
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index f6dff03..ec095eb 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -5,6 +5,7 @@ import com.stragent.core.dataset.Dataset
+ import com.stragent.core.dataset.TextContent
+ import com.stragent.core.memory.MemoryFact
+ import com.stragent.core.memory.memoryBlock
++import com.stragent.core.ports.DatasetStore
+ import com.stragent.core.ports.LlmClient
+ import com.stragent.core.ports.PrefsStore
+ import com.stragent.core.report.ReportLib
+@@ -48,6 +49,8 @@ internal fun generateTextReview(
+     onBody: ((BodyDelta) -> Unit)?,
+     memory: List<MemoryFact>,
+     semantic: List<SemanticTerm>,
++    /** 断点续传存储（宿主 kv）：要点 map 缓存 + 章节草稿/门禁修订草稿；null = 不落盘（既有调用零差异）。 */
++    drafts: DatasetStore? = null,
+ ): InsightResult {
+     if (cancelSignal()) throw GenerationCancelled()
+     val content = dataset.text
+@@ -87,7 +90,7 @@ internal fun generateTextReview(
+         chunks
+     }
+     onStage?.invoke("要点提取", null) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-    val mapped = mapChunkPoints(llm, model, mapInputs, content, focus = viewFocus, kv = null, cancelSignal, onStage?.let { cb -> { s: String -> cb(s, null) } }, outputHints)
++    val mapped = mapChunkPoints(llm, model, mapInputs, content, focus = viewFocus, kv = drafts, cancelSignal, onStage?.let { cb -> { s: String -> cb(s, null) } }, outputHints)
+     val points = mapInputs.flatMap { c -> mapped.pointsByChunk[c.index]?.points ?: emptyList() }
+     val keyNumbers = mapInputs.flatMap { c -> mapped.pointsByChunk[c.index]?.keyNumbers ?: emptyList() }.distinct()
+     val failedChunks = mapped.failedChunks
+@@ -134,29 +137,46 @@ internal fun generateTextReview(
+     }
+ 
+     var tokens = mapped.totalTokens
++    var draftSignature: String? = null
+     val reportText: String
+     val chapterList: List<Pair<String, Int>>?
+     if (targetChars <= 600) {
+         // ---- 单发成文（短材料） ----
+-        onStage?.invoke("撰写综述", ChapterProgress(1, 1, "综述")) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-        val user = buildString {
+-            append(gateBrief)
+-            append("\n\n字数上限：约 ").append(targetChars).append(" 字。直接输出报告正文。") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-        }
+-        val throttle = onBody?.let { BodyThrottle(1, 1, "综述", 1, it) } // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-        val result = try {
+-            chatStep(
+-                llm, model, listOf("system" to system, "user" to user),
+-                ChatOptions(temperature = 0.7, maxTokens = (targetChars * 3).coerceAtLeast(1200), targetChars = targetChars),
+-                onToken = throttle?.let { t -> { token: String -> t.onToken(token) } },
+-                cancelSignal = cancelSignal,
+-            )
+-        } finally {
+-            throttle?.flush()
++        val signature = reviewDraftId(
++            reviewSignature(
++                dataset, content, prefs, depth, targetChars, audience, requirements, model, reviewModel,
++                listOf("single@$targetChars"),
++            ),
++        )
++        draftSignature = signature
++        val cached = drafts?.get("review-draft.$signature")?.takeIf { it.isNotBlank() }
++        if (cached != null) {
++            onStage?.invoke("撰写综述", ChapterProgress(1, 1, "接着上次的进度继续")) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            reportText = cached
++            chapterList = null
++        } else {
++            onStage?.invoke("撰写综述", ChapterProgress(1, 1, "综述")) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            val user = buildString {
++                append(gateBrief)
++                append("\n\n字数上限：约 ").append(targetChars).append(" 字。直接输出报告正文。") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            }
++            val throttle = onBody?.let { BodyThrottle(1, 1, "综述", 1, it) } // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            val result = try {
++                chatStep(
++                    llm, model, listOf("system" to system, "user" to user),
++                    ChatOptions(temperature = 0.7, maxTokens = (targetChars * 3).coerceAtLeast(1200), targetChars = targetChars),
++                    onToken = throttle?.let { t -> { token: String -> t.onToken(token) } },
++                    cancelSignal = cancelSignal,
++                )
++            } finally {
++                throttle?.flush()
++            }
++            tokens += result.totalTokens
++            reportText = result.content
++            chapterList = null
++            // 先落盘再进门禁：门禁/修订阶段再遇传输抖动，下次直接从这里续，不重打生成调用。
++            drafts?.put("review-draft.$signature", reportText)
+         }
+-        tokens += result.totalTokens
+-        reportText = result.content
+-        chapterList = null
+     } else {
+         // ---- 程序定章节：概述 / 内容要点（按块组）/ 关键事实与数字 / 结论与疑点 ----
+         val sections = mutableListOf<Triple<String, String, Int>>()  // lint:allow zh-first（注释中文规则盲区）
+@@ -219,15 +239,51 @@ internal fun generateTextReview(
+             ((targetChars * w.conclusion).toInt().let { (it * ta(it)).toInt() }),
+         )
+ 
+-        val parts = mutableListOf<String>()
++        // 断点续传：签名含骨架（标题@目标字数），任一章的输入变化都不会拿旧草稿硬拼。
++        val signature = reviewDraftId(
++            reviewSignature(
++                dataset, content, prefs, depth, targetChars, audience, requirements, model, reviewModel,
++                sections.map { "${it.first}@${it.third}" },
++            ),
++        )
++        draftSignature = signature
++        val draftKey = "review-draft.$signature"
++        val incompleteKey = "review-incomplete.$signature"
++        val parts = MutableList<String>(sections.size) { "" }
++        drafts?.get(draftKey)?.split(PART_SEP)?.forEachIndexed { index, text ->
++            if (index < sections.size && text.isNotEmpty()) parts[index] = text
++        }
++        val restoredCount = parts.count { it.isNotEmpty() }
++        if (restoredCount > 0) {
++            onStage?.invoke("撰写", ChapterProgress(restoredCount, sections.size, "接着上次的进度继续")) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++        }
+         val incompleteSections = mutableListOf<String>()
++        val incompleteIndexes = mutableSetOf<Int>()
++        drafts?.get(incompleteKey)?.split(",")?.forEach { raw ->
++            val idx = raw.trim().toIntOrNull()
++            if (idx != null && idx in sections.indices) {
++                incompleteIndexes += idx
++                if (sections[idx].first !in incompleteSections) incompleteSections += sections[idx].first
++            }
++        }
++        fun persistDraft() {
++            if (drafts == null) return
++            drafts.put(draftKey, parts.joinToString(PART_SEP))
++            drafts.put(incompleteKey, incompleteIndexes.sorted().joinToString(","))
++        }
++        fun markIncomplete(index: Int, title: String) {
++            if (incompleteIndexes.add(index) && title !in incompleteSections) incompleteSections += title
++        }
+         var ci = 0
+         for ((title, user, chars) in sections) {
++            val index = ci
+             ci++
+             if (cancelSignal()) throw GenerationCancelled()
++            if (parts[index].isNotEmpty()) continue // 已落盘的章节：续跑不重写、不重打模型
+             if (chars == 0) {
+-                parts += "## $title\n\n本章要点提取失败，材料未完整分析。"
+-                incompleteSections += title
++                parts[index] = "## $title\n\n本章要点提取失败，材料未完整分析。"
++                markIncomplete(index, title)
++                persistDraft()
+                 continue
+             }
+             onStage?.invoke("撰写", ChapterProgress(ci, sections.size, title)) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+@@ -252,9 +308,10 @@ internal fun generateTextReview(
+                 val repaired = repairSection(llm, model, system, user, sectionText, chars, cancelSignal)
+                 tokens += repaired.totalTokens
+                 sectionText += repaired.content
+-                if (repaired.truncated || sectionIncomplete(sectionText, chars)) incompleteSections += title
++                if (repaired.truncated || sectionIncomplete(sectionText, chars)) markIncomplete(index, title)
+             }
+-            parts += sectionText
++            parts[index] = sectionText
++            persistDraft() // 每章写完立刻落盘：后面任何一章遇远端抖动/进程被杀都从这里续
+         }
+         if (incompleteSections.isNotEmpty()) {
+             materialIssues += "报告章节不完整：${incompleteSections.joinToString("、")}，不得视为完整分析"
+@@ -269,6 +326,17 @@ internal fun generateTextReview(
+     val enforceLength = depth != "standard" || requirements.isNotBlank()
+     var current = reportText
+     var revisions = 0
++    // 门禁修订草稿续传：已成功写出的修订稿 + 已用修订轮数一并接回，不重复计费。
++    draftSignature?.let { sig ->
++        drafts?.get("review-rev.$sig")?.let { raw ->
++            val sep = raw.indexOf(PART_SEP)
++            val savedRevisions = if (sep > 0) raw.substring(0, sep).toIntOrNull() else null
++            if (savedRevisions != null && savedRevisions in 1..2) {
++                revisions = savedRevisions
++                current = raw.substring(sep + PART_SEP.length)
++            }
++        }
++    }
+     var gateIssues: List<String> = emptyList()
+     var gateFailed = false
+     val auditNotes = mutableListOf<String>()
+@@ -309,6 +377,7 @@ internal fun generateTextReview(
+             break
+         } // 修订失败：保留现稿带标记交稿（不丢稿）
+         current = revised.content
++        draftSignature?.let { sig -> drafts?.put("review-rev.$sig", "$revisions$PART_SEP$current") }
+     }
+ 
+     // ---- 语义审查（与经典同口径：失败显式进 qualityNotes，不阻断） ----
+@@ -338,6 +407,12 @@ internal fun generateTextReview(
+         emptyList()
+     }
+ 
++    // 交付：清理本次综述的断点草稿（下一次同一任务重新生成，而不是回放旧稿）
++    draftSignature?.let { sig ->
++        drafts?.remove("review-draft.$sig")
++        drafts?.remove("review-incomplete.$sig")
++        drafts?.remove("review-rev.$sig")
++    }
+     return InsightResult(
+         report = current,
+         totalTokens = tokens + judgeTokens,
+@@ -353,6 +428,40 @@ internal fun generateTextReview(
+     )
+ }
+ 
++/** 断点承载名：SHA-256 定长十六进制，避免长骨架标题拼进 kv 文件名（Android 文件名上限 255 字节）。 */
++private fun reviewDraftId(signature: String): String =
++    java.security.MessageDigest.getInstance("SHA-256")
++        .digest(signature.toByteArray(Charsets.UTF_8))
++        .joinToString("") { "%02x".format(it) }
++
++/** 综述断点签名：材料/偏好/篇幅/模型/章节骨架任一变化 ⇒ 换代，不拿旧稿硬拼。 */
++private fun reviewSignature(
++    dataset: Dataset,
++    content: TextContent,
++    prefs: PrefsStore,
++    depth: String,
++    targetChars: Int,
++    audience: String,
++    requirements: String,
++    model: String,
++    reviewModel: String,
++    layout: List<String>,
++): String = listOf(
++    "review-v1",
++    dataset.name,
++    materialHash(content),
++    ReportLib.getReportType(prefs).id,
++    ReportLib.getReportStyle(prefs).id,
++    ReportLib.getIndustry(prefs).id,
++    depth,
++    targetChars.toString(),
++    audience,
++    requirements,
++    model,
++    reviewModel,
++    layout.joinToString("|"),
++).joinToString("§")
++
+ private fun sectionIncomplete(text: String, targetChars: Int): Boolean {
+     val trimmed = text.trim()
+     if (trimmed.isEmpty()) return true
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+index e6c5440..1c5d400 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+@@ -615,7 +615,7 @@ private fun anchorFor(segmentIndexes: List<Int>): String {
+ private fun anchorStart(anchor: String): Int =
+     Regex("""\d+""").find(anchor)?.value?.toIntOrNull() ?: Int.MAX_VALUE
+ 
+-private fun materialHash(content: TextContent): String =
++internal fun materialHash(content: TextContent): String =
+     sha12(content.segments.joinToString("\u0000") { "${it.index}:${it.kind}:${it.text}" })
+ 
+ internal fun chunkHash(text: String): String = sha12(text)
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+index 86b1a15..a1ffc1d 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+@@ -202,6 +202,100 @@ class TextReviewTest {
+         assertFalse(out.gateIssues.any { it.contains("报告章节不完整") })
+     }
+ 
++    private class MapDrafts : com.stragent.core.ports.DatasetStore {
++        val map = mutableMapOf<String, String>()
++        override fun put(key: String, value: String) { map[key] = value }
++        override fun get(key: String): String? = map[key]
++        override fun remove(key: String) { map.remove(key) }
++        override fun keys(): List<String> = map.keys.toList()
++    }
++
++    @Test
++    fun `章节草稿断点续传——中途异常后重跑命中要点缓存且只补剩余章节`() {
++        val ds = textDataset(*longSegs(12).toTypedArray())
++        val drafts = MapDrafts()
++        val genCalls = java.util.concurrent.atomic.AtomicInteger()
++        val firstRun = RoutingLlm { messages ->
++            when {
++                systemOf(messages).contains("文本分析员") -> pointsJson
++                systemOf(messages).contains("资深数据分析师") -> {
++                    if (genCalls.incrementAndGet() == 2) throw IllegalStateException("模拟远端 503")
++                    "## 章节\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                }
++                else -> "[]"
++            }
++        }
++        assertFailsWith<IllegalStateException> {
++            generateTextReview(
++                firstRun, FakePrefs(), "m", "m", ds,
++                null, { false }, null, emptyList(), emptyList(), drafts,
++            )
++        }
++        assertTrue(drafts.map.keys.any { it.startsWith("review-draft.") }, "完成的第一章应已落盘")
++        assertEquals(2, genCalls.get(), "首轮写到第二章遇异常")
++
++        val secondRun = RoutingLlm { messages ->
++            when {
++                systemOf(messages).contains("文本分析员") -> error("要点已在缓存，不应再次调用模型")
++                systemOf(messages).contains("修订员") -> "## 章节\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                systemOf(messages).contains("资深数据分析师") -> "## 章节\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                else -> "[]"
++            }
++        }
++        val out = generateTextReview(
++            secondRun, FakePrefs(), "m", "m", ds,
++            null, { false }, null, emptyList(), emptyList(), drafts,
++        )
++        val sectionCount = out.chapters!!.size
++        assertTrue(sectionCount >= 3, "长材料分章至少 3 章")
++        assertEquals(
++            sectionCount - 1,
++            secondRun.calls.count { systemOf(it).contains("资深数据分析师") },
++            "只补写剩余章节，已落盘章节不重打模型",
++        )
++        assertEquals(0, secondRun.calls.count { systemOf(it).contains("文本分析员") }, "要点 map 全部命中缓存")
++        assertTrue(out.report.contains("## 章节"), "拼接保留章节正文")
++        assertTrue(drafts.map.keys.none { it.startsWith("review-") }, "交付后清理综述草稿")
++    }
++
++    @Test
++    fun `门禁修订草稿续传——修订成功后异常，重跑不重打生成与已成功修订`() {
++        val ds = textDataset("销售额增长 45.3（第一季度）。")
++        val drafts = MapDrafts()
++        val first = RoutingLlm { messages ->
++            when {
++                systemOf(messages).contains("文本分析员") -> pointsJson
++                systemOf(messages).contains("资深数据分析师") -> "总额 77777 元（段 1）。"
++                systemOf(messages).contains("修订员") -> throw IllegalStateException("模拟 503")
++                else -> "[]"
++            }
++        }
++        assertFailsWith<IllegalStateException> {
++            generateTextReview(
++                first, FakePrefs(), "m", "m", ds,
++                null, { false }, null, emptyList(), emptyList(), drafts,
++            )
++        }
++        assertTrue(drafts.map.keys.any { it.startsWith("review-draft.") }, "门禁前的生成稿应已落盘")
++
++        val second = RoutingLlm { messages ->
++            when {
++                systemOf(messages).contains("文本分析员") -> error("要点应命中缓存")
++                systemOf(messages).contains("资深数据分析师") -> error("生成稿已落盘，不应重打")
++                systemOf(messages).contains("修订员") -> "总额 45.3 元（段 1）。"
++                else -> "[]"
++            }
++        }
++        val out = generateTextReview(
++            second, FakePrefs(), "m", "m", ds,
++            null, { false }, null, emptyList(), emptyList(), drafts,
++        )
++        assertEquals(1, out.gateRevisions, "只补做未成功的那一轮修订")
++        assertEquals(1, second.calls.count { systemOf(it).contains("修订员") })
++        assertFalse(out.report.contains("77777"))
++        assertTrue(drafts.map.keys.none { it.startsWith("review-") }, "交付后清理综述草稿")
++    }
++
+     // ---------- 负控与守卫 ----------
+ 
+     @Test
+diff --git a/str-agent/src/main/kotlin/com/stragent/agent/AgentCheckpoint.kt b/str-agent/src/main/kotlin/com/stragent/agent/AgentCheckpoint.kt
+index f778e5e..c67502c 100644
+--- a/str-agent/src/main/kotlin/com/stragent/agent/AgentCheckpoint.kt
++++ b/str-agent/src/main/kotlin/com/stragent/agent/AgentCheckpoint.kt
+@@ -126,6 +126,16 @@ class AgentCheckpointStore(val root: File?) {
+                 field(row.size.toString())
+                 row.forEach { field(it) }
+             }
++            // 文本材料（PDF/DOCX/正文）：rows 可能为空，不把正文写进键就会让不同正文撞同一份断点。
++            dataset.text?.let { content ->
++                field("text")
++                field(content.totalChars.toString())
++                content.segments.forEach { segment ->
++                    field(segment.index.toString())
++                    field(segment.kind.toString())
++                    field(segment.text)
++                }
++            }
+             field(plugin.id)
+             field(plugin.kind)
+             field(plugin.systemPrompt)
+diff --git a/str-agent/src/main/kotlin/com/stragent/agent/AgentIntegratedOrchestrator.kt b/str-agent/src/main/kotlin/com/stragent/agent/AgentIntegratedOrchestrator.kt
+index 4b5a827..ffda539 100644
+--- a/str-agent/src/main/kotlin/com/stragent/agent/AgentIntegratedOrchestrator.kt
++++ b/str-agent/src/main/kotlin/com/stragent/agent/AgentIntegratedOrchestrator.kt
+@@ -111,26 +111,27 @@ class AgentIntegratedOrchestrator(
+             // 任务级幂等键（T-050）：同一份数据 + 同一个插件/类型/篇幅 → 同一组断点。
+             // 崩溃后续跑已完成的阶段；成功过门禁或回落经典后整组清理。
+             val scope = checkpoints?.forRun(AgentCheckpointStore.runKey(dataset, plugin, typeId, target.chars))
+-            val result: InsightResult? = runCatching {
+-                engine.generate(
+-                    ReportEngineRequest(
+-                        dataset = dataset,
+-                        plugin = plugin,
+-                        brief = brief,
+-                        target = target,
+-                        typeId = typeId,
+-                        caliberNotes = caliberNotes,
+-                        onStage = wrappedOnStage,
+-                        cancelSignal = cancelSignal,
+-                        memory = memory,
+-                        semantic = semantic,
+-                        metrics = metrics,
+-                        search = if (useWeb) search else null,
+-                        checkpoint = scope?.stage("report") ?: AgentCheckpoint.NONE,
+-                        checkpoints = scope,
+-                    ),
+-                )
+-            }.getOrNull()
++            // 只有引擎「空手而归」（协议失败 / 预算耗尽返回 null）才回落经典。
++            // 远端传输抖动、超时等异常原样上抛：断点保留在盘上，进程重启或重试后从最后完成的一轮续跑。
++            // 不能 runCatching 吞成 null——那会清空断点并回落经典从头重算，一次 503 就丢掉数小时进度。
++            val result: InsightResult? = engine.generate(
++                ReportEngineRequest(
++                    dataset = dataset,
++                    plugin = plugin,
++                    brief = brief,
++                    target = target,
++                    typeId = typeId,
++                    caliberNotes = caliberNotes,
++                    onStage = wrappedOnStage,
++                    cancelSignal = cancelSignal,
++                    memory = memory,
++                    semantic = semantic,
++                    metrics = metrics,
++                    search = if (useWeb) search else null,
++                    checkpoint = scope?.stage("report") ?: AgentCheckpoint.NONE,
++                    checkpoints = scope,
++                ),
++            )
+             // 取消不算「agent 失败」：不能再回落经典（经典入口会立刻再抛一次取消）
+             if (result == null && cancelSignal()) throw AgentCancelled()
+             if (result != null) {
+diff --git a/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointTest.kt b/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointTest.kt
+index 4540787..63eb7c6 100644
+--- a/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointTest.kt
++++ b/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointTest.kt
+@@ -126,6 +126,22 @@ class AgentCheckpointTest {
+         assertNotEquals(base, AgentCheckpointStore.runKey(dataset(), plugin, "standard", 4000))
+     }
+ 
++    @Test
++    fun `存储——runKey 含正文内容，纯正文数据集不同正文不共断点`() {
++        val plugin = manifest()
++        val a = dataset().copy(
++            columns = emptyList(), rows = emptyList(), columnTypes = emptyList(),
++            text = com.stragent.core.dataset.TextContent(listOf(com.stragent.core.dataset.TextSegment(1, "甲"))),
++        )
++        val b = a.copy(
++            text = com.stragent.core.dataset.TextContent(listOf(com.stragent.core.dataset.TextSegment(1, "乙"))),
++        )
++        assertNotEquals(
++            AgentCheckpointStore.runKey(a, plugin, "standard", 3000),
++            AgentCheckpointStore.runKey(b, plugin, "standard", 3000),
++        )
++    }
++
+     // ---- ② 崩溃续跑 ----
+ 
+     @Test
+diff --git a/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointWiringTest.kt b/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointWiringTest.kt
+index 50c2359..1e5b944 100644
+--- a/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointWiringTest.kt
++++ b/str-agent/src/test/kotlin/com/stragent/agent/AgentCheckpointWiringTest.kt
+@@ -78,6 +78,64 @@ class AgentCheckpointWiringTest {
+     private fun tempDir(name: String): File =
+         File(System.getProperty("java.io.tmpdir"), "$name-${System.nanoTime()}").also { it.mkdirs() }
+ 
++    @Test
++    fun `远端异常原样上抛且保留断点——不吞成回落经典，也不清草稿`() {
++        val prefs = MapPrefs()
++        AgentEngine.setEngineId(prefs, "report-standard")
++        val root = Files.createTempDirectory("stragent-wiring-fail-").toFile()
++        val store = AgentCheckpointStore(root)
++        var calls = 0
++        val llm = object : LlmClient {
++            override fun chat(
++                model: String,
++                messages: List<Pair<String, String>>,
++                temperature: Double,
++                maxTokens: Int,
++            ): ChatResult {
++                calls += 1
++                if (calls == 1) return ChatResult("""{"tool":"get_overview","args":{}}""", 10)
++                throw java.io.IOException("模拟远端 503")
++            }
++        }
++        val orch = AgentIntegratedOrchestrator(
++            InsightOrchestrator(llm, prefs, MapStore(), search = null, model = "test"),
++            llm, prefs, PluginRegistry(tempDir("agent-wiring-fail")), checkpoints = store,
++        )
++        val error = kotlin.test.assertFailsWith<java.io.IOException> { orch.generateInsight(dataset()) }
++        assertEquals("模拟远端 503", error.message)
++        assertEquals(2, calls, "异常直接上抛，不回落经典再打一轮")
++        assertTrue(root.walkTopDown().any { it.isFile }, "异常路径必须保留断点供续跑，不能 clearAll")
++
++        // 换一个只认目录的 store 实例模拟进程重启：续跑首轮应带已完成轮次的工具结果
++        val resumedCalls = mutableListOf<List<Pair<String, String>>>()
++        val resumedLlm = object : LlmClient {
++            override fun chat(
++                model: String,
++                messages: List<Pair<String, String>>,
++                temperature: Double,
++                maxTokens: Int,
++            ): ChatResult {
++                resumedCalls += messages
++                val joined = messages.joinToString("\n") { it.second }
++                val text = if (joined.contains("<gate_issues>") || joined.contains("修订")) {
++                    "## 总体概览\n\n共 2 行，销售额合计 3。"
++                } else {
++                    """{"tool":"finish","args":{"report":"## 总体概览\n\n共 2 行，销售额合计 3。"}}"""
++                }
++                return ChatResult(text, 10)
++            }
++        }
++        val resumed = AgentIntegratedOrchestrator(
++            InsightOrchestrator(resumedLlm, prefs, MapStore(), search = null, model = "test"),
++            resumedLlm, prefs, PluginRegistry(tempDir("agent-wiring-fail")), checkpoints = AgentCheckpointStore(root),
++        ).generateInsight(dataset())
++        assertEquals("report-standard", resumed.engineId)
++        assertTrue(
++            resumedCalls.first().any { it.second.contains("<tool_result tool=\"get_overview\">") },
++            "续跑首轮必须带已完成轮次的工具结果（没有从头重打）",
++        )
++    }
++
+     @Test
+     fun `成功交付——门禁期间断点在场，交付后整组清理`() {
+         val prefs = MapPrefs()
+-- 
+2.56.1.windows.1
+

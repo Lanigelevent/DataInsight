@@ -1,0 +1,43 @@
+# detekt 配置（D3-D-032；P1.3 / D16 扩面）：扫描范围 = platform/ + ui/screens + ui/ 根，maxIssues 0。
+# 平台层契约面零容忍；UI 层第一批 ui/screens、第二批 ui/ 根三件（AppRoot/Components/Theme）。
+build:
+  maxIssues: 0
+
+complexity:
+  # Compose 函数按声明式结构展开，行数与回调参数个数不按普通函数的口径切；
+  # 平台层没有 @Composable，阈值对它原样生效（P1.3 / D16 扩面）。
+  LongMethod:
+    active: true
+    threshold: 80
+    ignoreAnnotated: ['Composable']
+  LongParameterList:
+    active: true
+    functionThreshold: 6
+    ignoreAnnotated: ['Composable']
+  # 屏幕文件按屏幕分组多个小 composable（SettingsScreen 现 22 个）；平台层文件远低于此。
+  # P6.3 收敛模型入口后再评估收回 20。
+  TooManyFunctions:
+    active: true
+    thresholdInFiles: 24
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    maxLineLength: 140
+  ReturnCount:
+    active: false
+  WildcardImport:
+    active: true
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Za-z][A-Za-z0-9]*'
+
+exceptions:
+  # P3.1（2026-12-10）：宽泛 catch 棘轮——新增长出来的宽泛 catch 必须显式登记进
+  # app/detekt-baseline.xml 才能过；存量按基线豁免，收窄后同步删基线条目。
+  TooGenericExceptionCaught:
+    active: true

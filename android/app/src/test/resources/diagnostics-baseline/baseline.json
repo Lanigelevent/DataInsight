@@ -1,0 +1,514 @@
+{
+  "meta": {
+    "generator": "android/diagnostics-baseline-build.mjs 跑 stepx/lib/diagnostics.js（期望值是跑出来的，不是手写的）",
+    "takenAt": "2026-11-12T04:43:26.755Z",
+    "engineSha256": {
+      "diagnostics.js": "98167bc822c6aa4a923e4f839c6758ba22bfc93024fb5de4bf946dcedf4b9abf"
+    },
+    "caseCount": 36,
+    "groups": [
+      "A-脱敏",
+      "B-凭据判定",
+      "C-截断",
+      "D-zip 字节"
+    ],
+    "coverageLimits": [
+      "只取纯件：redactText / collectSecrets（只比 secrets 列表）/ capText / makeZip",
+      "buildBundle 与 exportDiagnostics 读盘读 process 读 logcat，manifest 含 pid/cwd/uptime ⇒ 不进金标；组装算法由 JVM DiagnosticsBundleTest 问，引擎侧由 stepx/test/diag-check.js 管",
+      "fileStamp 与 pruneOld 不是引擎导出成员 ⇒ 不在金标里；由 JVM 单测 + 漂移尺钉常量与格式串",
+      "截断按字节：用例含多字节字符，字符数相同而字节数不同不许被读成等价"
+    ]
+  },
+  "cases": [
+    {
+      "id": "a 具体值整串替换",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "token=abcdef123456 之后还有话",
+        "secrets": [
+          "abcdef123456"
+        ]
+      },
+      "reading": "token=*** 之后还有话"
+    },
+    {
+      "id": "a 短值不当凭据值但形态仍抹",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "authorization=ab 之后还有话",
+        "secrets": [
+          "ab"
+        ]
+      },
+      "reading": "authorization=*** 之后还有话"
+    },
+    {
+      "id": "a 通用词不当凭据",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "enabled=true ready=true ok=true",
+        "secrets": [
+          "true"
+        ]
+      },
+      "reading": "enabled=true ready=true ok=true"
+    },
+    {
+      "id": "a 会话赋值形态",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "DSESSIONID=abcdef123456 过期",
+        "secrets": []
+      },
+      "reading": "DSESSIONID=*** 过期"
+    },
+    {
+      "id": "a 整行 Cookie",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "Cookie: a=1; b=2; c=3\n下一行还在",
+        "secrets": []
+      },
+      "reading": "Cookie: ***\n下一行还在"
+    },
+    {
+      "id": "a 整行 Set-Cookie",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "  set-cookie: sid=zzzzzzzz; Path=/",
+        "secrets": []
+      },
+      "reading": "set-cookie: ***"
+    },
+    {
+      "id": "a Bearer 形状",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "header: Bearer ABCD1234xyz 被拒",
+        "secrets": []
+      },
+      "reading": "header: Bearer *** 被拒"
+    },
+    {
+      "id": "a 签名头三件",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "x-sig: aaaa1111 x-nonce=bbbb2222 authorization: cccc3333",
+        "secrets": []
+      },
+      "reading": "x-sig=*** x-nonce=*** authorization=***"
+    },
+    {
+      "id": "a 键值形态一族",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "api_key=sk-ABCDEFGHIJ password:\"hunter2secret\" token=tttttttt",
+        "secrets": []
+      },
+      "reading": "api_key=*** password:\"***\" token=***"
+    },
+    {
+      "id": "a 私钥块",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "-----BEGIN RSA PRIVATE KEY-----\nMIIEow==\nAAAA\n-----END RSA PRIVATE KEY-----",
+        "secrets": []
+      },
+      "reading": "-----BEGIN RSA PRIVATE KEY-----***-----END RSA PRIVATE KEY-----"
+    },
+    {
+      "id": "a 宿主令牌变量名",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "STEPX_HOST_TOKEN_VALUE=zzzzzzzzzzzz",
+        "secrets": []
+      },
+      "reading": "STEPX_HOST_TOKEN_VALUE=***"
+    },
+    {
+      "id": "a 没有凭据原样过",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "服务商回了 502，重试即可",
+        "secrets": []
+      },
+      "reading": "服务商回了 502，重试即可"
+    },
+    {
+      "id": "a 多枚值按长度先长后短",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "短 abcdef 与长 abcdef123456 都在",
+        "secrets": [
+          "abcdef",
+          "abcdef123456"
+        ]
+      },
+      "reading": "短 *** 与长 *** 都在"
+    },
+    {
+      "id": "a 值里带正则元字符",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "key=a.b*c+d 出现两次 a.b*c+d",
+        "secrets": [
+          "a.b*c+d"
+        ]
+      },
+      "reading": "key=*** 出现两次 ***"
+    },
+    {
+      "id": "a 空文本",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": "",
+        "secrets": [
+          "abcdef123456"
+        ]
+      },
+      "reading": ""
+    },
+    {
+      "id": "a null 文本",
+      "group": "A-脱敏",
+      "kind": "redactText",
+      "input": {
+        "text": null,
+        "secrets": []
+      },
+      "reading": ""
+    },
+    {
+      "id": "b 只有宿主令牌",
+      "group": "B-凭据判定",
+      "kind": "collectSecrets",
+      "input": {
+        "files": {},
+        "env": {
+          "STEPX_HOST_TOKEN_VALUE": "token-abcdefgh"
+        },
+        "candidates": [
+          "token-abcdefgh"
+        ]
+      },
+      "reading": {
+        "secrets": [
+          "token-abcdefgh"
+        ]
+      }
+    },
+    {
+      "id": "b 令牌文件与变量都在",
+      "group": "B-凭据判定",
+      "kind": "collectSecrets",
+      "input": {
+        "files": {
+          "host-token": "file-token-123456"
+        },
+        "env": {
+          "STEPX_HOST_TOKEN_VALUE": "env-token-abcdef"
+        },
+        "candidates": [
+          "env-token-abcdef",
+          "file-token-123456"
+        ]
+      },
+      "reading": {
+        "secrets": [
+          "file-token-123456",
+          "env-token-abcdef"
+        ]
+      }
+    },
+    {
+      "id": "b 会话整串与分段",
+      "group": "B-凭据判定",
+      "kind": "collectSecrets",
+      "input": {
+        "files": {
+          "studio/session.json": "{\"cookie\":\"DSESSIONID=aaaaaaaa1111; _uticket=bbbbbbbb2222; _islogin=true\"}"
+        },
+        "env": {},
+        "candidates": [
+          "DSESSIONID=aaaaaaaa1111; _uticket=bbbbbbbb2222; _islogin=true",
+          "aaaaaaaa1111",
+          "bbbbbbbb2222",
+          "true"
+        ]
+      },
+      "reading": {
+        "secrets": [
+          "DSESSIONID=aaaaaaaa1111; _uticket=bbbbbbbb2222; _islogin=true",
+          "aaaaaaaa1111",
+          "bbbbbbbb2222"
+        ]
+      }
+    },
+    {
+      "id": "b cookies 数组",
+      "group": "B-凭据判定",
+      "kind": "collectSecrets",
+      "input": {
+        "files": {
+          "studio/session.json": "{\"cookie\":\"\",\"cookies\":[{\"value\":\"cccccccc3333\"},\"dddddddd4444\"]}"
+        },
+        "env": {},
+        "candidates": [
+          "",
+          "cccccccc3333",
+          "dddddddd4444"
+        ]
+      },
+      "reading": {
+        "secrets": [
+          "cccccccc3333",
+          "dddddddd4444"
+        ]
+      }
+    },
+    {
+      "id": "b 通用词与短值都不收",
+      "group": "B-凭据判定",
+      "kind": "collectSecrets",
+      "input": {
+        "files": {},
+        "env": {
+          "STEPX_HOST_TOKEN_VALUE": "true"
+        },
+        "candidates": [
+          "true",
+          "ab",
+          "ok",
+          "session"
+        ]
+      },
+      "reading": {
+        "secrets": []
+      }
+    },
+    {
+      "id": "b 重复值去重且等长保插入序",
+      "group": "B-凭据判定",
+      "kind": "collectSecrets",
+      "input": {
+        "files": {
+          "host-token": "bbbbbbbb2222"
+        },
+        "env": {
+          "STEPX_HOST_TOKEN_VALUE": "aaaaaaaa1111"
+        },
+        "candidates": [
+          "aaaaaaaa1111",
+          "bbbbbbbb2222",
+          "aaaaaaaa1111"
+        ]
+      },
+      "reading": {
+        "secrets": [
+          "aaaaaaaa1111",
+          "bbbbbbbb2222"
+        ]
+      }
+    },
+    {
+      "id": "c 没超上限",
+      "group": "C-截断",
+      "kind": "capText",
+      "input": {
+        "text": "短文本",
+        "maxBytes": 64
+      },
+      "reading": {
+        "text": "短文本",
+        "truncated": false
+      }
+    },
+    {
+      "id": "c 刚好等于上限",
+      "group": "C-截断",
+      "kind": "capText",
+      "input": {
+        "text": "abcd",
+        "maxBytes": 4
+      },
+      "reading": {
+        "text": "abcd",
+        "truncated": false
+      }
+    },
+    {
+      "id": "c 超一个字节",
+      "group": "C-截断",
+      "kind": "capText",
+      "input": {
+        "text": "abcde",
+        "maxBytes": 4
+      },
+      "reading": {
+        "text": "abcd\n…（已截断：原文 5 字节，上限 4 字节）",
+        "truncated": true
+      }
+    },
+    {
+      "id": "c 多字节按字节切",
+      "group": "C-截断",
+      "kind": "capText",
+      "input": {
+        "text": "中文中文中文",
+        "maxBytes": 7
+      },
+      "reading": {
+        "text": "中文�\n…（已截断：原文 18 字节，上限 7 字节）",
+        "truncated": true
+      }
+    },
+    {
+      "id": "c 上限为零",
+      "group": "C-截断",
+      "kind": "capText",
+      "input": {
+        "text": "还有内容",
+        "maxBytes": 0
+      },
+      "reading": {
+        "text": "\n…（已截断：原文 12 字节，上限 0 字节）",
+        "truncated": true
+      }
+    },
+    {
+      "id": "c 空文本",
+      "group": "C-截断",
+      "kind": "capText",
+      "input": {
+        "text": "",
+        "maxBytes": 8
+      },
+      "reading": {
+        "text": "",
+        "truncated": false
+      }
+    },
+    {
+      "id": "d 单条目",
+      "group": "D-zip 字节",
+      "kind": "makeZip",
+      "input": {
+        "entries": [
+          {
+            "name": "README.txt",
+            "text": "hello"
+          }
+        ]
+      },
+      "reading": {
+        "hex": "504b03041400000000000060215a86a6103605000000050000000a000000524541444d452e74787468656c6c6f504b010214001400000000000060215a86a6103605000000050000000a0000000000000000000000000000000000524541444d452e747874504b05060000000001000100380000002d0000000000"
+      }
+    },
+    {
+      "id": "d 多条目与中文名",
+      "group": "D-zip 字节",
+      "kind": "makeZip",
+      "input": {
+        "entries": [
+          {
+            "name": "manifest.json",
+            "text": "{\"a\":1}"
+          },
+          {
+            "name": "说明.txt",
+            "text": "中文内容"
+          }
+        ]
+      },
+      "reading": {
+        "hex": "504b03041400000000000060215aafac1b5607000000070000000d0000006d616e69666573742e6a736f6e7b2261223a317d504b03041400000000000060215a3a7062eb0c0000000c0000000a000000e8afb4e6988e2e747874e4b8ade69687e58685e5aeb9504b010214001400000000000060215aafac1b5607000000070000000d00000000000000000000000000000000006d616e69666573742e6a736f6e504b010214001400000000000060215a3a7062eb0c0000000c0000000a0000000000000000000000000032000000e8afb4e6988e2e747874504b0506000000000200020073000000660000000000"
+      }
+    },
+    {
+      "id": "d 空条目集合",
+      "group": "D-zip 字节",
+      "kind": "makeZip",
+      "input": {
+        "entries": []
+      },
+      "reading": {
+        "hex": "504b0506000000000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "d 空内容条目",
+      "group": "D-zip 字节",
+      "kind": "makeZip",
+      "input": {
+        "entries": [
+          {
+            "name": "audit-tail.jsonl",
+            "text": ""
+          }
+        ]
+      },
+      "reading": {
+        "hex": "504b03041400000000000060215a0000000000000000000000001000000061756469742d7461696c2e6a736f6e6c504b010214001400000000000060215a00000000000000000000000010000000000000000000000000000000000061756469742d7461696c2e6a736f6e6c504b050600000000010001003e0000002e0000000000"
+      }
+    },
+    {
+      "id": "d 非法名 绝对路径",
+      "group": "D-zip 字节",
+      "kind": "makeZipThrows",
+      "input": {
+        "name": "/etc/passwd"
+      },
+      "reading": {
+        "threw": "非法条目名：/etc/passwd"
+      }
+    },
+    {
+      "id": "d 非法名 上跳",
+      "group": "D-zip 字节",
+      "kind": "makeZipThrows",
+      "input": {
+        "name": "../evil.txt"
+      },
+      "reading": {
+        "threw": "非法条目名：../evil.txt"
+      }
+    },
+    {
+      "id": "d 非法名 反斜杠",
+      "group": "D-zip 字节",
+      "kind": "makeZipThrows",
+      "input": {
+        "name": "a\\b.txt"
+      },
+      "reading": {
+        "threw": "非法条目名：a\\b.txt"
+      }
+    },
+    {
+      "id": "d 非法名 空",
+      "group": "D-zip 字节",
+      "kind": "makeZipThrows",
+      "input": {
+        "name": ""
+      },
+      "reading": {
+        "threw": "非法条目名："
+      }
+    }
+  ]
+}

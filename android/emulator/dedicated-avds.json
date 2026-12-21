@@ -1,0 +1,5 @@
+{
+  "note": "专用测试模拟器登记簿：只有列在这里的 AVD 名，才允许被回归脚本做破坏性动作（清空数据集 / 覆盖 files/data / 回写 prefs）。判据是设备自证的 AVD 名（adb emu avd name），不是命令行上的自我声明。用户真机永远不进来。",
+  "avds": ["PZ261A-API36"],
+  "why": "这台 AVD 由 android/emulator/launch-emulator.mjs 按手机口径复刻（D3-D-037），里面只有 fixtures/phone-data 的合成表与回归自己导入的数据；它不是任何人的工作机，所以回归可以在它上面清场。换 AVD 名要先在这里登记，否则 --allow-wipe 会被拒。"
+}

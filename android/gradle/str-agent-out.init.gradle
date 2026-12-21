@@ -1,0 +1,16 @@
+// T-AGENT-CORE-1 阶段 A（D3-D-062 补）：组合构建编 str-agent 时，把对方各模块的输出目录改到本仓 android/build/str-agent/ 下。
+//
+// 为什么：对方在同一份工作树上也跑 gradle（常驻 daemon），两边同时写 str-agent/<模块>/build 会互相踩增量缓存
+// （ac-chain-1 的 AccessDenied、ac-chain-2 的 internal-name-to-source.tab 缺失都是这一型）。改输出目录后：
+// 仍编对方的**活工作树源码**（用户拍板不变），但不再碰对方的 build/，两边各用各的缓存。
+// 只在"被 DataInsight include 的那个 str-agent 构建"里生效；对方自己单独构建时 parent 为 null，一个字不改。
+gradle.rootProject { root ->
+    def parent = root.gradle.parent
+    if (parent == null || root.name != 'str-agent' || parent.rootProject.name != 'DataInsight') return
+    def out = new File(parent.rootProject.projectDir, 'build/str-agent')
+    root.allprojects { p ->
+        def rel = p.path == ':' ? '_root' : p.path.substring(1).replace(':', '/')
+        p.layout.buildDirectory.set(new File(out, rel))
+    }
+    println "[str-agent-out] 输出目录改到 ${out}"
+}

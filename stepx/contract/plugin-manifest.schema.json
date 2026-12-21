@@ -1,0 +1,261 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "stepx/contract/plugin-manifest.schema.json",
+  "title": "插件清单（Plugin Manifest）",
+  "description": "插件（如 str-agent）向宿主（DataInsight）声明自身与所提供能力的契约。宿主 web/capability.json 的 includes.plugins 数组即插件注册槽位；本 schema 是插件填入该槽位时必须满足的形状（即「预留的插件接入接口」）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pluginId", "name", "version", "host", "transport", "abilities"],
+  "properties": {
+    "pluginId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)+$",
+      "description": "插件全局唯一标识，建议与能力 method 的 <模块> 段一致（如 str_agent）。"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "插件展示名，中文可读。"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "语义化版本，三段式；宿主据此判断兼容性。"
+    },
+    "host": {
+      "type": "string",
+      "const": "DataInsight",
+      "description": "本清单面向的宿主；当前固定为 DataInsight。"
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["local", "http", "mcp"],
+          "description": "local = 宿主经原生桥（bridge）直接调用本机插件进程（如 str-agent 的 AbilityService）；http = 经 baseUrl 调用远程/模拟服务（如 stepx mock 的 127.0.0.1:7788）；mcp = 经 MCP Streamable HTTP（JSON-RPC 2.0）调用真实插件的 MCP 桥（如 str-agent 的 127.0.0.1:7787/mcp）。"
+        },
+        "baseUrl": {
+          "type": "string",
+          "description": "type=http / type=mcp 时必填；能力发现/执行的基地址。type=local 时省略。"
+        },
+        "searchPath": { "type": "string", "default": "/search" },
+        "execPath": { "type": "string", "default": "/exec" },
+        "mcpPath": {
+          "type": "string",
+          "default": "/mcp",
+          "description": "type=mcp 且 mode=http 时使用：MCP Streamable HTTP 端点路径（拼在 baseUrl 之后）。"
+        },
+        "tokenEnv": {
+          "type": "string",
+          "description": "type=mcp 且 mode=http 时可选：存放 Bearer token 的环境变量名。**token 不入库**——插件设置页取 token 后由环境注入；缺失即报可读错误。"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["http", "stdio"],
+          "default": "http",
+          "description": "type=mcp 时的传输方式：http = 独立长驻服务（baseUrl + mcpPath + Bearer）；stdio = 宿主一条命令拉起的插件进程（command + args），进程随宿主生死、无需 token（进程边界即信任边界）。"
+        },
+        "command": {
+          "type": "string",
+          "description": "type=mcp 且 mode=stdio 时必填（与 pluginManifest 二选一）：宿主拉起插件进程的命令。"
+        },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "type=mcp 且 mode=stdio 时可选：命令参数（如 [\"--transport\", \"stdio\"]）。子进程默认继承宿主环境，密钥不必也不应写进清单。"
+        },
+        "pluginManifest": {
+          "type": "string",
+          "description": "type=mcp 且 mode=stdio 时可选（与 command/args 二选一）：**插件自带清单**的路径（如 str-agent 仓的 .zcode-plugin/plugin.json）。宿主从其 mcpServers 段取启动规格并解析 ${*_ROOT} 占位符——插件改了启动方式，宿主自动跟随，两仓不必各抄一份命令。"
+        },
+        "mcpServer": {
+          "type": "string",
+          "description": "type=mcp 且 mode=stdio 时可选：pluginManifest 里要选的 mcpServers 条目名；缺省取第一个。"
+        },
+        "env": {
+          "type": "object",
+          "description": "type=mcp 且 mode=stdio 时可选：子进程额外环境变量（如 STRAGENT_HOME）。**不要把密钥写进清单**——密钥走宿主环境继承。"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "type=mcp 且 mode=stdio 时可选：子进程工作目录。"
+        },
+        "discoveryTimeoutMs": {
+          "type": "number",
+          "minimum": 1,
+          "description": "type=mcp 时可选：**发现阶段**（tools/list）的有限截止时间（毫秒）。缺省 8000；宿主把任何取值一律夹进 [50, 60000]，所以清单只能收紧或放宽这一档，**无法表达\"无限等待\"这个形状**。到点即取消本轮在途请求（HTTP 走 AbortController，stdio 撤掉 pending 并只关本轮自己拉起的插件进程），失败原因照常上抛。执行阶段（tools/call）不受此项影响——那边由 abilities[].timeout 与 registry 的执行守卫负责。"
+        }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "智能体档案编号（宿主内唯一）。"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "智能体中文名（如「趋势分析师」），调用方界面直接显示它。"
+          },
+          "summary": {
+            "type": "string",
+            "description": "一句话说明这个智能体会做什么（界面上一行话）。"
+          },
+          "focus": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string" },
+            "description": "【展示字段，旧清单兼容位】该智能体会调用的能力方法（如 insight_get_column_profile）。声明了 tools 时，出口上的 focus 一律由 tools 派生、本字段不参与执行选择（D3-D-047）；只有没声明 tools 的老清单才以它为准。"
+          },
+          "tools": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string" },
+            "description": "【工具白名单，权威】这个智能体能调用的全部能力方法。规则替身按它逐条调用，模型路径按它建工具目录，界面「自带 N 个工具」也读它——三处同一个来源。省略时退回 focus（内置档案允许）；「省略 = 全量工具面」本仓不允许，用户导入的清单必须显式列出工具。"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["report", "followup", "review", "editorial"],
+            "description": "智能体类别（中文标签在界面显示：报告类 / 追问答疑 / 语义审查 / 编辑部）。"
+          },
+          "systemPrompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "这个智能体的角色与工作流（系统消息）。模型路径把它作为 system 交给执行循环；规则替身不消费提示词（这一条是产品口径，不是遗漏）。"
+          },
+          "model": {
+            "type": "string",
+            "description": "【模型偏好，不是实况】档案希望的模型标识；模型通道就绪时用它覆盖通道缺省。界面与报告里的执行体标注仍按引擎实况走——声明了 model 不等于这一轮真跑了模型。"
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "采样温度（0–2）。本仓的 Studio 通道 payload 里目前没有这个旋钮，声明了也不生效——登记为声明位，等通道真有槽再接。"
+          },
+          "maxSteps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "description": "模型循环的步数预算。上限 = 宿主硬上限（stragent_generate_report 的 MODEL_MAX_STEPS，当前 12，由 agent-check 门禁逐字对齐）——档案只能收窄不能放宽，注册时就拒掉宿主跑不到的值，不留「声明 20 实际只跑 12」这种静默改写。规则替身不消费它（那一轮没有循环）。"
+          },
+          "reportMethod": {
+            "type": "string",
+            "description": "生成分析报告的能力方法名。缺省时宿主取插件清单里唯一带「报告」语义的能力。"
+          },
+          "followupMethod": {
+            "type": "string",
+            "description": "对报告继续追问的能力方法名。"
+          }
+        }
+      },
+      "description": "可选：该插件提供的**智能体档案**清单。宿主据此在能力页面顶部渲染「选智能体」模块——档案由插件声明，宿主不写死；插件换了档案，界面自动跟着变。"
+    },
+    "liveness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["heartbeat_interval_ms", "liveness_grace_ms"],
+      "properties": {
+        "heartbeat_interval_ms": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "流式通道上心跳帧的间隔（毫秒）。宿主按它发 `event: heartbeat`；客户端只用它判断「agent 还在交状态」。"
+        },
+        "liveness_grace_ms": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "允许的静默宽限（毫秒）：超过 interval + grace 没有任何心跳或正文帧，客户端才可以说「agent 没交状态」。**这个数由 agent 自己声明**，客户端不许自编（D3-D-058）。"
+        }
+      },
+      "description": "可选：agent 侧自报的连接活性节奏。声明了它，宿主在 `/health.liveness` 与流式通道的 `hello` 帧里原样交出，客户端据此判活而不是自设读超时；没声明时宿主交出 `declared:false`，客户端不判死活、只显示已用时间。"
+    },
+    "abilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method"],
+        "properties": {
+          "method": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)+$",
+            "description": "本插件提供的能力名，须与 abilities/ 中同名声明一致（type=mcp 时须与插件 tools/list 暴露的工具名一致）。"
+          },
+          "ref": {
+            "type": "string",
+            "description": "指向 abilities/ 中同名能力文件（如 insight_import_table.js）；或在此内联完整能力声明。type=mcp 时不需要（能力实现在插件侧）。"
+          },
+          "timeout": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "type=mcp 时可选：该能力的超时秒数（宿主据此设判死线）；缺省取插件工具声明的值，再缺省 15。"
+          },
+          "requiresEnv": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "可选：该能力依赖的环境变量（如 agent 工具需要模型 Key 的 STRAGENT_API_KEY）。宿主在调用前检查，缺失即返回可读错误——不去打扰插件，也不假装成功。密钥只从环境注入，不入库。"
+          },
+          "resultPolicy": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "maxChars": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "可选：结果中单个字符串字段的最大字数，超出即截断并注明原文长度（守住宿主「扁平 JSON」约定）。"
+              },
+              "overflowHint": {
+                "type": "string",
+                "description": "可选：截断时附带的指引（如「全文已由插件保存，可用 stragent_ask_followup 继续追问」）。"
+              }
+            },
+            "description": "可选：结果规范化策略。agent 类能力（报告/追问）返回长文本时，由宿主统一截断，避免把大 blob 塞进能力返回值。"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "可选（type=mcp 时**强烈建议**）：面向用户的中文名。MCP 的 tools/list 只交出 name + description + inputSchema，没有中文名，所以由清单声明——缺了它，真身可达时界面只能把卡片标题退回成英文 method 名（type=local 走 abilities[].ref，中文名由能力文件自己声明，此处不必重复）。"
+          },
+          "surface": {
+            "type": "string",
+            "enum": ["catalog", "builtin", "agent"],
+            "description": "可选（type=mcp 时**强烈建议**）：该能力在调用方界面里的落位，语义与 ability.schema.json 的 surface 一致（catalog 进能力目录 / builtin 收进系统内置 / agent 由智能体模块驱动）。缺省时宿主出口按 catalog 落地——真身的智能体工具若不声明 agent，就会被错摆进能力目录，与智能体主模块重复。"
+          },
+          "keywords": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "可选：发现词（检索面 = method + description + keywords）。type=mcp 时由清单声明，让「怎么被找到」在两条通道上都是可实测的声明而不是靠描述措辞偶然命中。"
+          },
+          "confirmRequired": {
+            "type": "boolean",
+            "description": "向后兼容位：旧写法 confirmRequired:true 等价于 riskLevel:\"medium\"。新能力请直接写 riskLevel。"
+          },
+          "riskLevel": {
+            "type": "string",
+            "enum": ["low", "medium", "high"],
+            "description": "可选：该能力的风险等级（D5-T-197）。low=不需确认；medium=需 confirm=true；high=需 confirm=true 且 confirmId 匹配资源标识参数。优先于 confirmRequired。"
+          },
+          "idKey": {
+            "type": "string",
+            "minLength": 1,
+            "description": "可选：riskLevel=high 时，指明哪个参数是资源标识（confirmId 必须与之匹配）。缺省取第一个 string 类型参数。"
+          }
+        }
+      },
+      "description": "插件提供的能力清单；宿主据此在 capability.json.includes.plugins 中登记，并与 search/exec 协议联动。"
+    }
+  }
+}

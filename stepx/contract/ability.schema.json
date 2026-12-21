@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "stepx/contract/ability.schema.json",
+  "title": "STEPX Neo 能力声明（Ability Declaration）",
+  "description": "宿主（DataInsight）与插件（如 str-agent）之间的能力契约单元。能力文件 abilities/*.js 导出的对象必须满足本 schema。规则来源：《STEPX Neo 本机应用开发对接文档》§3 与 §10。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["method", "description", "inputSchema", "timeout"],
+  "properties": {
+    "method": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)+$",
+      "description": "<模块>_<动作>_<对象>，全小写下划线；全局唯一；发布后不可改名（否则破坏调用方契约）。"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "§3.6 四要素：做什么 / 什么场景用 / 参数含义与缺省 / 返回什么。中文可读。"
+    },
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["type", "properties", "required"],
+      "properties": {
+        "type": { "const": "object" },
+        "properties": { "type": "object" },
+        "required": { "type": "array", "items": { "type": "string" } }
+      },
+      "description": "参数描述用「作用 / 缺省处理 / 例值」三段式；多余参数宿主侧一律忽略而非报错。"
+    },
+    "timeout": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "秒；按最坏耗时声明。参考档位 15 / 30 / 60 / 150。超时后平台判失败且不重试。"
+    },
+    "execType": {
+      "type": "string",
+      "enum": ["LOCAL", "REMOTE", "CLOUD"],
+      "description": "可选但强烈建议声明。涉及本机硬件 / 文件 / 系统设置的能力必须 LOCAL；纯网络/云端能力可 REMOTE/CLOUD。宿主侧不强制，但未声明时按默认处理。"
+    },
+    "keywords": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 2 },
+      "description": "可选但强烈建议声明：**调用方会用到的自然语言发现词**（如「溯源」「概要」「交叉」）。宿主检索会在 method + description + keywords 上匹配——描述靠措辞偶然命中不可靠，显式声明才可被逐条实测（M3-C-015）。"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可选但强烈建议声明：**面向用户的一目了然中文名**（如「列画像」「分组聚合」「智能体·分析报告」）。调用方界面用它做卡片标题——从 method 名猜中文必然难看，能力自己声明才叫口径。"
+    },
+    "surface": {
+      "type": "string",
+      "enum": ["catalog", "builtin", "agent"],
+      "default": "catalog",
+      "description": "可选：该能力在调用方界面里的落位。catalog = 出现在能力目录（默认）；builtin = 已被宿主收进**系统内置功能**（导入/清单/删除/导出这类数据进出的基础动作），不再作为独立能力条目展示，避免界面冗余；agent = 由**智能体模块**驱动（报告/追问），不单列在能力目录里，避免与智能体主模块重复。落位是宿主的界面决策，能力自己声明，改界面不用改客户端代码。"
+    },
+    "confirmRequired": {
+      "type": "boolean",
+      "description": "向后兼容位：旧能力只写 confirmRequired:true 等价于 riskLevel:\"medium\"。新能力请直接写 riskLevel。"
+    },
+    "riskLevel": {
+      "type": "string",
+      "enum": ["low", "medium", "high"],
+      "description": "可选：该能力的风险等级（D5-T-197，从 dsh-go 引进的三级体系）。low=不需确认；medium=需 confirm=true；high=需 confirm=true 且 confirmId 匹配资源标识参数。优先于 confirmRequired。"
+    },
+    "idKey": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可选：riskLevel=high 时，指明哪个参数是资源标识（confirmId 必须与之匹配）。缺省取 inputSchema.properties 里第一个 string 类型参数。"
+    },
+    "exec": {
+      "description": "可选。mock 阶段不写 exec 时宿主返回 {status:'mock'}；函数体抛 Error('中文说明') 即映射为 {ok:false, error}。运行时由宿主或插件实现，schema 不约束函数体，仅允许该字段存在。"
+    }
+  }
+}

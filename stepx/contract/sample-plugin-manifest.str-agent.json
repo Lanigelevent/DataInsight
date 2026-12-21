@@ -1,0 +1,17 @@
+{
+  "pluginId": "str_agent",
+  "name": "DataInsight·智能体（Android 原生插件）",
+  "version": "1.0.0",
+  "host": "DataInsight",
+  "transport": {
+    "type": "local",
+    "searchPath": "/search",
+    "execPath": "/exec"
+  },
+  "abilities": [
+    { "method": "stragent_import_table", "ref": "_str_agent_dev/stragent_import_table.js" },
+    { "method": "stragent_get_column_profile", "ref": "_str_agent_dev/stragent_get_column_profile.js" },
+    { "method": "stragent_get_group_aggregate", "ref": "_str_agent_dev/stragent_get_group_aggregate.js" },
+    { "method": "stragent_list_rows", "ref": "_str_agent_dev/stragent_list_rows.js" }
+  ]
+}

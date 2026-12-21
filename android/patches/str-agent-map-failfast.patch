@@ -1,0 +1,104 @@
+From c19881f956f63bb2048c8e4bf6eb7e844bf90a9d Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 17 Dec 2026 12:40:00 +0800
+Subject: [PATCH] fix(resume): fail fast on transport errors in map phase
+
+Switches mapChunkPoints to the fail-fast fan-out so an IOException cancels remaining queued chunks instead of waiting for the whole batch; completed chunks are still persisted as they finish, and the incremental-cache test now asserts no per-chunk retry or duplicate prompt.
+---
+ .../com/stragent/core/ai/TextSummarizer.kt    | 24 +++++++------------
+ .../stragent/core/ai/TextSummarizerTest.kt    |  5 +++-
+ 2 files changed, 13 insertions(+), 16 deletions(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+index b3d23d1..7a6cdbb 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+@@ -278,7 +278,9 @@ internal fun mapChunkPoints(
+     // 失败判定在串行收集处做（并行 lambda 内不碰共享可变集合）。
+     // 每块完成即增量落盘（synchronized 保护线程安全）：整批尚未收敛就遇传输异常/进程被杀时，
+     // 已完成的块直接留在 kv 里，重跑只补未命中块，不再等整批 map 完成才统一写。
+-    val firstPass = Parallel.mapLimitedCollecting(pending, cancelSignal = cancelSignal) { chunk ->
++    // fail-fast 扇出：普通解析失败仍以 null 回传进 failedChunks；传输 IOException/取消立即上抛并
++    // 取消其余块，让宿主收束本流、后续从已增量落盘的块缓存续跑（不等整批 96 块全部跑完）。
++    val firstPass: List<ChunkPoints?> = Parallel.mapLimited(pending, cancelSignal = cancelSignal) { chunk ->
+         val pts = summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
+         if (pts != null && kv != null) {
+             runCatching {
+@@ -289,18 +291,13 @@ internal fun mapChunkPoints(
+         }
+         pts
+     }
+-    // 传输层失败（IOException）不降级成「坏块」：立即上抛让宿主收束并保留已完成块缓存，重挂后续跑
+-    firstPass.forEach { r ->
+-        r.exceptionOrNull()?.let { if (it is java.io.IOException) throw it }
+-    }
+     firstPass.forEachIndexed { j, r ->
+         val chunk = pending[j]
+-        val pts = r.getOrNull()
+-        if (pts == null) {
++        if (r == null) {
+             failed += chunk.index
+         } else {
+-            pointsByChunk[chunk.index] = pts
+-            totalTokens += pts.totalTokens
++            pointsByChunk[chunk.index] = r
++            totalTokens += r.totalTokens
+         }
+     }
+     if (failed.isNotEmpty()) {
+@@ -309,7 +306,7 @@ internal fun mapChunkPoints(
+             TextChunker.splitHalves(byIndex.getValue(index)).takeIf { it.isNotEmpty() }?.let { index to it }
+         }.toMap()
+         val retryInputs = retryByOriginal.values.flatten()
+-        val retryResults = Parallel.mapLimitedCollecting(retryInputs, cancelSignal = cancelSignal) { chunk ->
++        val retryResults: List<ChunkPoints?> = Parallel.mapLimited(retryInputs, cancelSignal = cancelSignal) { chunk ->
+             try {
+                 summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
+             } catch (cancelled: GenerationCancelled) {
+@@ -317,16 +314,13 @@ internal fun mapChunkPoints(
+                 null
+             }
+         }
+-        retryResults.forEach { r ->
+-            r.exceptionOrNull()?.let { if (it is java.io.IOException) throw it }
+-        }
+         var cursor = 0
+         val recovered = mutableSetOf<Int>()
+         for ((original, halves) in retryByOriginal) {
+             val results = retryResults.drop(cursor).take(halves.size)
+             cursor += halves.size
+-            if (results.all { it.isSuccess && it.getOrNull() != null }) {
+-                val parts = results.mapNotNull { it.getOrNull() }
++            if (results.all { it != null }) {
++                val parts = results.filterNotNull()
+                 val merged = ChunkPoints(
+                     points = parts.flatMap { it.points }.distinctBy { p -> p.text to p.quote to p.segmentIndex },
+                     keyNumbers = parts.flatMap { it.keyNumbers }.distinct(),
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+index 7acc2dd..1d753cc 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+@@ -270,8 +270,10 @@ class TextSummarizerTest {
+         assertTrue(chunks.size >= 2, "材料应至少切出 2 块，实际 ${chunks.size}")
+         val store = MemStore()
+         val calls = java.util.concurrent.atomic.AtomicInteger()
++        val prompts = java.util.Collections.synchronizedList(mutableListOf<String>())
+         val llm = object : LlmClient {
+             override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): ChatResult {
++                prompts += messages.lastOrNull { it.first == "user" }?.second.orEmpty()
+                 if (calls.incrementAndGet() == 1) {
+                     return ChatResult(jsonPoints(Triple("要点：销售额增长 128", "销售额增长 128", 1), keyNumbers = listOf("128")), 100)
+                 }
+@@ -281,7 +283,8 @@ class TextSummarizerTest {
+         assertFailsWith<java.io.IOException> {
+             mapChunkPoints(llm, "m", chunks, content, null, store, { false }, null)
+         }
+-        assertEquals(chunks.size, calls.get(), "每块只尝试一次，IOException 不吞不重试")
++        assertTrue(calls.get() <= chunks.size, "IOException 不触发块内重试（调用 ${calls.get()} / 块 ${chunks.size}）")
++        assertEquals(prompts.size, prompts.toSet().size, "同一块不得被重复尝试")
+         assertTrue(store.map.keys.any { it.startsWith("textpoints.") }, "首块要点必须在异常前已增量落盘")
+     }
+ 
+-- 
+2.56.1.windows.1
+

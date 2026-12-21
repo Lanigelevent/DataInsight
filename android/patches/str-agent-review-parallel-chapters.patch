@@ -1,0 +1,351 @@
+From 3196aec571af2f39c2d5c223f7727141e5f1420a Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 17 Dec 2026 21:00:00 +0800
+Subject: [PATCH] feat(review): write review chapters with bounded concurrency
+ 2
+
+TextReview now runs pending section writing through Parallel.mapLimited(concurrency = 2); parts stay slot-indexed, draft persistence and incomplete markers are guarded by a single lock, stage callbacks are emitted in chapter order via gates, and onBody frames are serialized for the client accumulator. Draft key/format is unchanged so in-flight QA drafts resume seamlessly. Tests cover the concurrency bound, ordered callbacks, out-of-order persistence and slot-only resume.
+---
+ .../kotlin/com/stragent/core/ai/TextReview.kt |  84 ++++++----
+ .../com/stragent/core/ai/TextReviewTest.kt    | 158 +++++++++++++++++-
+ 2 files changed, 208 insertions(+), 34 deletions(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index ec095eb..8e2e1f1 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -16,9 +16,13 @@ import com.stragent.core.report.buildAllowedNumbers
+ import com.stragent.core.semantic.SemanticTerm
+ import com.stragent.core.semantic.semanticBlock
+ import com.stragent.core.verify.verifyReport
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
+ 
+ private const val MAX_SECTION_POINTS = 12
+ private const val MIN_SECTION_BODY_CHARS = 20
++/** 综述分章撰写的有界并发：parts 按章槽位存，落盘与回调已串行化，单流约 ×1.6–2。 */
++private const val REVIEW_CHAPTER_CONCURRENCY = 2
+ 
+ /**
+  * 综述报告（T-096）：text/mixed 数据集的报告生成分支——要点 map（与 TextSummarizer 同源）+
+@@ -257,41 +261,58 @@ internal fun generateTextReview(
+         if (restoredCount > 0) {
+             onStage?.invoke("撰写", ChapterProgress(restoredCount, sections.size, "接着上次的进度继续")) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+         }
+-        val incompleteSections = mutableListOf<String>()
++        val draftLock = Any()
+         val incompleteIndexes = mutableSetOf<Int>()
+         drafts?.get(incompleteKey)?.split(",")?.forEach { raw ->
+             val idx = raw.trim().toIntOrNull()
+-            if (idx != null && idx in sections.indices) {
+-                incompleteIndexes += idx
+-                if (sections[idx].first !in incompleteSections) incompleteSections += sections[idx].first
+-            }
++            if (idx != null && idx in sections.indices) incompleteIndexes += idx
+         }
+         fun persistDraft() {
+             if (drafts == null) return
+-            drafts.put(draftKey, parts.joinToString(PART_SEP))
+-            drafts.put(incompleteKey, incompleteIndexes.sorted().joinToString(","))
++            synchronized(draftLock) {
++                drafts.put(draftKey, parts.joinToString(PART_SEP))
++                drafts.put(incompleteKey, incompleteIndexes.sorted().joinToString(","))
++            }
+         }
+-        fun markIncomplete(index: Int, title: String) {
+-            if (incompleteIndexes.add(index) && title !in incompleteSections) incompleteSections += title
++        if (cancelSignal()) throw GenerationCancelled()
++        // 要点提取失败的空章不调模型：按章序占位并落盘，不占并发槽
++        sections.forEachIndexed { index, (title, _, chars) ->
++            if (parts[index].isEmpty() && chars == 0) {
++                if (cancelSignal()) throw GenerationCancelled()
++                synchronized(draftLock) {
++                    parts[index] = "## $title\n\n本章要点提取失败，材料未完整分析。"
++                    incompleteIndexes += index
++                    persistDraft()
++                }
++            }
+         }
+-        var ci = 0
+-        for ((title, user, chars) in sections) {
+-            val index = ci
+-            ci++
++        // 分章撰写有界并发（2）：parts 按章槽位存；落盘与回调跨线程共享锁。
++        // 进度回调按章序放行（stageGates），onBody 帧串行转发（客户端累积器非线程安全）。
++        val pending = sections.indices.filter { parts[it].isEmpty() }
++        val callbackLock = Any()
++        val stageGates = List(pending.size) { CountDownLatch(1) }
++        val serializedOnBody: ((BodyDelta) -> Unit)? = onBody?.let { cb ->
++            { delta -> synchronized(callbackLock) { cb(delta) } }
++        }
++        val chapterTokens = Parallel.mapLimited(
++            pending.withIndex().toList(),
++            concurrency = REVIEW_CHAPTER_CONCURRENCY,
++            cancelSignal = cancelSignal,
++        ) { (order, index) ->
++            val (title, user, chars) = sections[index]
++            while (order > 0 && !stageGates[order].await(50, TimeUnit.MILLISECONDS)) {
++                if (cancelSignal()) throw GenerationCancelled()
++            }
+             if (cancelSignal()) throw GenerationCancelled()
+-            if (parts[index].isNotEmpty()) continue // 已落盘的章节：续跑不重写、不重打模型
+-            if (chars == 0) {
+-                parts[index] = "## $title\n\n本章要点提取失败，材料未完整分析。"
+-                markIncomplete(index, title)
+-                persistDraft()
+-                continue
++            synchronized(callbackLock) {
++                onStage?.invoke("撰写", ChapterProgress(index + 1, sections.size, title)) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+             }
+-            onStage?.invoke("撰写", ChapterProgress(ci, sections.size, title)) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            if (order + 1 < stageGates.size) stageGates[order + 1].countDown()
+             val msgs = listOf(
+                 "system" to system,
+                 "user" to (user + "\n\n本章字数上限：约 ").let { it + chars + " 字。输出本章正文（带「## $title」标题）。" }, // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+             )
+-            val throttle = onBody?.let { BodyThrottle(ci, sections.size, title, 1, it) }
++            val throttle = serializedOnBody?.let { BodyThrottle(index + 1, sections.size, title, 1, it) }
+             val result = try {
+                 chatStep(
+                     llm, model, msgs,
+@@ -302,19 +323,26 @@ internal fun generateTextReview(
+             } finally {
+                 throttle?.flush()
+             }
+-            tokens += result.totalTokens
++            var usedTokens = result.totalTokens
+             var sectionText = result.content
++            var chapterIncomplete = false
+             if (result.truncated || sectionIncomplete(sectionText, chars)) {
+                 val repaired = repairSection(llm, model, system, user, sectionText, chars, cancelSignal)
+-                tokens += repaired.totalTokens
++                usedTokens += repaired.totalTokens
+                 sectionText += repaired.content
+-                if (repaired.truncated || sectionIncomplete(sectionText, chars)) markIncomplete(index, title)
++                chapterIncomplete = repaired.truncated || sectionIncomplete(sectionText, chars)
++            }
++            synchronized(draftLock) {
++                parts[index] = sectionText
++                if (chapterIncomplete) incompleteIndexes += index
++                persistDraft() // 每章写完立刻落盘：后面任何一章遇远端抖动/进程被杀都从这里续
+             }
+-            parts[index] = sectionText
+-            persistDraft() // 每章写完立刻落盘：后面任何一章遇远端抖动/进程被杀都从这里续
++            usedTokens
+         }
+-        if (incompleteSections.isNotEmpty()) {
+-            materialIssues += "报告章节不完整：${incompleteSections.joinToString("、")}，不得视为完整分析"
++        tokens += chapterTokens.sum()
++        if (incompleteIndexes.isNotEmpty()) {
++            materialIssues += "报告章节不完整：" +
++                incompleteIndexes.sorted().joinToString("、") { sections[it].first } + "，不得视为完整分析"
+         }
+         reportText = parts.joinToString("\n\n")
+         chapterList = sections.map { it.first to it.third }
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+index a1ffc1d..12f752e 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+@@ -6,6 +6,11 @@ import com.stragent.core.dataset.TextSegment
+ import com.stragent.core.ports.ChatResult as PortChatResult
+ import com.stragent.core.ports.LlmClient
+ import com.stragent.core.ports.PrefsStore
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicInteger
+ import kotlin.test.Test
+ import kotlin.test.assertEquals
+ import kotlin.test.assertFailsWith
+@@ -120,7 +125,9 @@ class TextReviewTest {
+             ),
+         )
+         val out = runReview(ds, llm)
+-        val genCall = llm.calls.first { systemOf(it).contains("资深数据分析师") }
++        val genCall = llm.calls.first {
++            systemOf(it).contains("资深数据分析师") && userOf(it).contains("带「## 概述」标题")
++        }
+         val user = userOf(genCall)
+         assertTrue(user.contains("表格统计摘要"), "混合表格 brief 进提示词")
+         assertTrue(user.contains("毛利率 30%"), "文本要点进提示词")
+@@ -203,7 +210,7 @@ class TextReviewTest {
+     }
+ 
+     private class MapDrafts : com.stragent.core.ports.DatasetStore {
+-        val map = mutableMapOf<String, String>()
++        val map = ConcurrentHashMap<String, String>()
+         override fun put(key: String, value: String) { map[key] = value }
+         override fun get(key: String): String? = map[key]
+         override fun remove(key: String) { map.remove(key) }
+@@ -219,8 +226,13 @@ class TextReviewTest {
+             when {
+                 systemOf(messages).contains("文本分析员") -> pointsJson
+                 systemOf(messages).contains("资深数据分析师") -> {
+-                    if (genCalls.incrementAndGet() == 2) throw IllegalStateException("模拟远端 503")
+-                    "## 章节\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                    genCalls.incrementAndGet()
++                    // 并发下只有首章能写成：其余章节一律失败，首轮落盘恒为 1 个槽位
++                    if (userOf(messages).contains("带「## 概述」标题")) {
++                        "## 章节\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                    } else {
++                        throw IllegalStateException("模拟远端 503")
++                    }
+                 }
+                 else -> "[]"
+             }
+@@ -231,8 +243,9 @@ class TextReviewTest {
+                 null, { false }, null, emptyList(), emptyList(), drafts,
+             )
+         }
+-        assertTrue(drafts.map.keys.any { it.startsWith("review-draft.") }, "完成的第一章应已落盘")
+-        assertEquals(2, genCalls.get(), "首轮写到第二章遇异常")
++        val firstDraft = drafts.map.entries.first { it.key.startsWith("review-draft.") }.value
++        assertEquals(1, firstDraft.split(PART_SEP).count { it.isNotEmpty() }, "首轮只有已完成的章节落盘")
++        assertTrue(genCalls.get() >= 2, "首轮中途遇异常")
+ 
+         val secondRun = RoutingLlm { messages ->
+             when {
+@@ -296,6 +309,139 @@ class TextReviewTest {
+         assertTrue(drafts.map.keys.none { it.startsWith("review-") }, "交付后清理综述草稿")
+     }
+ 
++    @Test
++    fun `分章撰写有界并发 2——同时在途不超过 2、进度回调按章序、onBody 串行`() {
++        val ds = textDataset(*longSegs(12).toTypedArray())
++        val active = AtomicInteger(0)
++        val peak = AtomicInteger(0)
++        val twoInFlight = CountDownLatch(2)
++        val stageDones = java.util.Collections.synchronizedList(mutableListOf<Int>())
++        val stageTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
++        val bodyActive = AtomicInteger(0)
++        val bodyOverlapped = AtomicBoolean(false)
++        val bodyText = ConcurrentHashMap<Int, StringBuilder>()
++        val llm = object : LlmClient {
++            override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): PortChatResult {
++                val system = systemOf(messages)
++                return when {
++                    system.contains("文本分析员") -> PortChatResult(pointsJson, 10)
++                    system.contains("资深数据分析师") -> {
++                        val now = active.incrementAndGet()
++                        peak.accumulateAndGet(now) { a, b -> maxOf(a, b) }
++                        twoInFlight.countDown()
++                        twoInFlight.await(3, TimeUnit.SECONDS)
++                        Thread.sleep(120)
++                        active.decrementAndGet()
++                        PortChatResult("## 章节\n\n材料显示销售额增长 45.3（段 1），整体向好。", 10)
++                    }
++                    system.contains("修订员") -> {
++                        val report = userOf(messages).substringAfter("报告：\n").substringBefore("\n\n问题清单：")
++                        PortChatResult(report, 5)
++                    }
++                    else -> PortChatResult("[]", 10)
++                }
++            }
++        }
++        val out = generateTextReview(
++            llm, FakePrefs(), "m", "m", ds,
++            onStage = { phase, progress ->
++                if (phase == "撰写" && progress != null) {
++                    stageDones += progress.done
++                    stageTitles += progress.title
++                }
++            },
++            cancelSignal = { false },
++            onBody = { delta ->
++                if (bodyActive.incrementAndGet() > 1) bodyOverlapped.set(true)
++                try {
++                    bodyText.computeIfAbsent(delta.chapter) { StringBuilder() }.append(delta.text)
++                    Thread.sleep(2)
++                } finally {
++                    bodyActive.decrementAndGet()
++                }
++            },
++            memory = emptyList(), semantic = emptyList(),
++        )
++        val sectionCount = out.chapters!!.size
++        assertEquals(2, peak.get(), "有界并发应为 2：两章同时在途且峰值不超过 2")
++        assertEquals((1..sectionCount).toList(), stageDones.toList(), "进度回调必须按章序发出")
++        assertEquals("概述", stageTitles.first())
++        assertEquals("结论与疑点", stageTitles.last())
++        assertFalse(bodyOverlapped.get(), "onBody 回调必须串行（客户端累积器非线程安全）")
++        assertEquals(sectionCount, bodyText.size, "每章正文增量都应到达")
++        assertTrue(bodyText.values.all { it.contains("45.3") }, "每章增量拼接完整")
++        assertFalse(out.gateIssues.any { it.contains("报告章节不完整") })
++    }
++
++    @Test
++    fun `并发分章落盘按槽位且续传只补空槽——先完成的后章不串位`() {
++        val ds = textDataset(*longSegs(12).toTypedArray())
++        val drafts = MapDrafts()
++        val chapterCalls = AtomicInteger(0)
++        val finishedTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
++        val titleOf = Regex("输出本章正文（带「## (.+?)」标题）")
++        val firstRun = RoutingLlm { messages ->
++            when {
++                systemOf(messages).contains("文本分析员") -> pointsJson
++                systemOf(messages).contains("资深数据分析师") -> {
++                    val title = titleOf.find(userOf(messages))?.groupValues?.get(1)
++                        ?: error("章节提示缺少标题：${userOf(messages).takeLast(60)}")
++                    val ordinal = chapterCalls.incrementAndGet()
++                    if (title == "概述") {
++                        Thread.sleep(300) // 首章慢：让后章先完成、先落盘
++                    } else if (ordinal > 2) {
++                        Thread.sleep(600) // 第三波才失败：给前两章留足落盘时间
++                        throw IllegalStateException("模拟远端 503")
++                    }
++                    finishedTitles += title
++                    "## $title\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                }
++                else -> "[]"
++            }
++        }
++        assertFailsWith<IllegalStateException> {
++            generateTextReview(
++                firstRun, FakePrefs(), "m", "m", ds,
++                null, { false }, null, emptyList(), emptyList(), drafts,
++            )
++        }
++        assertEquals(2, finishedTitles.size, "首轮恰有两章写完并落盘")
++        assertEquals("概述", finishedTitles.last(), "乱序完成：后章先于首章落盘")
++        val draft = drafts.map.entries.first { it.key.startsWith("review-draft.") }.value
++        val parts = draft.split(PART_SEP)
++        assertTrue(parts.size >= 3, "草稿按章槽位保留整份骨架")
++        assertTrue(parts[0].startsWith("## 概述"), "槽位 0 是首章，不因晚完成而串位")
++        assertTrue(parts[1].startsWith("## 内容要点"), "槽位 1 是第二章")
++        assertTrue(parts.drop(2).all { it.isEmpty() }, "失败章与未写章槽位留空")
++
++        val secondRun = RoutingLlm { messages ->
++            when {
++                systemOf(messages).contains("文本分析员") -> error("要点已在缓存，不应再次调用模型")
++                systemOf(messages).contains("资深数据分析师") -> {
++                    val title = titleOf.find(userOf(messages))!!.groupValues[1]
++                    "## $title\n\n材料显示销售额增长 45.3（段 1），整体向好。"
++                }
++                systemOf(messages).contains("修订员") -> {
++                    userOf(messages).substringAfter("报告：\n").substringBefore("\n\n问题清单：")
++                }
++                else -> "[]"
++            }
++        }
++        val out = generateTextReview(
++            secondRun, FakePrefs(), "m", "m", ds,
++            null, { false }, null, emptyList(), emptyList(), drafts,
++        )
++        val sectionCount = out.chapters!!.size
++        assertEquals(
++            sectionCount - 2,
++            secondRun.calls.count { systemOf(it).contains("资深数据分析师") },
++            "续传只补空槽章节，已落盘的两个槽位不重打模型",
++        )
++        assertEquals(0, secondRun.calls.count { systemOf(it).contains("文本分析员") }, "要点 map 命中缓存")
++        assertTrue(out.report.trimStart().startsWith("## 概述"), "拼接保持章序")
++        assertTrue(drafts.map.keys.none { it.startsWith("review-") }, "交付后清理综述草稿")
++    }
++
+     // ---------- 负控与守卫 ----------
+ 
+     @Test
+-- 
+2.56.1.windows.1
+

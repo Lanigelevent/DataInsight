@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DataInsight 安卓端（D3-D-032：Plutrol 式原生 Compose 客户端）
+     - targetSdk 34（4.6 拍板 9，2026-11-22）：旧钉子 28 的根是"Android 10 起禁在应用数据目录 exec
+       设备内 Node 载荷"——CT-1-f 已退役该运行面，现读全仓唯一 ProcessBuilder 是 /system/bin/logcat；
+       32/34 行为差异（通知运行时权限等）见 app/build.gradle 同段注释与 res/xml/network_security_config.xml。
+     - 明文 HTTP 只为 127.0.0.1 的引擎回环；收紧范围见 res/xml/network_security_config.xml
+       （服务只监听 localhost，不对外网开口；不再用全局 usesCleartextTraffic）。
+     - versionCode/versionName 由 Gradle 的 defaultConfig 统一给（此处不重复声明）。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 批 CJ（D-061 DC-1/2）：CameraX 直拍（用户拍板）+ 报告完成通知。不申请存储/读媒体。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 长报告/本机模型分析在前台服务维持进程调度级别，避免退到后台后被 OEM 限速。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <!-- D-064：跨项目 AMOO 互斥租约（协议 v1）。该 normal 权限恒由 Plutrol 定义，本方只请求、不重复声明——
+         Android 对异签名的同名权限会以 INSTALL_FAILED_DUPLICATE_PERMISSION 拒绝安装
+         （2026-12-05 真机实测，见 records/CHANGELOG.md 与协议文档勘误）。 -->
+    <uses-permission android:name="zcx.amoo.permission.LEASE_READ" />
+
+    <!-- D-064：Android 11+ 包可见性——只点名 Plutrol 的租约 provider 宿主。 -->
+    <queries>
+        <package android:name="com.plutrol.relay" />
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:name=".HostApplication"
+        android:icon="@mipmap/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.DataInsight">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- E2E 加密分享深链（D5-T-201）：接收 datainsight://share#... 链接。 -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="datainsight" android:host="share" />
+            </intent-filter>
+            <!-- 批 CJ（D-061 DC-1）：分享接收供给——从别的 App 把表格/图片/文本甩进导入链。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/csv" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+            </intent-filter>
+        </activity>
+
+        <!-- 批 CJ（D-061 DC-1）：CameraX 直拍，回 FileProvider Uri 喂 OCR 预览确认链。不导出。 -->
+        <activity
+            android:name=".cap.device.CameraCaptureActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 导出件的分享通路（批 F）：content:// 只映射 files/exports/，
+             不把数据集 / 审计 / Studio 会话目录暴露给接收方。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- D-064：本方只读租约（holder/since/expiresAt/turnId），供 Plutrol 查询忙/闲。 -->
+        <provider
+            android:name=".cap.device.AmooLeaseProvider"
+            android:authorities="zcx.datainsight.amoo-lease"
+            android:exported="true"
+            android:readPermission="zcx.amoo.permission.LEASE_READ" />
+
+        <!-- 只维持分析进程的前台调度级别；不承载模型线程，也不替代页面里的停止键。 -->
+        <service
+            android:name=".AnalysisForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- D3-D-063 ⑤：AMOO 屏幕驱动的动作半（读树/点按/写文本）；只在用户选 AMOO 通道时被调用。 -->
+        <service
+            android:name=".cap.amoo.AmooAccessService"
+            android:exported="true"
+            android:label="@string/amoo_driver_a11y_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/amoo_access_service" />
+        </service>
+
+        <!-- D-064 §5 兜底检测的现读来源：只读前台/草稿/遮罩，不点击、不注入。组件名即 ModelAccess.A11Y_COMPONENT。 -->
+        <service
+            android:name=".cap.device.ScreenDigestService"
+            android:exported="true"
+            android:label="@string/amoo_a11y_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/screen_digest_service" />
+        </service>
+    </application>
+</manifest>

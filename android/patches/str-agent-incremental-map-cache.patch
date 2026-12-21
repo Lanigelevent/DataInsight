@@ -1,0 +1,126 @@
+From 32606b7fe54091fe1448aa551aed220d538aaaef Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 17 Dec 2026 12:30:00 +0800
+Subject: [PATCH] feat(resume): persist map chunks incrementally and fail fast
+ on transport errors
+
+mapChunkPoints now writes each completed chunk to the kv store as it finishes (synchronized) and rethrows IOException from summarizeChunk instead of swallowing it as a failed chunk, so a long map phase survives transport failures and restarts with only the unfinished chunks left. Non-IO exceptions still degrade to failedChunks; a new test pins both the immediate rethrow and the incremental cache.
+---
+ .../com/stragent/core/ai/TextSummarizer.kt    | 38 ++++++++++++++++---
+ .../stragent/core/ai/TextSummarizerTest.kt    | 23 +++++++++++
+ 2 files changed, 55 insertions(+), 6 deletions(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+index 1c5d400..b3d23d1 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+@@ -275,10 +275,25 @@ internal fun mapChunkPoints(
+         }
+     }
+     // 协作式取消在 Parallel 内部逐任务自查（HTTP 调用中不可中断是既有边界）；进度按提交序
+-    // 失败判定在串行收集处做（并行 lambda 内不碰共享可变集合）
+-    Parallel.mapLimitedCollecting(pending, cancelSignal = cancelSignal) { chunk ->
+-        summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
+-    }.forEachIndexed { j, r ->
++    // 失败判定在串行收集处做（并行 lambda 内不碰共享可变集合）。
++    // 每块完成即增量落盘（synchronized 保护线程安全）：整批尚未收敛就遇传输异常/进程被杀时，
++    // 已完成的块直接留在 kv 里，重跑只补未命中块，不再等整批 map 完成才统一写。
++    val firstPass = Parallel.mapLimitedCollecting(pending, cancelSignal = cancelSignal) { chunk ->
++        val pts = summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
++        if (pts != null && kv != null) {
++            runCatching {
++                synchronized(kv) {
++                    kv.put(cachePrefix + chunkHash(chunk.text), encodeChunkPoints(pts))
++                }
++            }
++        }
++        pts
++    }
++    // 传输层失败（IOException）不降级成「坏块」：立即上抛让宿主收束并保留已完成块缓存，重挂后续跑
++    firstPass.forEach { r ->
++        r.exceptionOrNull()?.let { if (it is java.io.IOException) throw it }
++    }
++    firstPass.forEachIndexed { j, r ->
+         val chunk = pending[j]
+         val pts = r.getOrNull()
+         if (pts == null) {
+@@ -286,7 +301,6 @@ internal fun mapChunkPoints(
+         } else {
+             pointsByChunk[chunk.index] = pts
+             totalTokens += pts.totalTokens
+-            kv?.put(cachePrefix + chunkHash(chunk.text), encodeChunkPoints(pts))
+         }
+     }
+     if (failed.isNotEmpty()) {
+@@ -303,6 +317,9 @@ internal fun mapChunkPoints(
+                 null
+             }
+         }
++        retryResults.forEach { r ->
++            r.exceptionOrNull()?.let { if (it is java.io.IOException) throw it }
++        }
+         var cursor = 0
+         val recovered = mutableSetOf<Int>()
+         for ((original, halves) in retryByOriginal) {
+@@ -318,7 +335,13 @@ internal fun mapChunkPoints(
+                 )
+                 pointsByChunk[original] = merged
+                 totalTokens += merged.totalTokens
+-                kv?.put(cachePrefix + chunkHash(byIndex.getValue(original).text), encodeChunkPoints(merged))
++                if (kv != null) {
++                    runCatching {
++                        synchronized(kv) {
++                            kv.put(cachePrefix + chunkHash(byIndex.getValue(original).text), encodeChunkPoints(merged))
++                        }
++                    }
++                }
+                 recovered += original
+             }
+         }
+@@ -393,6 +416,9 @@ private fun summarizeChunk(
+             return pts.copy(totalTokens = result.totalTokens)
+         } catch (e: GenerationCancelled) {
+             throw e
++        } catch (e: java.io.IOException) {
++            // 传输层抖动/超时：不再在块内吞掉重试（外层缓存已增量落盘，重挂后续跑更省）
++            throw e
+         } catch (e: Exception) {
+             if (attempt >= 2) return null
+         }
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+index 020cc6e..7acc2dd 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+@@ -262,6 +262,29 @@ class TextSummarizerTest {
+         assertTrue(out.points.isNotEmpty())
+     }
+ 
++    @Test
++    fun `传输异常立即上抛且已完成块的要点已增量落盘`() {
++        val ds = textDataset(longText(12_000))
++        val content = ds.text!!
++        val chunks = TextChunker.aggregateChunks(content)
++        assertTrue(chunks.size >= 2, "材料应至少切出 2 块，实际 ${chunks.size}")
++        val store = MemStore()
++        val calls = java.util.concurrent.atomic.AtomicInteger()
++        val llm = object : LlmClient {
++            override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): ChatResult {
++                if (calls.incrementAndGet() == 1) {
++                    return ChatResult(jsonPoints(Triple("要点：销售额增长 128", "销售额增长 128", 1), keyNumbers = listOf("128")), 100)
++                }
++                throw java.io.IOException("模型通道返回 HTTP 503")
++            }
++        }
++        assertFailsWith<java.io.IOException> {
++            mapChunkPoints(llm, "m", chunks, content, null, store, { false }, null)
++        }
++        assertEquals(chunks.size, calls.get(), "每块只尝试一次，IOException 不吞不重试")
++        assertTrue(store.map.keys.any { it.startsWith("textpoints.") }, "首块要点必须在异常前已增量落盘")
++    }
++
+     @Test
+     fun `失败容错——模型调用直接抛异常时该块记失败不抛出`() {
+         val bad = "炸块标记"
+-- 
+2.56.1.windows.1
+

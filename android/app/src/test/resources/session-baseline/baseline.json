@@ -1,0 +1,411 @@
+{
+  "meta": {
+    "generator": "android/session-baseline-build.mjs + stepx/lib/session-store.js（期望值是跑出来的，不是手写的）",
+    "takenAt": "2026-11-11T13:06:52.043Z",
+    "engineSha256": "56af217016e41dbd920cd527832c289406d18c7a29c83bd886952af9839fe46a",
+    "caseCount": 26,
+    "canonRules": [
+      "id → sess_<id>",
+      "createdAt/updatedAt/timestamp → <ts>",
+      "freedBytes → <bytes>",
+      "status.dir 与字符串里的临时目录 → <dir>",
+      "默认标题里的时刻 → <time>",
+      "损坏原因前缀（JS 的 JSON 错误措辞不可移植）→ <reason>"
+    ]
+  },
+  "cases": [
+    {
+      "id": "create-default",
+      "reading": {
+        "created": {
+          "id": "sess_<id>",
+          "agentId": "a1",
+          "datasetId": "d1",
+          "title": "分析会话 <time>",
+          "goal": "",
+          "createdAt": "<ts>",
+          "updatedAt": "<ts>",
+          "archived": false,
+          "reportId": null,
+          "messages": [],
+          "toolCalls": [],
+          "metadata": {}
+        },
+        "status": {
+          "total": 1,
+          "archived": 0,
+          "active": 1,
+          "corrupt": 0,
+          "dir": "<dir>",
+          "persist": true,
+          "max": 50,
+          "lastWriteError": null
+        }
+      }
+    },
+    {
+      "id": "create-goal",
+      "reading": {
+        "created": {
+          "id": "sess_<id>",
+          "agentId": "a1",
+          "datasetId": "d1",
+          "title": "分析会话 <time>",
+          "goal": "看看销售趋势",
+          "createdAt": "<ts>",
+          "updatedAt": "<ts>",
+          "archived": false,
+          "reportId": null,
+          "messages": [
+            {
+              "role": "user",
+              "content": "看看销售趋势",
+              "timestamp": "<ts>"
+            }
+          ],
+          "toolCalls": [],
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "id": "create-blank-title",
+      "reading": {
+        "title": "  "
+      }
+    },
+    {
+      "id": "create-missing-agent",
+      "reading": {
+        "ok": false,
+        "error": "创建会话必须指定 agentId 与 datasetId"
+      }
+    },
+    {
+      "id": "create-missing-dataset",
+      "reading": {
+        "ok": false,
+        "error": "创建会话必须指定 agentId 与 datasetId"
+      }
+    },
+    {
+      "id": "add-user-message",
+      "reading": {
+        "message": {
+          "role": "user",
+          "content": "再加一句",
+          "timestamp": "<ts>"
+        },
+        "session": {
+          "id": "sess_<id>",
+          "agentId": "a1",
+          "datasetId": "d1",
+          "title": "分析会话 <time>",
+          "goal": "",
+          "createdAt": "<ts>",
+          "updatedAt": "<ts>",
+          "archived": false,
+          "reportId": null,
+          "messages": [
+            {
+              "role": "user",
+              "content": "再加一句",
+              "timestamp": "<ts>"
+            }
+          ],
+          "toolCalls": [],
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "id": "add-tool-calls",
+      "reading": {
+        "message": {
+          "role": "assistant",
+          "content": "算完了",
+          "timestamp": "<ts>",
+          "toolCalls": [
+            {
+              "method": "m1",
+              "ok": true
+            }
+          ]
+        },
+        "toolCalls": [
+          {
+            "method": "m1",
+            "ok": true,
+            "timestamp": "<ts>"
+          }
+        ]
+      }
+    },
+    {
+      "id": "add-empty-tool-calls",
+      "reading": {
+        "message": {
+          "role": "assistant",
+          "content": "空表",
+          "timestamp": "<ts>",
+          "toolCalls": []
+        },
+        "toolCalls": []
+      }
+    },
+    {
+      "id": "add-bad-role",
+      "reading": {
+        "ok": false,
+        "error": "消息 role 必须是 user/assistant/system，收到：robot"
+      }
+    },
+    {
+      "id": "add-missing-session",
+      "reading": {
+        "ok": false,
+        "error": "会话 sess_<id> 不存在"
+      }
+    },
+    {
+      "id": "set-report",
+      "reading": {
+        "session": {
+          "id": "sess_<id>",
+          "agentId": "a1",
+          "datasetId": "d1",
+          "title": "分析会话 <time>",
+          "goal": "",
+          "createdAt": "<ts>",
+          "updatedAt": "<ts>",
+          "archived": false,
+          "reportId": "rep_1",
+          "messages": [],
+          "toolCalls": [],
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "id": "set-report-missing",
+      "reading": {
+        "ok": false,
+        "error": "会话 sess_<id> 不存在"
+      }
+    },
+    {
+      "id": "rename-trim",
+      "reading": {
+        "session": {
+          "id": "sess_<id>",
+          "agentId": "a1",
+          "datasetId": "d1",
+          "title": "新标题",
+          "goal": "",
+          "createdAt": "<ts>",
+          "updatedAt": "<ts>",
+          "archived": false,
+          "reportId": null,
+          "messages": [],
+          "toolCalls": [],
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "id": "rename-empty",
+      "reading": {
+        "ok": false,
+        "error": "标题不能为空"
+      }
+    },
+    {
+      "id": "rename-missing",
+      "reading": {
+        "ok": false,
+        "error": "会话 sess_<id> 不存在"
+      }
+    },
+    {
+      "id": "archive-and-list",
+      "reading": {
+        "active": [
+          {
+            "id": "sess_<id>",
+            "agentId": "a1",
+            "datasetId": "d1",
+            "title": "B",
+            "goal": "",
+            "createdAt": "<ts>",
+            "updatedAt": "<ts>",
+            "archived": false,
+            "reportId": null,
+            "messages": [],
+            "toolCalls": [],
+            "metadata": {}
+          }
+        ],
+        "all": [
+          {
+            "id": "sess_<id>",
+            "agentId": "a1",
+            "datasetId": "d1",
+            "title": "A",
+            "goal": "",
+            "createdAt": "<ts>",
+            "updatedAt": "<ts>",
+            "archived": true,
+            "reportId": null,
+            "messages": [],
+            "toolCalls": [],
+            "metadata": {}
+          },
+          {
+            "id": "sess_<id>",
+            "agentId": "a1",
+            "datasetId": "d1",
+            "title": "B",
+            "goal": "",
+            "createdAt": "<ts>",
+            "updatedAt": "<ts>",
+            "archived": false,
+            "reportId": null,
+            "messages": [],
+            "toolCalls": [],
+            "metadata": {}
+          }
+        ],
+        "archivedFlag": true
+      }
+    },
+    {
+      "id": "unarchive",
+      "reading": {
+        "active": [
+          {
+            "id": "sess_<id>",
+            "agentId": "a1",
+            "datasetId": "d1",
+            "title": "A",
+            "goal": "",
+            "createdAt": "<ts>",
+            "updatedAt": "<ts>",
+            "archived": false,
+            "reportId": null,
+            "messages": [],
+            "toolCalls": [],
+            "metadata": {}
+          }
+        ]
+      }
+    },
+    {
+      "id": "list-order",
+      "reading": {
+        "order": [
+          "A",
+          "C",
+          "B"
+        ],
+        "ids": [
+          "sess_<id>",
+          "sess_<id>",
+          "sess_<id>"
+        ]
+      }
+    },
+    {
+      "id": "get-missing",
+      "reading": {
+        "got": null
+      }
+    },
+    {
+      "id": "corrupt-isolated",
+      "reading": {
+        "got": {
+          "ok": false,
+          "error": "<reason>（文件 sess_<id>.json 保留未动）"
+        },
+        "list": [],
+        "status": {
+          "total": 0,
+          "archived": 0,
+          "active": 0,
+          "corrupt": 1,
+          "dir": "<dir>",
+          "persist": true,
+          "max": 50,
+          "lastWriteError": null
+        }
+      }
+    },
+    {
+      "id": "remove-readable",
+      "reading": {
+        "removed": {
+          "found": "readable",
+          "fileRemoved": true,
+          "freedBytes": "<bytes>",
+          "fileError": null
+        },
+        "list": [],
+        "fileGone": true
+      }
+    },
+    {
+      "id": "remove-again",
+      "reading": {
+        "removed": {
+          "found": null,
+          "fileRemoved": false,
+          "freedBytes": null,
+          "fileError": null
+        }
+      }
+    },
+    {
+      "id": "remove-bad-id",
+      "reading": {
+        "removed": {
+          "found": null,
+          "fileRemoved": false,
+          "freedBytes": null,
+          "fileError": "编号格式不是 sess_ + 12 位十六进制：xyz"
+        }
+      }
+    },
+    {
+      "id": "remove-unreadable",
+      "reading": {
+        "removed": {
+          "found": "unreadable",
+          "fileRemoved": true,
+          "freedBytes": "<bytes>",
+          "fileError": null
+        }
+      }
+    },
+    {
+      "id": "evict-over-max",
+      "reading": {
+        "titles": [
+          "C",
+          "B"
+        ],
+        "aGone": true
+      }
+    },
+    {
+      "id": "evict-keeps-archived",
+      "reading": {
+        "all": [
+          "C",
+          "A",
+          "B"
+        ],
+        "aStillThere": true
+      }
+    }
+  ]
+}

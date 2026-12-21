@@ -1,0 +1,19 @@
+{
+  "name": "str-agent",
+  "version": "1.0.0",
+  "description": "夹具：模拟插件仓的 .zcode-plugin/plugin.json（ZCode / DSH / Claude Code 风格的插件清单）",
+  "author": {
+    "name": "fixture"
+  },
+  "skills": "./skills",
+  "commands": "./commands",
+  "mcpServers": {
+    "str-agent": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/stdio-server.js", "--transport", "stdio"],
+      "env": {
+        "STRAGENT_HOME": "${CLAUDE_PLUGIN_ROOT}/.str-agent-home"
+      }
+    }
+  }
+}

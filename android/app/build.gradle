@@ -1,0 +1,195 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.detekt)
+}
+
+// 引擎端口：与开发态 `node stepx/server.js` 同口径（D3-D-031 口径 2），写进 BuildConfig 供界面层显示。
+def enginePort = (project.findProperty("diEnginePort") ?: "7788").toString()
+
+android {
+    namespace 'zcx.datainsight'
+    compileSdkVersion "android-37.1"
+    defaultConfig {
+        applicationId "zcx.datainsight"
+        // T-AGENT-CORE-1（P0，用户拍板）：24 → 26。str-agent core 在报告主路径上用 java.time
+        // （BriefCore 的 LocalDate、InsightTrace 的 Instant）与 java.nio.file，两者都是 API 26 起才有；
+        // 选抬 minSdk 而不是引 desugaring（离线缓存没有 desugar_jdk_libs，也不想多一个 R8 变量）。
+        minSdk 26
+        // targetSdk 34（4.6 拍板 9，2026-11-22）：旧钉子 28 的根是"Android 10 起禁执行**应用数据目录**
+        // 里的二进制"——设备内 Node 载荷要 exec。CT-1-f 已退役该运行面；现读全仓唯一 ProcessBuilder
+        // 是 /system/bin/logcat（系统二进制，不落在禁列）⇒ 旧约束不再成立。
+        // 34 档的行为面变化集中在**通知运行时权限**（POST_NOTIFICATIONS，设置页有入口）与
+        // 前台服务类型：长分析使用 dataSync FGS 维持进程调度级别，manifest 已声明对应权限。
+        targetSdk 34
+        // 批 N（D3-D-056 第 2 条）：只带 **arm64 + x86_64** 两份原生库——与现有引擎同构
+        // （生产 arm64 Termux Node、模拟器换 x86_64），**不带 32 位**。ML Kit 的捆绑模型 AAR
+        // 里四套 ABI 的 .so 都齐，不收窄就是每多一个 ABI 多一份二进制；这条 filters 是包体
+        // 与"哪些机器装得上"之间拍过的板，改它属口径变更。
+        ndk {
+            // Groovy DSL：`abiFilters 'a', 'b'`（`listOf(...)` 是 .kts 的写法，这里会当场报
+            // "Could not find method listOf()"——本批首跑就是这么红的，红件 n-build-emu-1.txt 留号）
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+        // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
+        // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
+        versionCode 11
+        versionName "1.2.8"
+        buildConfigField "int", "ENGINE_PORT", enginePort
+        // 步 5.5（2026-11-23）：设备 Compose 测试（androidTest）走 androidx.test 的 runner。
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        /* 5.3 AMOO 桥接旗标：默认关，只有 -PamooBridge=true 重出包才置 true。
+         * 旗标关着时通道仍可选但不驱动屏幕（NOT_RUN/BLOCKED 由 AmooBridgeGate 统一分档）。 */
+        buildConfigField "boolean", "AMOO_BRIDGE_ENABLED", (findProperty('amooBridge') ?: 'false').toString()
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+    buildFeatures { compose true; buildConfig true }
+    /* 4.2 正式签名：keystore 与口令住 android/release-keystore.properties（gitignored，不入库）。
+     * 文件不在时 release 签名未配置——只有 assembleRelease 才会失败，debug/qa 不受影响。 */
+    def releasePropsFile = rootProject.file('release-keystore.properties')
+    def releaseProps = new Properties()
+    if (releasePropsFile.exists()) {
+        releasePropsFile.withInputStream { releaseProps.load(it) }
+    }
+    signingConfigs {
+        debug {
+            // 用仓库内的 debug.keystore（AOSP 公开约定值 android/android，非机密）：
+            // Gradle 默认签名用的是 ~/.android/debug.keystore（另一把钥匙），
+            // 换签名就装不上去——真机覆盖安装会 INSTALL_FAILED_UPDATE_INCOMPATIBLE。
+            // 路径相对的是**模块目录**（android/app/），不是仓库根。
+            storeFile file("../debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+        release {
+            if (releasePropsFile.exists()) {
+                storeFile rootProject.file(releaseProps.getProperty('storeFile'))
+                storePassword releaseProps.getProperty('storePassword')
+                keyAlias releaseProps.getProperty('keyAlias')
+                keyPassword releaseProps.getProperty('keyPassword')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            // debug 与发布同口径走 R8 收缩（照搬 Plutrol 口径：自测口径 == 分发口径）
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.getByName("debug")
+        }
+        /* 4.2：正式签名包。R8/资源收缩同 debug；release 默认非 debuggable。 */
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.getByName("release")
+        }
+        /* 步 5.5（2026-11-23）：设备 instrumentation 专用型。
+         * AGP 的 R8 不支持"被压缩的 androidTest"（首跑 :app:minifyDebugAndroidTestWithR8 红，a-55-build-3.log）；
+         * qa 只是把压缩关掉给测试用——**产品 debug 仍保持 minify+shrink 的"自测口径==分发口径"**，这一型不进包。 */
+        qa {
+            initWith debug
+            matchingFallbacks = ['debug']
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.getByName("debug")
+        }
+    }
+    testBuildType "qa"
+    packagingOptions { resources.excludes += ['META-INF/*'] }
+    // S5-1：Robolectric 要读合并后的资源与清单才能真渲染 Compose（不是只 grep 源码）。
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.includeAndroidResources = true
+    }
+}
+
+// 随包资产必须先由 `node android/make-payload.mjs` 生成（assets 不入库：build-info 每轮重算）。
+// 缺了就当场失败——绝不出一份"能装进去、但说不出自己来源"的 APK。
+// 批 CU（2026-11-15）：app.zip / node.zip / payload-version.txt 三样随设备内 Node 引擎退役，
+// 名单同批缩到两件；任务名保留（出包链与判据都按这个名字接线）。
+tasks.register('checkPayloadAssets') {
+    group = 'verification'
+    description = '检查随包资产是否就位（缺则提示先跑 make-payload.mjs）'
+    doLast {
+        def required = ['DataInsight.capability.json',
+                        // EX-12 第 4 步：随包的只读构建证据。缺了它这个包就无法核对来源，
+                        // 所以缺资产同样不许进构建，而不是等到审计那步才红。
+                        'build-info.json']
+        def missing = required.findAll { !file("src/main/assets/${it}").exists() }
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                "随包资产缺失：${missing.join('、')}——先跑 node android/make-payload.mjs 再构建")
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn('checkPayloadAssets') }
+
+// detekt 扫 platform/ 契约层 + ui/screens + ui/ 根（P1.3 两批；D16 授权扩面）。
+// 界面层由真机回归 + 本条静态扫描共同把关（D3-D-032 口径 6 的扩面）。
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom([rootProject.file('config/detekt/detekt.yml')])
+    baseline = file('detekt-baseline.xml')
+    source.setFrom(
+        'src/main/java/zcx/datainsight/platform',
+        'src/main/java/zcx/datainsight/ui/screens',
+        'src/main/java/zcx/datainsight/ui/AppRoot.kt',
+        'src/main/java/zcx/datainsight/ui/Components.kt',
+        'src/main/java/zcx/datainsight/ui/Theme.kt',
+    )
+}
+
+dependencies {
+    implementation libs.core.ktx
+    implementation libs.lifecycle.runtime.ktx
+    implementation libs.lifecycle.runtime.compose
+    // Compose UI
+    implementation platform(libs.compose.bom)
+    implementation libs.compose.ui
+    implementation libs.compose.foundation
+    implementation libs.compose.ui.tooling.preview
+    implementation libs.compose.material3
+    implementation libs.compose.material.icons
+    implementation libs.activity.compose
+    implementation libs.navigation.compose
+    implementation libs.lifecycle.viewmodel.compose
+    implementation libs.lifecycle.viewmodel.ktx // viewModelScope
+    // 批 N（D3-D-056）：图片 OCR 进数据集——ML Kit 捆绑模型（拉丁 + 中文），
+    // 识别在设备本地跑，**图片不进引擎、不进 zip、不进诊断包**（引擎只收到重建出的文本）。
+    implementation libs.mlkit.text.recognition
+    implementation libs.mlkit.text.recognition.chinese
+    // 批 CJ（D-061 DC-1）：CameraX 直拍供给（拍纸面表格→OCR 预览确认链）。稳定版 1.3.4。
+    implementation libs.camera.core
+    implementation libs.camera.camera2
+    implementation libs.camera.lifecycle
+    implementation libs.camera.view
+    // T-AGENT-CORE-1（P0）：进程内 agent（core + str-agent 两个模块，经组合构建替换成项目依赖）。
+    // 只此一个坐标——data / host / engine-duckdb / bench 不许进来（HTTP 服务端、JDBC、DuckDB 原生库在 Android 上都没有）。
+    implementation libs.str.agent
+    implementation libs.okhttp
+    // 统一材料解析：PDF 文本抽取；旧版 DOC/PPT 由 POI 读取。OOXML 仍走本仓零依赖解析器。
+    implementation libs.pdfbox.android
+    implementation libs.poi.scratchpad
+    testImplementation libs.junit
+    testImplementation libs.org.json // JVM 单测用真实 org.json（android.jar 桩默认返回 null 会 NPE）
+    // S5-1：真实 Compose 渲染测试（Robolectric 跑在 JVM，不需要设备/模拟器）。
+    // 只进测试源集：APK 依赖图不变，R8 与随包资产口径都不受影响。
+    testImplementation platform(libs.compose.bom)
+    testImplementation libs.compose.ui.test.junit4
+    testImplementation libs.robolectric
+    testImplementation libs.androidx.test.core
+    testImplementation libs.androidx.test.ext.junit
+    testImplementation libs.mockwebserver3
+    // 步 5.5（2026-11-23）：设备 Compose 测试（真机/模拟器上的 instrumentation，非 Robolectric）。
+    // 依赖钉在本机缓存已有的版本；同样只进测试源集，APK 依赖图不变。
+    androidTestImplementation platform(libs.compose.bom)
+    androidTestImplementation libs.compose.ui.test.junit4
+    androidTestImplementation libs.androidx.test.ext.junit
+    androidTestImplementation libs.androidx.test.runner
+    debugImplementation libs.compose.ui.tooling
+}

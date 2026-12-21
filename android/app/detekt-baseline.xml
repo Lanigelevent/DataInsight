@@ -1,0 +1,21 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ThrowsCount:DatasetSandbox.kt$DatasetRecordStore$fun read(id: String): StoredDataset?</ID>
+    <ID>TooGenericExceptionCaught:AmooScreenLlmClient.kt$AmooScreenLlmClient$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DataActionExecutor.kt$DataActionExecutor$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DatasetSandbox.kt$DatasetSandbox$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DatasetSandbox.kt$NodeDatasetMigration$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:EncryptedShareDialog.kt$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:InProcessAnalysis.kt$InProcessAnalysis$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Inbox.kt$Inbox$err: Exception</ID>
+    <ID>TooGenericExceptionCaught:LocalLlmClient.kt$LocalLlmClient$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:LongTextJobRunner.kt$LongTextJobRunner$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:OcrImages.kt$OcrImages$err: Exception</ID>
+    <ID>TooGenericExceptionCaught:ResidentLocalLlm.kt$ResidentLocalLlm$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:TextFollowupRunner.kt$TextFollowupRunner$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:TextReviewRunner.kt$TextReviewRunner$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:TextSummaryRunner.kt$TextSummaryRunner$e: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

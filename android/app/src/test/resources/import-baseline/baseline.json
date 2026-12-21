@@ -1,0 +1,1065 @@
+{
+  "schema": "datainsight-import-baseline/1",
+  "generator": "stepx/lib/table-formats.js:parseTableFile",
+  "files": {
+    "arrays.json": {
+      "fixtureSha256": "358cbd1fc2fa59e023d86b553fd97a3c612e6180d4bd46aa78e8165d88f34443",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "金额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ],
+        [
+          "B店",
+          "1350"
+        ]
+      ],
+      "notes": []
+    },
+    "binary.dat": {
+      "error": "暂不支持 .dat 格式。支持：csv / tsv / txt、json、xlsx / xlsm、ods / fods、docx、html / htm、md / markdown",
+      "fixtureSha256": "5de66a56c2770aca32b5ed2113df6e497b951d6ad020afe92245796b272c7237"
+    },
+    "blank.txt": {
+      "error": "文件里没有可解析的内容（空文件或只有空白字符）",
+      "fixtureSha256": "a5acba81ee6062f65749e212f8a727169d9c42df6f66ec3de9e56648c65a4c28"
+    },
+    "bools.json": {
+      "fixtureSha256": "1fa4ebeb984f04e2ebf4a7839ffcb02b85575de1d9d837c925bf7fcfa5a40bc7",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "text",
+        "text",
+        "text",
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "有促销",
+        "备注",
+        "标签",
+        "扩展",
+        "得分"
+      ],
+      "rows": [
+        [
+          "A店",
+          "TRUE",
+          "",
+          "[\"零食\",\"新品\"]",
+          "{\"城市\":\"上海\"}",
+          "1"
+        ],
+        [
+          "B店",
+          "FALSE",
+          "新客",
+          "[]",
+          "{}",
+          "1200"
+        ]
+      ],
+      "notes": []
+    },
+    "data-bom.csv": {
+      "fixtureSha256": "5bb01a03c3e57d9ebd01a252c5632d41c9caa6fdd2d6d52ca5b033131680ead9",
+      "format": "csv",
+      "encoding": "utf-8",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 3,
+      "columnTypes": [
+        "text",
+        "text",
+        "number",
+        "text"
+      ],
+      "columns": [
+        "门店",
+        "月份",
+        "销售额",
+        "品类"
+      ],
+      "rows": [
+        [
+          "A店",
+          "2026-01",
+          "1200",
+          "零食"
+        ],
+        [
+          "B店",
+          "2026-01",
+          "1,350",
+          "饮料"
+        ],
+        [
+          "A店",
+          "2026-02",
+          "980",
+          "零食"
+        ]
+      ],
+      "notes": []
+    },
+    "data.csv": {
+      "fixtureSha256": "cd036cc30f5b867cd3f2a7d75ee17a4dbddef1fefee1c1c53e24d6c433e34a5e",
+      "format": "csv",
+      "encoding": "utf-8",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 3,
+      "columnTypes": [
+        "text",
+        "text",
+        "number",
+        "text"
+      ],
+      "columns": [
+        "门店",
+        "月份",
+        "销售额",
+        "品类"
+      ],
+      "rows": [
+        [
+          "A店",
+          "2026-01",
+          "1200",
+          "零食"
+        ],
+        [
+          "B店",
+          "2026-01",
+          "1,350",
+          "饮料"
+        ],
+        [
+          "A店",
+          "2026-02",
+          "980",
+          "零食"
+        ]
+      ],
+      "notes": []
+    },
+    "data.fods": {
+      "fixtureSha256": "a18db6f8c83087a30f144ef38530b41076c24c812cb48ab175473efa65984057",
+      "format": "fods",
+      "encoding": null,
+      "sheet": "销售",
+      "sheetNames": [
+        "销售"
+      ],
+      "truncated": false,
+      "totalRows": 1,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "1200"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ]
+      ],
+      "notes": []
+    },
+    "data.html": {
+      "fixtureSha256": "203ff5dbcfa8d78e8d1fa5e62a18b87c14a573f1c5ab86764a9e91e6a5427fb3",
+      "format": "html",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ],
+        [
+          "B店",
+          "1350"
+        ]
+      ],
+      "notes": []
+    },
+    "data.json": {
+      "fixtureSha256": "9da18d78b5b7344e127aeaac477f624ddd75597d3c79985c74490799499678da",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "text",
+        "number",
+        "text"
+      ],
+      "columns": [
+        "门店",
+        "月份",
+        "销售额",
+        "备注"
+      ],
+      "rows": [
+        [
+          "A店",
+          "2026-01",
+          "1200",
+          ""
+        ],
+        [
+          "B店",
+          "2026-02",
+          "1350",
+          "新客"
+        ]
+      ],
+      "notes": []
+    },
+    "data.md": {
+      "fixtureSha256": "dbd36e6c9a0f9dbfcf1f549bd72ba011f76dff346a18e3c333faa450b77d845e",
+      "format": "markdown",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ],
+        [
+          "B店",
+          "1350"
+        ]
+      ],
+      "notes": []
+    },
+    "data.tsv": {
+      "fixtureSha256": "8fb21b3d2d08e22f572ade0cc42d7367254145d195e43e4d91ffdd6cfb0626f4",
+      "format": "tsv",
+      "encoding": "utf-8",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "月份",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "2026-01",
+          "1200"
+        ],
+        [
+          "B店",
+          "2026-02",
+          "1350"
+        ]
+      ],
+      "notes": []
+    },
+    "disguised.dat": {
+      "fixtureSha256": "a2820c124b7f23c4e3b8fe222f8261da9831f53d582a031d0aa7bf6352079a2b",
+      "format": "xlsx",
+      "encoding": null,
+      "sheet": "报告",
+      "sheetNames": [
+        "报告",
+        "数据"
+      ],
+      "truncated": false,
+      "totalRows": 19,
+      "columnTypes": [
+        "text"
+      ],
+      "columns": [
+        "# 真机回归样本分析报告"
+      ],
+      "rows": [
+        [
+          "## 概览"
+        ],
+        [
+          "数据集「真机回归样本」共 **4 行**，这份报告由本仓事实账本直接给出，未经模型撰写。"
+        ],
+        [
+          "第二段：带 `行内代码`、数字 2710.0 与中文标点，用来看段落合并与转义。"
+        ],
+        [
+          "## 关键数字"
+        ],
+        [
+          "- 东店 = 2710.0（2 行）"
+        ],
+        [
+          "- 西店 = 1740.0（2 行）"
+        ],
+        [
+          "### 取值口径"
+        ],
+        [
+          "1. 先按门店分组，再对销售额求和"
+        ],
+        [
+          "2. 空单元格不参与求和"
+        ],
+        [
+          "> 口径：分组聚合来自事实账本，逐条可回溯。"
+        ],
+        [
+          "---"
+        ],
+        [
+          "## 明细表"
+        ],
+        [
+          "| 门店 | 销售额 | 备注 |"
+        ],
+        [
+          "| --- | --- | --- |"
+        ],
+        [
+          "| 东店 | 2710 | 含\\|竖线 |"
+        ],
+        [
+          "| 西店 | 1740 | \"引号\" |"
+        ],
+        [
+          "| 合计 | 4450 |  |"
+        ],
+        [
+          "## 是否走过模型"
+        ],
+        [
+          "这一轮没有选择模型通道，因此没有模型结论。"
+        ]
+      ],
+      "notes": []
+    },
+    "empty-first.xlsx": {
+      "fixtureSha256": "0f28b065caa0dad0fbc7b671a44b3408fbbc3b54e0a65919c834b4bd9ed5a938",
+      "format": "xlsx",
+      "encoding": null,
+      "sheet": "销售",
+      "sheetNames": [
+        "空表",
+        "销售"
+      ],
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "门店",
+          "1200"
+        ],
+        [
+          "门店",
+          "1350"
+        ]
+      ],
+      "notes": [
+        "工作表「空表」是空的，改读「销售」"
+      ]
+    },
+    "escaped.md": {
+      "fixtureSha256": "67bdd8188b2855e9e6b8850c5a6f64da5b503c11f6ab6ae3ce795a6ece7b2519",
+      "format": "markdown",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 1,
+      "columnTypes": [
+        "text",
+        "text"
+      ],
+      "columns": [
+        "门店",
+        "备注"
+      ],
+      "rows": [
+        [
+          "A|店",
+          "带竖线"
+        ]
+      ],
+      "notes": []
+    },
+    "exp-numbers.json": {
+      "fixtureSha256": "a81d36d8d53ee4090674cb0025605302e39be421ac2be8d6e5bee675ab804dd2",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 20,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "标号",
+        "值"
+      ],
+      "rows": [
+        [
+          "1e-7",
+          "1e-7"
+        ],
+        [
+          "1e21",
+          "1e+21"
+        ],
+        [
+          "1e20",
+          "100000000000000000000"
+        ],
+        [
+          "1.5e-8",
+          "1.5e-8"
+        ],
+        [
+          "3e-5",
+          "0.00003"
+        ],
+        [
+          "1.23e-4",
+          "0.000123"
+        ],
+        [
+          "2e-6",
+          "0.000002"
+        ],
+        [
+          "1e7",
+          "10000000"
+        ],
+        [
+          "1.2345678e7",
+          "12345678"
+        ],
+        [
+          "1e-3",
+          "0.001"
+        ],
+        [
+          "1e-4",
+          "0.0001"
+        ],
+        [
+          "1.0",
+          "1"
+        ],
+        [
+          "-0",
+          "0"
+        ],
+        [
+          "20位整数",
+          "12345678901234567000"
+        ],
+        [
+          "30位整数",
+          "1.2345678901234568e+29"
+        ],
+        [
+          "9.99e22",
+          "1e+23"
+        ],
+        [
+          "1234.5",
+          "1234.5"
+        ],
+        [
+          "0.1",
+          "0.1"
+        ],
+        [
+          "整数",
+          "1200"
+        ],
+        [
+          "文本",
+          "文本"
+        ]
+      ],
+      "notes": []
+    },
+    "gb18030.csv": {
+      "fixtureSha256": "eb5a8e6d655c52986446681b35a35a4e200f5daf1ce0e0629e926609a8bcab19",
+      "format": "csv",
+      "encoding": "gb18030",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ],
+        [
+          "B店",
+          "1350"
+        ]
+      ],
+      "notes": [
+        "文件按 gb18030 解码（不是 UTF-8）"
+      ]
+    },
+    "html-in.txt": {
+      "fixtureSha256": "a21e8482bae981ae97a8e5609683c41ee26c79ef9f3816b4b6fc97a51f15a6db",
+      "format": "html",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 1,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ]
+      ],
+      "notes": [
+        "按内容识别为 HTML 表格（扩展名是 .txt）"
+      ]
+    },
+    "json-in.txt": {
+      "fixtureSha256": "9f7813f3795a20f13a693caa9dc5e491f1f0b7c972462958d812245143df5917",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ],
+        [
+          "B店",
+          "1350"
+        ]
+      ],
+      "notes": [
+        "按内容识别为 JSON（扩展名是 .txt）"
+      ]
+    },
+    "legacy-xls.xls": {
+      "error": "旧版 Excel 的二进制格式（BIFF8），暂不支持。请在 Excel / WPS 里「另存为」.xlsx 后再导入",
+      "fixtureSha256": "8257668a1f826d485f800e04c4a63fd5be352844fe13ef8ae82a43556d8a8ec8"
+    },
+    "nbsp.html": {
+      "fixtureSha256": "c6aef7f9dcbbcf382ac5a0e7a8b58b1542ff62f908e732dd7611db4f05896de7",
+      "format": "html",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 1,
+      "columnTypes": [
+        "text",
+        "text"
+      ],
+      "columns": [
+        "备注",
+        "编码"
+      ],
+      "rows": [
+        [
+          "A&nbsp;B &<tag>",
+          "你 你"
+        ]
+      ],
+      "notes": []
+    },
+    "pdf-as-csv.csv": {
+      "error": "PDF 里的表格提取依赖版式识别，容易导进错数据，暂不支持。请另存为 Excel / CSV 后再导入",
+      "fixtureSha256": "6d8bf8626b476721eafe64aff26b23b53436a735ec8fbbf70d342969c0055a5d"
+    },
+    "plain.txt": {
+      "fixtureSha256": "b606e544df710025b13b7dd5e794d778e36c9e9f7ea0f2ca0ed40e9886b1c3f5",
+      "format": "txt",
+      "encoding": "utf-8",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "销售额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "1200"
+        ],
+        [
+          "B店",
+          "1350"
+        ]
+      ],
+      "notes": []
+    },
+    "ragged.csv": {
+      "fixtureSha256": "ce128c2209c8d08e8587e167473393dea922fb0da0128ac8f2c4a46977cd6db1",
+      "format": "csv",
+      "encoding": "utf-8",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "门店_2",
+        "金额"
+      ],
+      "rows": [
+        [
+          "A店",
+          "X",
+          "1200"
+        ],
+        [
+          "B店",
+          "Y",
+          "1350"
+        ]
+      ],
+      "notes": []
+    },
+    "ragged.html": {
+      "fixtureSha256": "80691770b76bc21e5122ff04060784a71460681b778dbae7e19248687a1ec42e",
+      "format": "html",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": true,
+      "totalRows": 3,
+      "columnTypes": [
+        "text",
+        "text",
+        "number"
+      ],
+      "columns": [
+        "门店",
+        "门店_2",
+        "列3"
+      ],
+      "rows": [
+        [
+          "A",
+          "x",
+          "1200"
+        ],
+        [
+          "B",
+          "y",
+          "1350"
+        ]
+      ],
+      "notes": [
+        "源表共 3 行，按上限只导入前 2 行"
+      ]
+    },
+    "report.docx": {
+      "fixtureSha256": "6ea86cbb4f4c99a7e2b202ab67d6da5e8837abe7f8845eb3d1c20536cdd21ba3",
+      "format": "docx",
+      "encoding": null,
+      "sheet": "第 1 张表",
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 3,
+      "columnTypes": [
+        "text",
+        "number",
+        "text"
+      ],
+      "columns": [
+        "门店",
+        "销售额",
+        "备注"
+      ],
+      "rows": [
+        [
+          "东店",
+          "2710",
+          "含|竖线"
+        ],
+        [
+          "西店",
+          "1740",
+          "\"引号\""
+        ],
+        [
+          "合计",
+          "4450",
+          ""
+        ]
+      ],
+      "notes": []
+    },
+    "report.xlsx": {
+      "fixtureSha256": "a2820c124b7f23c4e3b8fe222f8261da9831f53d582a031d0aa7bf6352079a2b",
+      "format": "xlsx",
+      "encoding": null,
+      "sheet": "报告",
+      "sheetNames": [
+        "报告",
+        "数据"
+      ],
+      "truncated": false,
+      "totalRows": 19,
+      "columnTypes": [
+        "text"
+      ],
+      "columns": [
+        "# 真机回归样本分析报告"
+      ],
+      "rows": [
+        [
+          "## 概览"
+        ],
+        [
+          "数据集「真机回归样本」共 **4 行**，这份报告由本仓事实账本直接给出，未经模型撰写。"
+        ],
+        [
+          "第二段：带 `行内代码`、数字 2710.0 与中文标点，用来看段落合并与转义。"
+        ],
+        [
+          "## 关键数字"
+        ],
+        [
+          "- 东店 = 2710.0（2 行）"
+        ],
+        [
+          "- 西店 = 1740.0（2 行）"
+        ],
+        [
+          "### 取值口径"
+        ],
+        [
+          "1. 先按门店分组，再对销售额求和"
+        ],
+        [
+          "2. 空单元格不参与求和"
+        ],
+        [
+          "> 口径：分组聚合来自事实账本，逐条可回溯。"
+        ],
+        [
+          "---"
+        ],
+        [
+          "## 明细表"
+        ],
+        [
+          "| 门店 | 销售额 | 备注 |"
+        ],
+        [
+          "| --- | --- | --- |"
+        ],
+        [
+          "| 东店 | 2710 | 含\\|竖线 |"
+        ],
+        [
+          "| 西店 | 1740 | \"引号\" |"
+        ],
+        [
+          "| 合计 | 4450 |  |"
+        ],
+        [
+          "## 是否走过模型"
+        ],
+        [
+          "这一轮没有选择模型通道，因此没有模型结论。"
+        ]
+      ],
+      "notes": []
+    },
+    "simple.json": {
+      "fixtureSha256": "c6265404335367e66a671d03205afb123f71c6840624fb64884811554c379f37",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": true,
+      "totalRows": 5,
+      "columnTypes": [
+        "text"
+      ],
+      "columns": [
+        "值"
+      ],
+      "rows": [
+        [
+          "A店"
+        ],
+        [
+          "1200"
+        ],
+        [
+          "true"
+        ],
+        [
+          "x,y"
+        ]
+      ],
+      "notes": [
+        "JSON 顶层是简单值数组，已按单列「值」导入",
+        "源表共 5 行，按上限只导入前 4 行"
+      ]
+    },
+    "spanned.html": {
+      "fixtureSha256": "37e0b78046ac5df654442164c32b3f3034756d5dafd4c4e034fd5caaf8607fe4",
+      "format": "html",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "text",
+        "number",
+        "number"
+      ],
+      "columns": [
+        "合并头",
+        "合并头_2",
+        "额"
+      ],
+      "rows": [
+        [
+          "A",
+          "1",
+          "2"
+        ],
+        [
+          "B",
+          "3",
+          "4"
+        ]
+      ],
+      "notes": [
+        "表格含纵向合并单元格（rowspan），已按左上角值展开，合并区域内的后续行可能错位"
+      ]
+    },
+    "twodash.md": {
+      "error": "Markdown 里没有管道表（| 列 | 列 | 加一行 |---|---|）",
+      "fixtureSha256": "0422053a7218205d88fad6f78eadb1365fca923e2f9b14b64c7124e4bbda1e7c"
+    },
+    "unknown.xyz": {
+      "error": "暂不支持 .xyz 格式。支持：csv / tsv / txt、json、xlsx / xlsm、ods / fods、docx、html / htm、md / markdown",
+      "fixtureSha256": "20d3e8f5c89e82311d66b7a8153099970545b773837cb256f34f66c448ab0e36"
+    },
+    "utf16le.csv": {
+      "fixtureSha256": "dcdc8e65be345b52d18bcd785758ce1b0acc98fe31fbbcdea6d3164087375452",
+      "format": "csv",
+      "encoding": "utf-16le",
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 3,
+      "columnTypes": [
+        "text",
+        "text",
+        "number",
+        "text"
+      ],
+      "columns": [
+        "门店",
+        "月份",
+        "销售额",
+        "品类"
+      ],
+      "rows": [
+        [
+          "A店",
+          "2026-01",
+          "1200",
+          "零食"
+        ],
+        [
+          "B店",
+          "2026-01",
+          "1,350",
+          "饮料"
+        ],
+        [
+          "A店",
+          "2026-02",
+          "980",
+          "零食"
+        ]
+      ],
+      "notes": [
+        "文件按 utf-16le 解码（不是 UTF-8）"
+      ]
+    },
+    "wrapped.json": {
+      "fixtureSha256": "50dc0437ebace55d9d03c38241ef4c05e76c5009bb17d2172d28573961d34a80",
+      "format": "json",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columnTypes": [
+        "number",
+        "text",
+        "text"
+      ],
+      "columns": [
+        "a",
+        "b",
+        "c"
+      ],
+      "rows": [
+        [
+          "1",
+          "x",
+          ""
+        ],
+        [
+          "2",
+          "",
+          "y"
+        ]
+      ],
+      "notes": [
+        "从包裹字段 records 里取数组"
+      ]
+    },
+    "ragged.xlsx": {
+      "fixtureSha256": "d2384984c5814313a614f2b4e0f418b9f534f50d4d609a0e2f38c2d8012c0212",
+      "format": "xlsx",
+      "encoding": null,
+      "sheet": null,
+      "sheetNames": null,
+      "truncated": false,
+      "totalRows": 2,
+      "columns": [
+        "门店",
+        "销售额",
+        "列3",
+        "列4"
+      ],
+      "rows": [
+        [
+          "门店",
+          "1200",
+          "1350",
+          "980"
+        ],
+        [
+          "门店",
+          "777",
+          "",
+          ""
+        ]
+      ],
+      "notes": []
+    }
+  }
+}

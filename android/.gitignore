@@ -1,0 +1,28 @@
+# 构建产物与历史运行时下载物（make-payload.mjs / gradle 的输出不入库；
+# runtime/ 是批 CU 前的 Node 运行时树，已退役、留盘作可回收归档）
+runtime/
+deb-cache/
+deb-cache-x86_64/
+deb-extract-x86_64/
+build/
+dist/
+.gradle/
+.kotlin/
+artifacts/
+
+# 模拟器（D3-D-037）：拉下来的 Termux 索引、回归日志、手机档案都是本机物
+emulator/termux-x86_64/
+emulator/runs/
+emulator/phone-profile/
+emulator/*.log
+
+# 随包资产（make-payload.mjs 生成，不入库）
+# 缺了就跑：node android/make-payload.mjs
+# 批 CU：app.zip / node.zip / payload-version.txt 三条规则随那三样资产一起退役。
+app/src/main/assets/DataInsight.capability.json
+# 随包的只读构建证据（EX-12 第 4 步）：它是生成物，且哈希的是别的目录，不入库
+# 它的 sidecar（<apk 名>.build-info.json）住在上面已忽略的 artifacts/ 里
+app/src/main/assets/build-info.json
+# 4.2 正式签名：keystore 与口令只在本机，不入库
+release.keystore
+release-keystore.properties

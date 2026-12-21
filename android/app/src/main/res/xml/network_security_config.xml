@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 9 起 targetSdk>=28 的 cleartext 默认关闭；本应用只需要与**本机回环**上的
+  Node 引擎通信（http://127.0.0.1:7788，服务只监听 localhost）。原口径是全局
+  usesCleartextTraffic=true——那等于允许客户端对任意域名发明文请求，而本应用没有任何
+  外网 HTTP 调用。这里把明文收紧到回环两个主机名：功能不变，攻击面只剩本机进程。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

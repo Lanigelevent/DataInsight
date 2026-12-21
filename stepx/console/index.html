@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F2F2F7" />
+    <title>DataInsight · 宿主控制台</title>
+    <meta name="description" content="DataInsight 宿主的能力控制台：发现能力、填参执行、核对口径。" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#workbench">跳到主工作区</a>
+
+    <header class="topbar">
+      <div class="topbar__brand">
+        <span class="topbar__mark" aria-hidden="true">DI</span>
+        <div>
+          <h1 class="topbar__title">宿主控制台</h1>
+          <p class="topbar__sub">DataInsight · 能力发现 → 执行 → 核对口径</p>
+        </div>
+      </div>
+
+      <div class="topbar__state" role="status" aria-live="polite">
+        <span class="chip chip--muted" id="stateAbilities">能力加载中…</span>
+        <span class="chip chip--dataset" id="stateDataset" hidden>
+          <span id="stateDatasetLabel"></span><code id="stateDatasetId"></code>
+          <span class="chip__note" id="stateDatasetNote"></span>
+          <button type="button" class="chip__action" id="btnForgetDataset" title="清空当前数据集">清除</button>
+        </span>
+        <!-- 存储实况胶囊：内容全部由 status.js 判据 + hints.js 文案生成，空着就是"没什么要说"，
+             不是"还没加载"（加载失败会由判据给出「状态未知」那颗胶囊）。 -->
+        <span class="chipgroup" id="stateStore"></span>
+      </div>
+
+      <div class="topbar__actions">
+        <button type="button" class="btn btn--ghost" id="btnLoadSample">载入示例数据</button>
+      </div>
+    </header>
+
+    <main class="workbench" id="workbench">
+      <!-- 窄屏单栏切换条：默认藏在 CSS 里（宽屏 display:none），只在工作区渲染成一列时出现。
+           按钮由 app.js 按 CONSOLE_PANES 生成（与动线、状态胶囊同一口径：文案只有一个来源），
+           `hidden` 也由它摘掉；声明不成立时它就该一直是 hidden——
+           于是窄屏也保持下面三块面板原来的三行堆叠，降级路径就是现状而不是一片空白。
+           面板本体一行不动：这里只决定"同一时刻看哪一块"。 -->
+      <div class="panes" id="paneSwitch" role="group" aria-label="切换面板" hidden></div>
+
+      <!-- ───────────── 左：能力目录 ───────────── -->
+      <aside class="panel panel--catalog" aria-labelledby="catalogTitle">
+        <div class="panel__head">
+          <h2 id="catalogTitle">能力目录</h2>
+          <span class="panel__hint">先发现，再执行</span>
+        </div>
+        <div class="panel__body">
+          <label class="field">
+            <span class="field__label">搜索能力</span>
+            <input
+              type="search"
+              id="searchInput"
+              class="input"
+              placeholder="例如：交叉 / 溯源 / 筛选"
+              autocomplete="off"
+              aria-describedby="searchHint"
+            />
+            <span class="field__hint" id="searchHint">按方法名、描述或发现词匹配</span>
+          </label>
+          <ul class="caplist" id="capList" aria-label="能力列表"></ul>
+          <p class="empty" id="capEmpty" hidden>没有匹配的能力。换个关键词试试。</p>
+        </div>
+      </aside>
+
+      <!-- ───────────── 中：参数与执行 ───────────── -->
+      <section class="panel panel--form" aria-labelledby="formTitle">
+        <div class="panel__head">
+          <h2 id="formTitle">选择一个能力</h2>
+          <span class="panel__hint" id="formMethod"></span>
+        </div>
+        <div class="panel__body">
+          <p class="placeholder" id="formPlaceholder">
+            左侧挑一个能力，这里会按它的参数声明自动生成表单。<br />
+            新增能力无需改前端——表单由能力声明（inputSchema）驱动。
+          </p>
+
+          <form id="execForm" hidden novalidate>
+            <details class="ability-desc" id="abilityDescWrap">
+              <summary class="ability-desc__summary">能力说明</summary>
+              <p class="ability-desc__body" id="abilityDesc"></p>
+            </details>
+            <div id="paramFields" class="fields"></div>
+            <div class="execbar">
+              <button type="submit" class="btn btn--primary" id="btnExec">执行</button>
+              <button type="button" class="btn btn--ghost" id="btnReset">重置参数</button>
+              <span class="execbar__status" id="execStatus" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ───────────── 右：结果 ───────────── -->
+      <section class="panel panel--result" aria-labelledby="resultTitle">
+        <div class="panel__head">
+          <h2 id="resultTitle">结果</h2>
+          <div class="panel__tools">
+            <button type="button" class="btn btn--tiny" id="btnCopy" disabled>复制 JSON</button>
+          </div>
+        </div>
+        <div class="panel__body">
+          <p class="placeholder" id="resultPlaceholder">执行后这里显示结果、口径与错误。</p>
+
+          <div id="errorBox" class="errorbox" role="alert" aria-live="assertive" hidden>
+            <p class="errorbox__title">调用失败</p>
+            <p class="errorbox__msg" id="errorMsg"></p>
+          </div>
+
+          <div id="resultBox" hidden>
+            <div class="caliber" id="caliberBox" hidden>
+              <p class="caliber__title">口径</p>
+              <p class="caliber__text" id="caliberText"></p>
+            </div>
+            <!-- 证据行回查：结果里只要有一组原始行号，这里就出现动作与展开面板（形状驱动，不是按能力名特判） -->
+            <div class="evidence" id="evidenceBox" hidden></div>
+            <div class="evidence__panel" id="evidencePanel" role="region" aria-live="polite" aria-labelledby="evidenceTitle" hidden></div>
+            <div class="result__meta" id="resultMeta"></div>
+            <div class="tabs" role="tablist" aria-label="结果视图">
+              <button type="button" role="tab" id="tabChart" class="tab" aria-selected="false" aria-controls="viewChart" tabindex="-1" hidden>图形</button>
+              <button type="button" role="tab" id="tabTable" class="tab" aria-selected="true" aria-controls="viewTable" tabindex="0">表格</button>
+              <button type="button" role="tab" id="tabJson" class="tab" aria-selected="false" aria-controls="viewJson" tabindex="-1">JSON</button>
+            </div>
+            <div id="viewChart" role="tabpanel" aria-labelledby="tabChart" class="view" hidden></div>
+            <div id="viewTable" role="tabpanel" aria-labelledby="tabTable" class="view"></div>
+            <div id="viewJson" role="tabpanel" aria-labelledby="tabJson" class="view" hidden>
+              <pre class="code" id="jsonView"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ───────────── 底：分析动线 ───────────── -->
+    <nav class="workflow" aria-label="分析动线">
+      <span class="workflow__label">动线</span>
+      <ol class="workflow__steps" id="workflowSteps"></ol>
+    </nav>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="./hints.js"></script>
+    <script src="./text.js"></script>
+    <script src="./chart.js"></script>
+    <script src="./table.js"></script>
+    <script src="./table-page.js"></script>
+    <script src="./sort.js"></script>
+    <script src="./adopt.js"></script>
+    <script src="./remove.js"></script>
+    <script src="./status.js"></script>
+    <script src="./panes.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

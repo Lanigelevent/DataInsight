@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标（API 26+）：背景是渐变底板、前景是那组 3D 柱 + 火花，单色层给 Android 13+ 的主题图标。
+     几何取自 build/icon3d.py（108 viewport，全部落在中心 r=36 的安全圆内）；位图 432×432 是
+     108dp@xxxhdpi 的推荐像素。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+    <monochrome android:drawable="@drawable/ic_launcher_mono" />
+</adaptive-icon>

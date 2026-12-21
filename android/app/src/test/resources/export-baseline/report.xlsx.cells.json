@@ -1,0 +1,32 @@
+{
+  "entries": [
+    {
+      "name": "[Content_Types].xml",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types><Default><Default><Override><Override><Override><Override></Types>"
+    },
+    {
+      "name": "_rels/.rels",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships><Relationship></Relationships>"
+    },
+    {
+      "name": "xl/workbook.xml",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><workbook><sheets><sheet><sheet></sheets></workbook>"
+    },
+    {
+      "name": "xl/_rels/workbook.xml.rels",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships><Relationship><Relationship><Relationship></Relationships>"
+    },
+    {
+      "name": "xl/styles.xml",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet><fonts><font><sz><name></font><font><b><sz><name></font><font><b><sz><name></font></fonts><fills><fill><patternFill></fill><fill><patternFill></fill></fills><borders><border><left><right><top><bottom><diagonal></border></borders><cellStyleXfs><xf></cellStyleXfs><cellXfs><xf><xf><xf></cellXfs><cellStyles><cellStyle></cellStyles></styleSheet>"
+    },
+    {
+      "name": "xl/worksheets/sheet1.xml",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet><sheetViews><sheetView></sheetViews><cols><col></cols><sheetData><row><c><is><t># 真机回归样本分析报告</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>## 概览</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>数据集「真机回归样本」共 **4 行**，这份报告由本仓事实账本直接给出，未经模型撰写。</t></is></c></row><row><c><is><t>第二段：带 `行内代码`、数字 2710.0 与中文标点，用来看段落合并与转义。</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>## 关键数字</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>- 东店 = 2710.0（2 行）</t></is></c></row><row><c><is><t>- 西店 = 1740.0（2 行）</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>### 取值口径</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>1. 先按门店分组，再对销售额求和</t></is></c></row><row><c><is><t>2. 空单元格不参与求和</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>&gt; 口径：分组聚合来自事实账本，逐条可回溯。</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>---</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>## 明细表</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>| 门店 | 销售额 | 备注 |</t></is></c></row><row><c><is><t>| --- | --- | --- |</t></is></c></row><row><c><is><t>| 东店 | 2710 | 含\\|竖线 |</t></is></c></row><row><c><is><t>| 西店 | 1740 | &quot;引号&quot; |</t></is></c></row><row><c><is><t>| 合计 | 4450 |  |</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>## 是否走过模型</t></is></c></row><row><c><is><t></t></is></c></row><row><c><is><t>这一轮没有选择模型通道，因此没有模型结论。</t></is></c></row><row><c><is><t></t></is></c></row></sheetData></worksheet>"
+    },
+    {
+      "name": "xl/worksheets/sheet2.xml",
+      "cellView": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet><sheetViews><sheetView><pane></sheetView></sheetViews><cols><col><col><col></cols><sheetData><row><c><is><t>门店</t></is></c><c><is><t>销售额</t></is></c><c><is><t>备注</t></is></c></row><row><c><is><t>东店</t></is></c><c><v>2710</v></c><c><is><t>含,逗号</t></is></c></row><row><c><is><t>西店</t></is></c><c><v>1740</v></c><c><is><t>含&quot;引号&quot;</t></is></c></row><row><c><is><t>南店</t></is></c><c><v>1,205.5</v></c><c><is><t></t></is></c></row><row><c><is><t>北店</t></is></c><c><v>88%</v></c><c><is><t>换行\n第二行</t></is></c></row></sheetData></worksheet>"
+    }
+  ]
+}

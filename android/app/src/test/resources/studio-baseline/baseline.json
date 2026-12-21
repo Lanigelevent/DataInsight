@@ -1,0 +1,611 @@
+{
+  "meta": {
+    "generator": "android/studio-baseline-build.mjs + stepx/lib/studio-login.js（期望值是跑出来的，不是手写的）",
+    "takenAt": "2026-11-11T09:05:20.997Z",
+    "engineSha256": "f3e1795018e6e1940d9638d3b4c160f714f2ca5117da8be317cdb87dec28533b",
+    "caseCount": 32,
+    "groups": [
+      "A-账号",
+      "B-发码",
+      "C-登录",
+      "D-粘贴",
+      "E-配置",
+      "F-出访边界"
+    ],
+    "canonRules": [
+      "savedAt（非空串）→ <ts>",
+      "device_id（非空串）→ <device>",
+      "请 \\d+ 秒后再试 → 请 <wait> 秒后再试",
+      "127\\.0\\.0\\.1:\\d+ → 127.0.0.1:<port>",
+      "原因码 [A-Z][A-Z0-9_-]* → 原因码 <code>"
+    ]
+  },
+  "cases": [
+    {
+      "id": "account-normalize",
+      "group": "A-账号",
+      "reading": {
+        "bare": "0086:13800138000",
+        "already": "0086:13800138000",
+        "plus": "0086:13800138000",
+        "short": "12345",
+        "empty": "",
+        "defaultCy": "0086:13800138000"
+      }
+    },
+    {
+      "id": "send-ok",
+      "group": "B-发码",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "sent": true,
+          "account": "…8000",
+          "cooldownMs": 60000,
+          "note": "验证码由 Step Studio 的登录服务下发；收不到请检查号码或稍后重试"
+        }
+      },
+      "evidence": {
+        "fields": {
+          "login_account": "0086:13800138000",
+          "account_belong": "stepos",
+          "vcode_type": "21",
+          "validate_code_type": "phone_code_validate",
+          "device_id": "<device>",
+          "geetest_version": "4",
+          "lang": "zh_CN"
+        }
+      }
+    },
+    {
+      "id": "send-empty-phone",
+      "group": "B-发码",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "请输入手机号（大陆手机号 11 位，或带区号的 00xx:号码）",
+        "result": null
+      }
+    },
+    {
+      "id": "send-cooldown",
+      "group": "B-发码",
+      "reading": {
+        "first": {
+          "ok": true,
+          "code": null,
+          "error": null,
+          "result": {
+            "sent": true,
+            "account": "…8000",
+            "cooldownMs": 60000,
+            "note": "验证码由 Step Studio 的登录服务下发；收不到请检查号码或稍后重试"
+          }
+        },
+        "second": {
+          "ok": false,
+          "code": "invalid_params",
+          "error": "验证码已发送：请 <wait> 秒后再试",
+          "result": null
+        }
+      }
+    },
+    {
+      "id": "send-captcha",
+      "group": "B-发码",
+      "reading": {
+        "ok": false,
+        "code": "needs_login",
+        "error": "验证码发送需要图形验证码：应用内暂不支持人机校验，请在电脑浏览器登录 Step Studio 后复制 cookie，回到设置里用「粘贴登录态」",
+        "result": null
+      }
+    },
+    {
+      "id": "send-server-fail",
+      "group": "B-发码",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "验证码发送失败：短信发送失败",
+        "result": null
+      }
+    },
+    {
+      "id": "send-timeout",
+      "group": "B-发码",
+      "reading": {
+        "ok": false,
+        "code": "model_unavailable",
+        "error": "连不上 Step Studio 登录服务：请求超时",
+        "result": null
+      }
+    },
+    {
+      "id": "send-body-too-large",
+      "group": "B-发码",
+      "reading": {
+        "ok": false,
+        "code": "model_unavailable",
+        "error": "连不上 Step Studio 登录服务：响应过大",
+        "result": null
+      }
+    },
+    {
+      "id": "login-ok",
+      "group": "C-登录",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "enabled": false,
+          "ready": true,
+          "mode": "off",
+          "model": "",
+          "source": "sms",
+          "savedAt": "<ts>",
+          "verifiedStudio": true,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true,
+          "verification": {
+            "loginHost": true,
+            "studio": true
+          },
+          "note": "登录成功，Studio 接口已接受该登录态"
+        }
+      },
+      "evidence": {
+        "fields": {
+          "account": "0086:13800138000",
+          "vcode": "123456",
+          "sid": "unionlogin",
+          "service": "ucweb",
+          "account_belong": "stepos",
+          "validate_code_type": "phone_code_validate",
+          "device_id": "<device>",
+          "device_token": "",
+          "lang": "zh_CN"
+        }
+      }
+    },
+    {
+      "id": "login-bad-code",
+      "group": "C-登录",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "登录失败：验证码错误",
+        "result": null
+      }
+    },
+    {
+      "id": "login-code-format",
+      "group": "C-登录",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "验证码应为 4–6 位数字",
+        "result": null
+      }
+    },
+    {
+      "id": "login-no-cookie",
+      "group": "C-登录",
+      "reading": {
+        "ok": false,
+        "code": "needs_login",
+        "error": "登录接口返回成功，但没有拿到会话 cookie（请改用「粘贴登录态」）",
+        "result": null
+      },
+      "evidence": {
+        "sessionWritten": false
+      }
+    },
+    {
+      "id": "login-attempts-exhausted",
+      "group": "C-登录",
+      "reading": {
+        "seventh": {
+          "ok": false,
+          "code": "invalid_params",
+          "error": "尝试次数过多：请 10 分钟后再试，或改用「粘贴登录态」",
+          "result": null
+        },
+        "codesBefore": [
+          "invalid_params",
+          "invalid_params",
+          "invalid_params",
+          "invalid_params",
+          "invalid_params",
+          "invalid_params"
+        ]
+      }
+    },
+    {
+      "id": "paste-empty",
+      "group": "D-粘贴",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "粘贴的登录态为空或形态不对（不能含换行，长度不超过 8KB）",
+        "result": null
+      }
+    },
+    {
+      "id": "paste-malformed",
+      "group": "D-粘贴",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "粘贴内容不像 cookie：应形如「name=value; name2=value2」",
+        "result": null
+      }
+    },
+    {
+      "id": "paste-rejected-401",
+      "group": "D-粘贴",
+      "reading": {
+        "ok": false,
+        "code": "needs_login",
+        "error": "Studio 接口不接受这枚登录态（401）：可能已过期或复制不完整。请在电脑浏览器重新登录 studio.stepx.com 后，复制整条 Cookie 再粘贴",
+        "result": null
+      }
+    },
+    {
+      "id": "paste-ok",
+      "group": "D-粘贴",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "enabled": false,
+          "ready": true,
+          "mode": "off",
+          "model": "",
+          "source": "paste",
+          "savedAt": "<ts>",
+          "verifiedStudio": true,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true,
+          "verification": {
+            "loginHost": true,
+            "studio": true
+          },
+          "note": "登录态已被 Studio 接口接受"
+        }
+      }
+    },
+    {
+      "id": "paste-unknown",
+      "group": "D-粘贴",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "enabled": false,
+          "ready": true,
+          "mode": "off",
+          "model": "",
+          "source": "paste",
+          "savedAt": "<ts>",
+          "verifiedStudio": null,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true,
+          "verification": {
+            "loginHost": true,
+            "studio": "unknown"
+          },
+          "note": "登录态已保存，但 Studio 接口这次没回话（网络原因）；分析时若提示模型不可用，请重新粘贴"
+        }
+      }
+    },
+    {
+      "id": "paste-host-unconfirmed",
+      "group": "D-粘贴",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "enabled": false,
+          "ready": true,
+          "mode": "off",
+          "model": "",
+          "source": "paste",
+          "savedAt": "<ts>",
+          "verifiedStudio": true,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true,
+          "verification": {
+            "loginHost": false,
+            "studio": true
+          },
+          "note": "登录态已被 Studio 接口接受"
+        }
+      }
+    },
+    {
+      "id": "toggle-bad-enabled",
+      "group": "E-配置",
+      "reading": {
+        "ok": false,
+        "code": "invalid_params",
+        "error": "enabled 必须是布尔值",
+        "result": null
+      }
+    },
+    {
+      "id": "toggle-ok",
+      "group": "E-配置",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "enabled": true,
+          "ready": false,
+          "mode": "studio",
+          "model": "auto",
+          "source": "",
+          "savedAt": "",
+          "verifiedStudio": null,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true
+        }
+      }
+    },
+    {
+      "id": "models-site",
+      "group": "E-配置",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "models": [
+            {
+              "id": "auto",
+              "name": "Auto",
+              "isDefault": true
+            },
+            {
+              "id": "step-5-preview",
+              "name": "Step 5 Preview",
+              "isDefault": false
+            }
+          ],
+          "source": "site",
+          "note": ""
+        }
+      }
+    },
+    {
+      "id": "models-fallback",
+      "group": "E-配置",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "models": [
+            {
+              "id": "auto",
+              "name": "Auto",
+              "isDefault": true
+            },
+            {
+              "id": "step-5-preview",
+              "name": "Step 5 Preview",
+              "isDefault": false
+            },
+            {
+              "id": "deepseek-flash[1m]",
+              "name": "DeepSeek V4.1 Flash",
+              "isDefault": false
+            }
+          ],
+          "source": "fallback",
+          "note": "这次没拿到站点模型目录（已用内置兜底清单）；登录后可在分析时直接使用"
+        }
+      }
+    },
+    {
+      "id": "status-zero-leak",
+      "group": "E-配置",
+      "reading": {
+        "status": {
+          "enabled": false,
+          "ready": true,
+          "mode": "off",
+          "model": "",
+          "source": "paste",
+          "savedAt": "<ts>",
+          "verifiedStudio": true,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true
+        },
+        "leaksCookie": false,
+        "leaksPath": false,
+        "fields": [
+          "canPersist",
+          "configProblem",
+          "enabled",
+          "mode",
+          "model",
+          "ready",
+          "savedAt",
+          "sessionProblem",
+          "source",
+          "verifiedStudio"
+        ]
+      }
+    },
+    {
+      "id": "logout-ok",
+      "group": "E-配置",
+      "reading": {
+        "shape": {
+          "ok": true,
+          "code": null,
+          "error": null,
+          "result": {
+            "enabled": false,
+            "ready": false,
+            "mode": "off",
+            "model": "",
+            "source": "",
+            "savedAt": "",
+            "verifiedStudio": null,
+            "configProblem": "",
+            "sessionProblem": "",
+            "canPersist": true
+          }
+        },
+        "sessionExistedBefore": true,
+        "sessionFileStillThere": false
+      }
+    },
+    {
+      "id": "logout-undeletable",
+      "group": "E-配置",
+      "reading": {
+        "shape": {
+          "ok": false,
+          "code": "capability_failed",
+          "error": "退出登录没生效：会话文件删不掉（原因码 <code>），登录态仍在应用私有目录里，模型调用可能还会用上它。请关闭正在占用该文件的窗口后重试",
+          "result": null
+        },
+        "sessionStillThere": true
+      }
+    },
+    {
+      "id": "ex09-form-cross-origin",
+      "group": "F-出访边界",
+      "reading": {
+        "ok": false,
+        "code": "needs_login",
+        "error": "Step Studio 登录服务把请求重定向到了未配置的地址：为守住凭据，应用不跟随该跳转。请重试；若持续如此，请在电脑浏览器登录 studio.stepx.com 后用「粘贴登录态」",
+        "result": null
+      },
+      "evidence": {
+        "trapRequests": 0,
+        "trapSawCookie": false
+      }
+    },
+    {
+      "id": "ex09-session-cross-origin",
+      "group": "F-出访边界",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "models": [
+            {
+              "id": "auto",
+              "name": "Auto",
+              "isDefault": true
+            },
+            {
+              "id": "step-5-preview",
+              "name": "Step 5 Preview",
+              "isDefault": false
+            },
+            {
+              "id": "deepseek-flash[1m]",
+              "name": "DeepSeek V4.1 Flash",
+              "isDefault": false
+            }
+          ],
+          "source": "fallback",
+          "note": "这次没拿到站点模型目录（已用内置兜底清单）；登录后可在分析时直接使用"
+        }
+      },
+      "evidence": {
+        "trapRequests": 0
+      }
+    },
+    {
+      "id": "ex09-plain-http",
+      "group": "F-出访边界",
+      "reading": {
+        "ok": false,
+        "code": "capability_failed",
+        "error": "Step Studio 的登录地址是明文 HTTP：手机号与登录态不会发往非本机地址。请检查登录主机配置（只允许 https，或 127.0.0.1/localhost 的调试地址）",
+        "result": null
+      },
+      "evidence": {
+        "mockSends": 0
+      }
+    },
+    {
+      "id": "ex09-poison-not-persisted",
+      "group": "F-出访边界",
+      "reading": {
+        "shape": {
+          "ok": false,
+          "code": "needs_login",
+          "error": "Step Studio 登录服务把请求重定向到了未配置的地址：为守住凭据，应用不跟随该跳转。请重试；若持续如此，请在电脑浏览器登录 studio.stepx.com 后用「粘贴登录态」",
+          "result": null
+        },
+        "sessionHasPoison": false
+      },
+      "evidence": {
+        "trapRequests": 0
+      }
+    },
+    {
+      "id": "ex09-same-origin-307-replay",
+      "group": "F-出访边界",
+      "reading": {
+        "ok": true,
+        "code": null,
+        "error": null,
+        "result": {
+          "enabled": false,
+          "ready": true,
+          "mode": "off",
+          "model": "",
+          "source": "sms",
+          "savedAt": "<ts>",
+          "verifiedStudio": true,
+          "configProblem": "",
+          "sessionProblem": "",
+          "canPersist": true,
+          "verification": {
+            "loginHost": true,
+            "studio": true
+          },
+          "note": "登录成功，Studio 接口已接受该登录态"
+        }
+      },
+      "evidence": {
+        "loginPosts": 1
+      }
+    },
+    {
+      "id": "ex09-form-307-cross-configured",
+      "group": "F-出访边界",
+      "reading": {
+        "ok": false,
+        "code": "needs_login",
+        "error": "Step Studio 登录服务把这张表单重定向到了另一个主机：手机号与验证码只回同源，应用不会跟着发。请重试；若持续如此，请在电脑浏览器登录 studio.stepx.com 后用「粘贴登录态」",
+        "result": null
+      },
+      "evidence": {
+        "siteLogins": 0,
+        "trapRequests": 0
+      }
+    }
+  ]
+}
