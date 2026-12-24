@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.LocalModelStore
+import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.agent.LocalModelDownloader
 import zcx.datainsight.platform.agent.LocalModelStatus
@@ -151,6 +152,14 @@ internal class LocalModelController(
                 state.update { it.copy(localModelError = failure.userMessage) }
                 return@launch
             }
+            val taskId = "LOCAL_MODEL:${spec.id}"
+            TaskCheckpoints.begin(
+                taskId = taskId,
+                workflow = "LOCAL_MODEL",
+                correlationId = spec.id,
+                stage = "download",
+                metadata = mapOf("modelId" to spec.id, "name" to spec.name),
+            )
             try {
                 /* 重下会改权重文件：常驻句柄先释放，不让旧映射与新字节同活。 */
                 withContext(Dispatchers.IO) { residentLocalLlm.release() }
@@ -165,6 +174,7 @@ internal class LocalModelController(
                 val outcome = runCatching {
                     withContext(Dispatchers.IO) {
                         var lastMb = -1L
+                        var lastLoggedBand = -1L
                         LocalModelDownloader(OkHttpClient(), app.assets::open) { done, total, path ->
                             val mb = done / MIB
                             if (mb != lastMb) {
@@ -173,6 +183,11 @@ internal class LocalModelController(
                                 val totalMb = total / MIB
                                 state.update {
                                     it.copy(localModelProgress = "$path · $mb/$totalMb MB（$pct%）")
+                                }
+                                val band = pct / 10
+                                if (band != lastLoggedBand) {
+                                    lastLoggedBand = band
+                                    TaskCheckpoints.stage(taskId, "download", done = done, total = total, title = path)
                                 }
                             }
                         }.download(spec, LocalModelStore.root(app))
@@ -189,6 +204,9 @@ internal class LocalModelController(
                         correlationId = spec.id,
                     )
                 }
+                if (error == null) {
+                    TaskCheckpoints.complete(taskId, metadata = mapOf("modelId" to spec.id))
+                }
                 val status = outcome.getOrNull() ?: withContext(Dispatchers.IO) { LocalModelStore.status(app) }
                 state.update {
                     it.copy(
@@ -201,6 +219,7 @@ internal class LocalModelController(
                 }
                 onSourcesChanged()
             } catch (e: CancellationException) {
+                TaskCheckpoints.cancel(taskId, stage = "download", reason = "用户取消下载")
                 state.update { it.copy(localModelBusy = false) }
                 throw e
             } catch (e: Exception) {

@@ -102,7 +102,10 @@ internal object AppRuntimeLog {
 
     fun initialize(context: Context) {
         store = RuntimeLogStore(File(context.filesDir, "logs"))
-        log("process_start", fields = mapOf("sdk" to android.os.Build.VERSION.SDK_INT))
+        log(
+            "process_start",
+            fields = mapOf("sdk" to android.os.Build.VERSION.SDK_INT, "pid" to android.os.Process.myPid()),
+        )
     }
 
     fun log(

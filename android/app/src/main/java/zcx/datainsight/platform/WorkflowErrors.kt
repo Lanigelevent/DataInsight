@@ -119,6 +119,7 @@ object WorkflowErrors {
             correlationId = correlationId,
             atMs = System.currentTimeMillis(),
         )
+        val activeTaskId = TaskCheckpoints.activeTaskId(workflow, correlationId)
         val payload = linkedMapOf<String, Any?>(
             "workflow" to workflow,
             "stage" to stage,
@@ -126,6 +127,7 @@ object WorkflowErrors {
             "retryable" to resolvedRetryable,
             "nextStep" to resolvedNext,
             "correlationId" to correlationId,
+            "taskId" to activeTaskId,
         ).apply { putAll(fields) }
         AppRuntimeLog.log(
             event = if (resolvedCode == "CANCELLED") "workflow_cancelled" else "workflow_error",
@@ -133,6 +135,14 @@ object WorkflowErrors {
             fields = payload,
             error = cause,
         )
+        if (resolvedCode == "CANCELLED") {
+            TaskCheckpoints.cancelActive(workflow, correlationId, stage, userMessage)
+        } else {
+            val failed = TaskCheckpoints.failActive(workflow, correlationId, resolvedCode, resolvedRetryable, userMessage, stage)
+            if (failed == null) {
+                TaskCheckpoints.recordFailure(workflow, correlationId, stage, resolvedCode, resolvedRetryable, userMessage)
+            }
+        }
         return failure
     }
 }

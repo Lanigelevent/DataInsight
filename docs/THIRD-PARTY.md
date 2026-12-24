@@ -8,7 +8,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
 > **复核期限**：2026-12-31（常用层 30 天；到期只提醒不阻断）
 > **主导模式**：参考
-> **上次复核**：2026-12-11
+> **上次复核**：2026-12-21
 > **维护规则**：新增/升级依赖或引入上游代码、语料时同批更新本表；移除时删行，不留死行。
 
 ## 1. 直接依赖与运行时依赖
@@ -36,11 +36,11 @@
 
 | 公开项目 | 仓库地址 | 引用类型 | 引用部分 | 本项目位置/用途 | 许可证 | 依据 |
 |---|---|---|---|---|---|---|
-| str-agent（同族第一方上游） | https://github.com/Lanigelevent/str-agent | 代码·数据 | `com.stragent.core.*`（csv/dataset/brief/report/ai/ports/review/interaction）与 `com.stragent.agent.plugin.*`；组合构建消费上游核心与插件 | `android/build/upstream-pin-context-v4`；base `c839043…`（str-agent 1.4.2）+ 八枚 DataInsight 补丁，pin `2bbce2a…`；补丁重建后生产文件与 v3 最终内容逐字一致 | Apache-2.0 | android/settings.gradle；upstream-pin.json；prepare-context-pin.mjs；android/patches/str-agent-*.patch |
+| str-agent（同族第一方上游） | https://github.com/Lanigelevent/str-agent | 代码·数据 | `com.stragent.core.*`（csv/dataset/brief/report/ai/ports/review/interaction）与 `com.stragent.agent.plugin.*`；组合构建消费上游核心与插件 | `android/build/upstream-pin-context-v4`；base `c839043…`（str-agent 1.4.2）+ 十一枚 DataInsight 补丁，pin `8d607fb…`；补丁重建后生产文件与 v3 最终内容逐字一致 | Apache-2.0 | android/settings.gradle；upstream-pin.json；prepare-context-pin.mjs；android/patches/str-agent-*.patch |
 | AOSP Android SDK / Build Tools | https://android.googlesource.com/platform/build/ | 运行时 | `android.jar`、资源编译、APK 打包、adb | 构建与设备轮 | Apache-2.0 | open-source-tracking:181；build-apk.ps1 |
 | Google ML Kit 文字识别（专有） | https://developers.google.com/ml-kit | 运行时 | text-recognition 16.0.1（捆绑模型） | 端侧 OCR（不计入开源表） | ML Kit 条款 | libs.versions.toml；open-source-tracking:188 |
 
-冻结 Web 的传递闭包未逐项审计（tracking §9 自述）；完整 canonical 地址与历史记录见 `records/archive-2026-12-03-doc-restructure/07-tasks/open-source-tracking.md`。
+冻结 Web 的传递闭包已于 2026-12-21 按 `web/package-lock.json` 逐项盘点：**251 个包**（MIT 207 / ISC 19 / Apache-2.0 13 / BSD 系 8 / 其他 3 / 无 license 字段 1），无强制 copyleft；完整清单见 `records/evidence/web-deps-2026-12-21/package-licenses.json`，审计记录见 `records/web-deps-audit-2026-12-21.md`。唯一无 license 字段的是 dev-only 私有 tarball `stepai-vite-config@0.1.0`。完整 canonical 地址与历史记录见 `records/archive-2026-12-03-doc-restructure/07-tasks/open-source-tracking.md`。
 
 ## 3. 仅参考设计 / 接口（无代码引入）
 
@@ -52,10 +52,11 @@
 
 | 项 | 现状 | 核实方法 |
 |---|---|---|
-| str-agent 公开地址 | 本仓记录为内网 SSH，README 指向 GitHub `Lanigelevent/str-agent` | 确认公开仓与 pin commit 一致；必要时更新 upstream-pin |
-| ML Kit 模型再分发 | 专有 SDK 捆绑模型随 APK | 查 ML Kit 条款；必要时改下载式 |
-| 冻结 Web 传递依赖 | tracking §9 明示未逐项审计 | 以 `web/package-lock.json` 生成清单后补登 |
-| 内部参考项目地址 | shudu/Plutrol/AMOO 无公开仓库 | 保持“仅参考”登记；如公开再补 URL |
+| str-agent 公开地址 | **已决策（2026-12-23）**：公开镜像 `Lanigelevent/DataInsight` **不分发** str-agent 本体（组合构建依赖，不入公开树），在 README/本表明确「str-agent 为外部 pin 依赖」；内部 `upstream-pin.json` 保持内网地址（`ssh://git@<内网 Gitea 主机>:222/zcx/str-agent.git`，分支 `datainsight-pin-2bbce2a`）；公开仓同步 pin 分支需跨仓单独授权，暂不执行 | 无需动作；跨仓推送若获授权再同步并更新本表与 upstream-pin.json |
+| ML Kit 模型再分发 | **已核对（2026-12-23）**：ML Kit Terms of Service（developers.google.cn/ml-kit/terms，2025-05-14 版）第 1 条将模型视为「相关软件」、第 2 条禁止逆向工程/提取源码；未发现对捆绑模型随 APK 再分发的明确禁止条款。捆绑库 `com.google.mlkit:text-recognition` 经 Google Maven 标准 AAR 分发 | 无需改下载式；侧载分发不违反条款 |
+| stepai-vite-config 私有 tarball | 冻结 Web dev 依赖 `0.1.0`；**联网核实（2026-12-24）**：无 npm registry 条目/公开检索无此包；制品由 TOS 直链分发（`ai-tos-external.tos-cn-shanghai.volces.com/…/stepai-vite-config-0.1.0.tgz`），包内 `package.json` `private:true`、无 `license` 字段、无 LICENSE 文件、README 未申明许可 ⇒ 无明示授权；不随 APK 分发、公开镜像不分发 `node_modules`，仅本地 dev 依赖 | 向平台/作者确认许可；若需分发本体则替换或移除 |
+
+内部参考项目（shudu / Plutrol / AMOO）目前无公开仓库，保持“仅参考、无代码引入”登记；如未来公开再补 URL。
 
 ## 5. 维护规则
 

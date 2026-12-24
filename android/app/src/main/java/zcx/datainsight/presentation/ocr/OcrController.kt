@@ -19,6 +19,7 @@ import zcx.datainsight.platform.OcrPreview
 import zcx.datainsight.platform.OcrRecognize
 import zcx.datainsight.platform.OcrRetention
 import zcx.datainsight.platform.OcrTable
+import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 
 internal class OcrController(
@@ -35,6 +36,7 @@ internal class OcrController(
             AppRuntimeLog.log("ocr_started", fields = mapOf("chinese" to chinese))
             stateFlow.update { it.copy(ocrBusy = true, ocrError = null, ocrNotice = "", ocrPreview = null) }
             var stored: String? = null
+            var taskId: String? = null
             var failure: String? = null
             try {
                 val title = Inbox.displayName(app, uri)
@@ -44,16 +46,15 @@ internal class OcrController(
                         ?: error("这个图片来源打不开（没有可读的输入流），请换一个文件管理器再试")
                     input.use { OcrImages.store(app, it, OcrImages.suggestedName(title), size) }
                 }
-                val (grid, rawText) = withContext(Dispatchers.IO) {
-                    val recognized = OcrRecognize.recognize(app, File(OcrImages.dir(app), stored!!), chinese)
-                    if (recognized.blocks.isEmpty()) error(OcrRecognize.EMPTY_NOTE)
-                    OcrTable.build(recognized.blocks) to recognized.fullText.trim()
-                }
-                stateFlow.update { it.copy(ocrPreview = OcrPreview.of(grid, stored!!, rawText)) }
-                AppRuntimeLog.log(
-                    "ocr_finished",
-                    fields = mapOf("chinese" to chinese, "rows" to grid.rows.size, "columns" to grid.columns, "ok" to true),
+                taskId = "OCR:$stored"
+                TaskCheckpoints.begin(
+                    taskId = taskId,
+                    workflow = "OCR",
+                    correlationId = stored,
+                    stage = "recognize",
+                    metadata = mapOf("source" to stored!!, "chinese" to chinese.toString()),
                 )
+                failure = recognizeStored(stored!!, chinese, taskId)
             } catch (e: CancellationException) {
                 AppRuntimeLog.log("ocr_cancelled", fields = mapOf("chinese" to chinese), error = e)
                 WorkflowErrors.report(
@@ -61,18 +62,92 @@ internal class OcrController(
                     stage = "recognize",
                     cause = e,
                     userMessage = "图片识别已取消",
+                    correlationId = stored,
                 )
                 throw e
             } catch (e: Exception) {
-                stored?.let { name ->
-                    withContext(Dispatchers.IO) { OcrImages.pruneNames(OcrImages.dir(app), listOf(name)) }
+                if (taskId == null) {
+                    stored?.let { name ->
+                        withContext(Dispatchers.IO) { OcrImages.pruneNames(OcrImages.dir(app), listOf(name)) }
+                    }
                 }
-                stored = null
                 val reported = WorkflowErrors.report(
                     workflow = "OCR",
                     stage = "recognize",
                     cause = e,
                     userMessage = e.message ?: "识别失败",
+                    correlationId = stored,
+                    fields = mapOf("chinese" to chinese),
+                )
+                failure = reported.userMessage
+                AppRuntimeLog.log("ocr_failed", level = "ERROR", fields = mapOf("chinese" to chinese), error = e)
+            }
+            stateFlow.update { it.copy(ocrBusy = false, ocrError = failure) }
+        }
+    }
+
+    private suspend fun recognizeStored(stored: String, chinese: Boolean, taskId: String): String? {
+        return try {
+            val (grid, rawText) = withContext(Dispatchers.IO) {
+                val recognized = OcrRecognize.recognize(app, File(OcrImages.dir(app), stored), chinese)
+                if (recognized.blocks.isEmpty()) error(OcrRecognize.EMPTY_NOTE)
+                OcrTable.build(recognized.blocks) to recognized.fullText.trim()
+            }
+            stateFlow.update { it.copy(ocrPreview = OcrPreview.of(grid, stored!!, rawText)) }
+            TaskCheckpoints.stage(taskId, "preview", title = "识别完成")
+            TaskCheckpoints.complete(taskId, metadata = mapOf("rows" to grid.rows.size.toString(), "columns" to grid.columns.toString()))
+            AppRuntimeLog.log(
+                "ocr_finished",
+                fields = mapOf("chinese" to chinese, "rows" to grid.rows.size, "columns" to grid.columns, "ok" to true),
+            )
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppRuntimeLog.log("ocr_failed", level = "ERROR", fields = mapOf("chinese" to chinese), error = e)
+            WorkflowErrors.report(
+                workflow = "OCR",
+                stage = "recognize",
+                cause = e,
+                userMessage = e.message ?: "识别失败",
+                correlationId = stored,
+                retryable = true,
+                fields = mapOf("chinese" to chinese),
+            ).userMessage
+        }
+    }
+
+    /** 从失败/中断的检查点续跑 OCR：识别源图已留在私有留存目录，不需要用户重新选图。 */
+    fun resumeOcr(taskId: String) {
+        if (stateFlow.value.ocrBusy) return
+        val checkpoint = TaskCheckpoints.find(taskId) ?: return
+        if (checkpoint.workflow != "OCR") return
+        val source = checkpoint.metadata["source"] ?: return
+        val chinese = checkpoint.metadata["chinese"]?.toBooleanStrictOrNull() ?: true
+        TaskCheckpoints.resume(taskId) ?: return
+        scope.launch {
+            stateFlow.update { it.copy(ocrBusy = true, ocrError = null, ocrNotice = "", ocrPreview = null) }
+            AppRuntimeLog.log("ocr_resumed", fields = mapOf("taskId" to taskId, "chinese" to chinese))
+            var failure: String? = null
+            try {
+                failure = recognizeStored(source, chinese, taskId)
+            } catch (e: CancellationException) {
+                AppRuntimeLog.log("ocr_cancelled", fields = mapOf("chinese" to chinese), error = e)
+                WorkflowErrors.report(
+                    workflow = "OCR",
+                    stage = "recognize",
+                    cause = e,
+                    userMessage = "图片识别已取消",
+                    correlationId = source,
+                )
+                throw e
+            } catch (e: Exception) {
+                val reported = WorkflowErrors.report(
+                    workflow = "OCR",
+                    stage = "recognize",
+                    cause = e,
+                    userMessage = e.message ?: "识别失败",
+                    correlationId = source,
                     fields = mapOf("chinese" to chinese),
                 )
                 failure = reported.userMessage

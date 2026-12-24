@@ -1,0 +1,89 @@
+From 8d607fb2f8667bc05b44007bde1075d5ce99c38f Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 24 Dec 2026 22:00:00 +0800
+Subject: [PATCH] perf(review): merge key-facts+conclusion sections,
+ MAX_SECTION_POINTS 36, semantic-review skip switch
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+第二刀（2026-12-24 用户拍板 A/D/C）：MAX_SECTION_POINTS 24->36；关键事实与数字 + 结论与疑点合并为一节（省 1 次 ~10.2K 字符 prefill）；semanticReview 增 System 属性 stragent.skip.semantic.review=1 时跳过并如实返回 failure 文案（仅确定性门禁）。
+---
+ .../com/stragent/core/ai/InsightPrompt.kt     |  5 +++
+ .../kotlin/com/stragent/core/ai/TextReview.kt | 32 +++++++++++--------
+ 2 files changed, 24 insertions(+), 13 deletions(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/InsightPrompt.kt b/core/src/main/kotlin/com/stragent/core/ai/InsightPrompt.kt
+index b1b7cb0..c3aa166 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/InsightPrompt.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/InsightPrompt.kt
+@@ -286,6 +286,11 @@ fun semanticReview(
+     maxTokens: Int = SEMANTIC_REVIEW_MAX_TOKENS,
+ ): SemanticReviewOutcome {
+     if (report.isBlank()) return SemanticReviewOutcome(failure = "报告为空，未送审")
++    /* DataInsight 2026-12-24 第二刀：本地模型通道可经应用系统属性跳过语义审查（省 1 次 LLM 调用 ≈4 分钟）；
++     * 仍如实返回 failure 文案（进 qualityNotes：「本稿仅通过确定性门禁，语义层未审」），不冒充审过。 */
++    if (System.getProperty("stragent.skip.semantic.review") == "1") {
++        return SemanticReviewOutcome(failure = "本地模型通道按应用配置跳过语义审查（仅确定性门禁）")
++    }
+     return try {
+         reviewIssuesWithRepair(llm, report, brief, model, maxTokens)
+     } catch (e: StepError) {
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index 6b2afe6..00c6e96 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -19,10 +19,8 @@ import com.stragent.core.verify.verifyReport
+ import java.util.concurrent.CountDownLatch
+ import java.util.concurrent.TimeUnit
+ 
+-/* DataInsight 2026-12-24：分节按要点数聚合的阈值 12→24——12 块/90 点的「内容要点」节从 10 节收到 ~4 节
+- * （少 6 次调用，每次不再重付 3.6K 字符的 system；真机 43.6 分钟全链量级估算 −3~4 分钟）。
+- * 质量口径不变：仍是「本章要点」+ 每章字数上限，只是每节覆盖更多要点。 */
+-private const val MAX_SECTION_POINTS = 24
++/* DataInsight 2026-12-24 第二刀：分节聚合阈值 24→36（叠加第一刀 12→24；内容要点节再少 1 节）。 */
++private const val MAX_SECTION_POINTS = 36
+ private const val MIN_SECTION_BODY_CHARS = 20
+ /** 综述分章撰写的有界并发：parts 按章槽位存，落盘与回调已串行化，单流约 ×1.6–2。 */
+ private const val REVIEW_CHAPTER_CONCURRENCY = 2
+@@ -231,20 +229,28 @@ internal fun generateTextReview(
+             val sectionChars = if (pts.isEmpty()) 0 else (ptsChars * ta(ptsChars)).toInt()
+             sections += Triple("内容要点（段 ${segs.first()}-${segs.last()}）", user, sectionChars) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+         }
++        /* DataInsight 2026-12-24 第二刀：把「关键事实与数字」+「结论与疑点」合并为一节（两节共用同一 gateBrief，
++         * 合并后只付 1 次 ~10.2K 字符 prefill，实测两节 prefill 140.5+124.2s → 合并 ~130s）。 */
++        val factsChars = (targetChars * w.facts).toInt()
++        val factsTarget = (factsChars * ta(factsChars)).toInt()
++        val conclusionRaw = (targetChars * w.conclusion).toInt()
++        val conclusionTarget = (conclusionRaw * ta(conclusionRaw)).toInt()
+         if (keyNumbers.isNotEmpty() || tableBrief.isNotEmpty()) {
+             val user = buildString {
+                 append(gateBrief)
+-                append("\n\n本章只写「关键事实与数字」部分：汇总材料中的关键数字与事实，") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-                append("每个数字标注出处（段 N 或表格）。") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++                append("\n\n本章把「关键事实与数字」与「结论与疑点」合并为一章：") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++                append("先写关键事实与数字（每个数字标注出处：段 N 或表格），再写结论与疑点") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++                append("（材料缺口（要点失败块：$failedChunks）如实写进「未答问题」）。") // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+             }
+-            val factsChars = (targetChars * w.facts).toInt()
+-            sections += Triple("关键事实与数字", user, (factsChars * ta(factsChars)).toInt()) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++            sections += Triple("关键事实与结论", user, factsTarget + conclusionTarget) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++        } else {
++            sections += Triple(
++                "结论与疑点", // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++                gateBrief + "\n\n本章只写「结论与疑点」部分；材料缺口（要点失败块：$failedChunks）如实写进「未答问题」。", // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
++                conclusionTarget,
++            )
+         }
+-        sections += Triple(
+-            "结论与疑点", // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-            gateBrief + "\n\n本章只写「结论与疑点」部分；材料缺口（要点失败块：$failedChunks）如实写进「未答问题」。", // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-            ((targetChars * w.conclusion).toInt().let { (it * ta(it)).toInt() }),
+-        )
++
+ 
+         // 断点续传：签名含骨架（标题@目标字数），任一章的输入变化都不会拿旧草稿硬拼。
+         val signature = reviewDraftId(
+-- 
+2.56.1.windows.1
+

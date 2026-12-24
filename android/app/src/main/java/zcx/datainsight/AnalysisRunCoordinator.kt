@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zcx.datainsight.platform.AppRuntimeLog
+import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.InProcessOutcome
 import zcx.datainsight.platform.RunContext
@@ -110,6 +111,19 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             host.state.update { it.copy(agentError = failure.userMessage) }
             return
         }
+        val taskId = "ANALYSIS:${context.tag.runId}"
+        TaskCheckpoints.begin(
+            taskId = taskId,
+            workflow = "ANALYSIS",
+            correlationId = datasetId,
+            stage = "prepare",
+            metadata = mapOf(
+                "datasetId" to datasetId,
+                "runId" to context.tag.runId.toString(),
+                "agentId" to context.agentId,
+                "reportMethod" to context.reportMethod,
+            ),
+        )
         host.scope.launch {
             /* 每轮开始：取消位复位 + 建一份正文流累积器。collector 定义在这一层而不是埋进
              * withContext 里面——detekt 的嵌套上限是 4 层，绕法不该靠抽一个没人用的函数。 */
@@ -150,6 +164,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             } catch (e: CancellationException) {
                 host.runIdentity.abandon(context.tag)
                 host.state.update { it.copy(agentRunning = false, agentProgress = null) }
+                TaskCheckpoints.cancel(taskId, "prepare", "用户停止分析")
                 throw e
             } catch (e: Exception) {
                 host.runIdentity.abandon(context.tag)
@@ -205,6 +220,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             )
             host.beginForegroundRun("正在分析 · ${summary.name}")
             RunTraceStore.begin(context.tag.runId.toString(), traceListener)
+            TaskCheckpoints.stage(taskId, "run", title = summary.name)
             val outcome = try {
                 withContext(Dispatchers.IO) {
                     host.analysisRunPort.run(
@@ -225,6 +241,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                     fields = mapOf("runId" to context.tag.runId, "datasetId" to datasetId, "elapsedMs" to System.currentTimeMillis() - runStartedAt),
                     error = e,
                 )
+                TaskCheckpoints.cancel(taskId, "run", "用户停止分析")
                 modelAction?.let { host.failModelAction(it, e) }
                 throw e
             } catch (e: Exception) {
@@ -269,6 +286,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
              * 取消位在中途没人有机会读到，所以只能在落地这一格认——与 Node 那路 `cancelled`
              * 不写报告、只写"已停止"同一口径。 */
             if (host.inProcessCanceled) {
+                TaskCheckpoints.cancel(taskId, "run", "用户停止分析")
                 modelAction?.let { host.failModelAction(it, IllegalStateException("CANCELLED")) }
                 host.runIdentity.settle(context.tag)
                 host.state.update {
@@ -306,6 +324,19 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                             agentStreamDamaged = false,
                         )
                     }
+                }
+            }
+            when (outcome) {
+                is InProcessOutcome.Narrated, is InProcessOutcome.Modelled -> {
+                    val reportError = host.state.value.agentError
+                    if (reportError == null) {
+                        TaskCheckpoints.complete(taskId, metadata = mapOf("runId" to context.tag.runId.toString()))
+                    } else {
+                        TaskCheckpoints.fail(taskId, "REPORT_PUBLISH_FAILED", true, reportError, "publish")
+                    }
+                }
+                is InProcessOutcome.Unavailable -> {
+                    TaskCheckpoints.fail(taskId, "UNAVAILABLE", true, outcome.reason, "run")
                 }
             }
         }
@@ -524,6 +555,18 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 sessionId = snapshot.currentSessionId,
             )
         }
+        val taskId = "FOLLOWUP:${context.tag.runId}"
+        TaskCheckpoints.begin(
+            taskId = taskId,
+            workflow = "FOLLOWUP",
+            correlationId = report.datasetId,
+            stage = "prepare",
+            metadata = mapOf(
+                "datasetId" to report.datasetId,
+                "runId" to context.tag.runId.toString(),
+                "question" to text,
+            ),
+        )
         host.scope.launch {
             host.beginFollowupRun(text)
             /* 两本账（T-MODEL-HEADER-SCOPE-2）：追问是一个独立回合，从这一格起算入口计数与窗。 */
@@ -534,6 +577,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             } catch (e: CancellationException) {
                 host.runIdentity.abandon(context.tag)
                 host.state.update { it.copy(followupRunning = false, followupStreamText = "") }
+                TaskCheckpoints.cancel(taskId, "prepare", "用户停止追问")
                 throw e
             } catch (e: Exception) {
                 host.runIdentity.abandon(context.tag)
@@ -568,6 +612,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             )
             host.beginForegroundRun("正在追问 · ${report.datasetName}")
             RunTraceStore.begin("followup-${context.tag.runId}")
+            TaskCheckpoints.stage(taskId, "run", title = report.datasetName)
             var followupTrace = RunTrace()
             val outcome = try {
                 withContext(Dispatchers.IO) {
@@ -633,6 +678,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 ),
             )
             if (host.stopFollowupIfCancelled(context.tag)) {
+                TaskCheckpoints.cancel(taskId, "run", "用户停止追问")
                 modelAction?.let { host.failModelAction(it, IllegalStateException("CANCELLED")) }
                 return@launch
             }
@@ -685,6 +731,14 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                             followupStreamText = "",
                         )
                     }
+                }
+            }
+            when (outcome) {
+                is InProcessFollowup.Answered -> {
+                    TaskCheckpoints.complete(taskId, metadata = mapOf("runId" to context.tag.runId.toString()))
+                }
+                is InProcessFollowup.Unavailable -> {
+                    TaskCheckpoints.fail(taskId, "UNAVAILABLE", true, outcome.why, "run")
                 }
             }
         }

@@ -3,6 +3,7 @@ package zcx.datainsight
 import kotlinx.coroutines.CancellationException
 import zcx.datainsight.platform.AgentReport
 import zcx.datainsight.platform.AppRuntimeLog
+import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 
 /** 一轮报告落地的固定序列：状态收口 → 归档 → 通知 → 会话补记。 */
@@ -13,6 +14,14 @@ internal class ReportPublisher(
     private val recordSession: suspend (String?, AgentReport, String) -> Unit,
 ) {
     suspend fun publish(report: AgentReport, runId: Int, sessionId: String? = null): String {
+        val taskId = "REPORT_PUBLISH:${report.datasetId}:$runId"
+        TaskCheckpoints.begin(
+            taskId = taskId,
+            workflow = "REPORT_PUBLISH",
+            correlationId = report.datasetId,
+            stage = "archive",
+            metadata = mapOf("datasetId" to report.datasetId, "runId" to runId.toString()),
+        )
         update {
             it.copy(
                 agentRunning = false,
@@ -54,11 +63,13 @@ internal class ReportPublisher(
             ),
         )
         notify("done")
+        var sessionFailed = false
         try {
             recordSession(sessionId, report, reportId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            sessionFailed = true
             val failure = WorkflowErrors.report(
                 workflow = "REPORT_PUBLISH",
                 stage = "session",
@@ -68,6 +79,9 @@ internal class ReportPublisher(
                 fields = mapOf("runId" to runId, "reportId" to reportId),
             )
             update { it.copy(agentError = failure.userMessage) }
+        }
+        if (!sessionFailed) {
+            TaskCheckpoints.complete(taskId, metadata = mapOf("reportId" to reportId))
         }
         return reportId
     }

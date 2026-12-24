@@ -7,6 +7,7 @@ import android.os.Process
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import zcx.datainsight.cap.device.AmooBridgeProbe
 import zcx.datainsight.platform.AppRuntimeLog
+import zcx.datainsight.platform.TaskCheckpoints
 
 /**
  * 应用入口。批 CT-1-f 第 4 步摘掉 `EngineSupervisor.bootstrap(this)`：设备内 Node 引擎随运行面退役，
@@ -24,6 +25,7 @@ class HostApplication : Application() {
         super.onCreate()
         PDFBoxResourceLoader.init(this)
         AppRuntimeLog.initialize(this)
+        TaskCheckpoints.initialize(this)
         AppRuntimeLog.log(
             "app_create",
             fields = mapOf("versionName" to BuildConfig.VERSION_NAME, "versionCode" to BuildConfig.VERSION_CODE),
@@ -56,7 +58,7 @@ class HostApplication : Application() {
                 "uncaught_exception",
                 level = "ERROR",
                 tag = "crash",
-                fields = mapOf("thread" to thread.name),
+                fields = mapOf("thread" to thread.name, "errorCode" to "UNCAUGHT_EXCEPTION"),
                 error = error,
             )
             if (previous != null) {

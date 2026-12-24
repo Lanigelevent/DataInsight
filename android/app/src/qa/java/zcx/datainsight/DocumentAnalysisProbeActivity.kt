@@ -88,7 +88,15 @@ class DocumentAnalysisProbeActivity : Activity() {
                 val modelDir = File(intent.getStringExtra("modelDir") ?: File(filesDir, "models/qwen3.5-4b").absolutePath)
                 val modelId = intent.getStringExtra("modelId") ?: modelDir.name
                 val lastProgress = AtomicLong(System.currentTimeMillis())
-                val client = ProgressLlmClient(LocalLlmClient(modelDir, modelId)) {
+                // 2026-12-23：与生产同口径读运行时选项（覆盖文件 files/agent/local-runtime.json 可切 kvcache_mmap 等）
+                // 2026-12-24 第二刀：本探针走本地通道——与 AccessController 同口径置语义审查跳过属性
+                System.setProperty("stragent.skip.semantic.review", "1")
+                zcx.datainsight.platform.agent.residentLocalLlm.setOptions(
+                    zcx.datainsight.platform.agent.LocalRuntimeOptions.load(filesDir),
+                )
+                val client = ProgressLlmClient(
+                    LocalLlmClient(modelDir, modelId),
+                ) {
                     lastProgress.set(System.currentTimeMillis())
                 }
                 val host = AgentHost(
@@ -147,6 +155,41 @@ class DocumentAnalysisProbeActivity : Activity() {
                         .put("materialRoute", ReportMaterialPolicy.REASON)
                         .put("gateFailed", result.gateFailed)
                         .put("reviewPassed", result.review?.passed ?: false)
+                    // 2026-12-23 gateFailed 排查：把门禁明细带出来（不改变判定，只加读数）
+                    val v = result.verification
+                    summary.put("verify", JSONObject()
+                        .put("checked", v.checked)
+                        .put("unsourced", v.unsourced.size)
+                        .put("formula", v.formula.size)
+                        .put("arithmetic", v.arithmetic.size)
+                        .put("relations", v.relations.size)
+                        .put("fields", v.fields.size)
+                        .put("unsourcedSample", v.unsourced.take(8).joinToString(" | ") { it.value + "@" + it.context.take(40) })
+                        .put("formulaSample", v.formula.take(8).joinToString(" | ") { it.value + "@" + it.context.take(40) })
+                        .put("relationSample", v.relations.take(4).joinToString(" | ") { it.claimed + "≠" + it.expected })
+                        .put("fieldSample", v.fields.take(4).joinToString(" | ") { it.field }))
+                    result.review?.let { r ->
+                        summary.put("review", JSONObject()
+                            .put("checked", r.checked)
+                            .put("briefNumbers", r.briefNumbers)
+                            .put("unsourced", r.unsourced.size)
+                            .put("formula", r.formula.size)
+                            .put("arithmetic", r.arithmetic.size)
+                            .put("relations", r.relations.size)
+                            .put("fields", r.fields.size)
+                            .put("unsourcedSample", r.unsourced.take(8).joinToString(" | ").take(400))
+                            .put("formulaSample", r.formula.take(8).joinToString(" | ").take(400))
+                            .put("relationSample", r.relations.take(4).joinToString(" | ").take(400))
+                            .put("fieldSample", r.fields.take(4).joinToString(" | ").take(200)))
+                    }
+                    /* 2026-12-24 语义审查排查：1,283 token 输出偏长——把 semantic 明细/计数与 qualityNotes 落进结果，
+                     * 下次真机轮可直接取回（此前只有 token 数，取不回 issue 明细）。 */
+                    val semantic = result.view.semantic
+                    summary.put("semanticCount", semantic.size)
+                        .put("semantic", JSONArray(semantic.take(40).map { issue ->
+                            JSONObject().put("kind", issue.kind).put("quote", issue.quote.take(120)).put("why", issue.why.take(160))
+                        }))
+                        .put("qualityNotes", JSONArray(result.view.qualityNotes.take(40)))
                 } finally {
                     Log.i(TAG, "DOCX_ANALYSIS_HOST_CLOSE_BEGIN")
                     host.close()

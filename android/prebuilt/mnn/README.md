@@ -60,11 +60,13 @@ cmake -S android/prebuilt/mnn/jni -B <build> -G Ninja \
 
 2026-12-11 已准备 Qwen3.5-2B（1025.7 MiB）与 Qwen3.5-4B（2526.0 MiB）纯文本候选目录与逐文件清单；权重放在被忽略的 `android/build/models/`，不进入 APK。PZ261A 同题同参数真机 A/B 后默认切换为 Qwen3.5-4B；1.7B 保留速度优先选项。后续修正 `table-total` 期望为 3500、默认采样改为 greedy、补强计算/忠实度提示词并接通原生取消后，4B 在 10 用例 × 3 轮上达到 **30/30**，TTFT P50 **4.773s**、聚合 decode **15.79 tok/s**、VmHWM **3.895GB**；取消探针 **61ms** 停止且同句柄可继续生成。详细读数见 `records/local-model-benchmark-2026-12-11.md`。
 
-SHA-256：
+SHA-256（2026-12-24 起：libdilocal.so 换 `nativeGenerateWithPrefix` —— token 级前缀缓存（整段过一次
+chat 模板再按 token 切前缀/后缀；前缀缺失整段生成并写缓存、命中读回前缀 KV 只 prefill 后缀），
+取代 12-23 的文本级 `nativeSetPrefixCache`；libMNN.so 未动）：
 
 ```
 ee33bdee3ce9f19cc9be78e1113bbfb3e710390d955e2ed458bce3563c9f24a1  arm64-v8a/libMNN.so
 3ba4358ebfb5a41cb1e74bdde43937d108e085d97225a82c70fc206e26a4c748  x86_64/libMNN.so
-690036b80ec41ed38bfb6e18ca3de12e7d1adac4dbc8f3be094c944e35b5d50c  arm64-v8a/libdilocal.so
-b3510f7db7cb370465e8ada6585b4907737e2d1bc0a4dd3681e0eb714d16913f  x86_64/libdilocal.so
+0f911cf33cb5c142b30d15e59345685108a4a2202cbee540bbf985c2fe9c0d31  arm64-v8a/libdilocal.so
+45d44c20a386a4d164a492884a6678bad3b3a9eb5f3dd968f78c8406c6d6e46b  x86_64/libdilocal.so
 ```

@@ -34,8 +34,10 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 11
-        versionName "1.2.8"
+        versionCode 12
+        versionName "1.2.9"
+        // 1.2.9（2026-12-24）：本机模型修复批——采样 penalty+greedy/1.2、16K 输出安全上限、提示词去重、
+        // token 级前缀缓存（默认关）、prompt 截断取消；仅重出包，暂缓真机验收。
         buildConfigField "int", "ENGINE_PORT", enginePort
         // 步 5.5（2026-11-23）：设备 Compose 测试（androidTest）走 androidx.test 的 runner。
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

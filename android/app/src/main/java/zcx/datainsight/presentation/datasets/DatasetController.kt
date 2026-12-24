@@ -25,6 +25,7 @@ import zcx.datainsight.platform.InProcessCatalog
 import zcx.datainsight.platform.InProcessReportAbility
 import zcx.datainsight.platform.SampleFlowCoordinator
 import zcx.datainsight.platform.SampleStep
+import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.agent.AgentHost
 import zcx.datainsight.platform.agent.AnalysisPaths
@@ -261,6 +262,14 @@ fun importDataset(name: String, csv: String) {
     scope.launch {
         AppRuntimeLog.log("paste_import_started", fields = mapOf("chars" to csv.length))
         stateFlow.update { it.copy(running = true, runError = null, fileImportNotice = "") }
+        val taskId = "DATASET_IMPORT:paste:${System.currentTimeMillis()}"
+        TaskCheckpoints.begin(
+            taskId = taskId,
+            workflow = "DATASET_IMPORT",
+            correlationId = sourceName,
+            stage = "paste",
+            metadata = mapOf("source" to "paste", "name" to sourceName, "chars" to csv.length.toString()),
+        )
         var notice = ""
         val error = try {
             withContext(Dispatchers.IO) {
@@ -298,6 +307,7 @@ fun importDataset(name: String, csv: String) {
                             is ImportDecision.Prose -> ImportWording.prose(sourceName, decision, decision.prose.content.segments.joinToString("\n\n") { it.text }, decision.prose.content.segments.size)
                             is ImportDecision.Mixed -> ImportWording.mixed(sourceName, decision.table, decision.prose)
                         }
+                        TaskCheckpoints.complete(taskId, metadata = mapOf("datasetId" to result.entry.id))
                         null
                     }
                     is ImportResult.Rejected -> {
@@ -320,6 +330,7 @@ fun importDataset(name: String, csv: String) {
                 }
             }
         } catch (e: CancellationException) {
+            TaskCheckpoints.cancel(taskId, "paste", "用户取消导入")
             stateFlow.update { it.copy(running = false) }
             throw e
         } catch (e: Exception) {
@@ -556,11 +567,27 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
             it.copy(fileImporting = true, fileImportError = null, fileImportNotice = "")
         }
         var inbox: InboxFile? = null
+        var taskId: String? = null
         var failure: String? = null
         var notice = ""
         try {
             val copied = withContext(Dispatchers.IO) { Inbox.copy(app, uri) }
             inbox = copied
+            val fileTaskId = "DATASET_IMPORT:file:${System.currentTimeMillis()}"
+            taskId = fileTaskId
+            TaskCheckpoints.begin(
+                taskId = fileTaskId,
+                workflow = "DATASET_IMPORT",
+                correlationId = copied.name,
+                stage = "parse",
+                metadata = mapOf(
+                    "source" to "file",
+                    "name" to copied.name,
+                    "bytes" to copied.bytes.toString(),
+                    "extension" to copied.name.substringAfterLast('.', ""),
+                    "sourceRetained" to "false",
+                ),
+            )
             AppRuntimeLog.log(
                 "file_import_started",
                 fields = mapOf("bytes" to copied.bytes, "extension" to copied.name.substringAfterLast('.', "")),
@@ -657,6 +684,9 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
                             "ok" to (failure == null),
                         ),
                     )
+                    if (failure == null) {
+                        taskId?.let { TaskCheckpoints.complete(it, metadata = mapOf("name" to copied.name)) }
+                    }
                 },
                 onFailure = {
                     AppRuntimeLog.log(
@@ -677,6 +707,7 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
             )
             loadDatasets(stateFlow.value.datasetQuery)
         } catch (e: CancellationException) {
+            taskId?.let { TaskCheckpoints.cancel(it, "file", "用户取消导入") }
             AppRuntimeLog.log("file_import_cancelled", fields = mapOf("bytes" to inbox?.bytes), error = e)
             WorkflowErrors.report(
                 workflow = "DATASET_IMPORT",

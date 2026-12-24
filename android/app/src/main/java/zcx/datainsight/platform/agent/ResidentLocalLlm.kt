@@ -38,6 +38,18 @@ internal data class LocalGenResult(
     val cancelled: Boolean = false,
 )
 
+/** Token 级前缀缓存参数（2026-12-24）：前 [prefixChars] 个字符（原生侧对齐到 token 边界）走前缀 KV 复用。 */
+internal data class PrefixCacheSpec(val cacheName: String, val prefixChars: Int)
+
+/** 一次带前缀缓存的生成请求（[onToken] 为 null = 非流式）。 */
+internal class PrefixGeneration(
+    val prompt: String,
+    val maxTokens: Int,
+    val readings: LongArray,
+    val cache: PrefixCacheSpec,
+    val onToken: ((String) -> Unit)?,
+)
+
 /** 原生引擎口子：JVM 测试用假实现顶替 libdilocal。 */
 internal interface LocalLlmEngine {
     fun create(modelDir: String): Long
@@ -64,6 +76,14 @@ internal interface LocalLlmEngine {
 
     /** Whether the last native generation ended in USER_CANCEL. */
     fun wasCancelled(handle: Long): Boolean = false
+
+    /** Token 级前缀缓存生成（2026-12-24）：默认实现忽略前缀、照常整段生成（= 回退；假引擎无需改）。 */
+    fun generatePrefixed(handle: Long, request: PrefixGeneration): String =
+        if (request.onToken == null) {
+            generate(handle, request.prompt, request.maxTokens, request.readings)
+        } else {
+            generateStream(handle, request.prompt, request.maxTokens, request.readings, request.onToken)
+        }
 
     fun destroy(handle: Long)
 }
@@ -92,6 +112,17 @@ internal object NativeLocalLlmEngine : LocalLlmEngine {
     override fun resetCancel(handle: Long) = NativeLocalLlm.nativeResetCancel(handle)
 
     override fun wasCancelled(handle: Long): Boolean = NativeLocalLlm.nativeWasCancelled(handle)
+
+    override fun generatePrefixed(handle: Long, request: PrefixGeneration): String {
+        val payload = request.cache.cacheName + "\n" + request.cache.prefixChars + "\n" + request.prompt
+        return NativeLocalLlm.nativeGenerateWithPrefix(
+            handle,
+            payload,
+            request.maxTokens,
+            request.readings,
+            request.onToken?.let { onToken -> LocalTokenSink { onToken(it) } },
+        )
+    }
 
     override fun destroy(handle: Long) = NativeLocalLlm.nativeDestroy(handle)
 }
@@ -144,12 +175,26 @@ internal class ResidentLocalLlm(
         }
     }
 
-    fun options(): String = optionsJson
+    /** 当前运行时选项是否开了 kvcache_mmap（token 级前缀缓存的前提；选项变更即重建句柄）。 */
+    val prefixCacheEnabled: Boolean
+        get() = optionsJson.isNotEmpty() &&
+            optionsJson.filterNot { it.isWhitespace() }.contains("\"kvcache_mmap\":true")
 
     fun generate(modelDir: File, prompt: String, maxTokens: Int): LocalGenResult =
         generate(modelDir, prompt, maxTokens, null)
 
-    fun generate(modelDir: File, prompt: String, maxTokens: Int, onToken: ((String) -> Unit)?): LocalGenResult =
+    /**
+     * 一次本机生成。[prefix] 非 null 时走 token 级前缀缓存（2026-12-24）：
+     * 命中则跳过前缀 prefill、只 prefill 后缀；缺失则本次整段生成并顺带把 KV 写成该前缀缓存；
+     * 原生侧切分对不齐/未开 kvcache_mmap 时自动回退整段生成（行为与不传 prefix 一致）。
+     */
+    fun generate(
+        modelDir: File,
+        prompt: String,
+        maxTokens: Int,
+        onToken: ((String) -> Unit)?,
+        prefix: PrefixCacheSpec? = null,
+    ): LocalGenResult =
         lock.withLock {
             poisonedReason?.let {
                 throw LlmTransportException("本机模型上一次生成超时未返回，已停用（$it）；请先释放模型再重试")
@@ -166,7 +211,11 @@ internal class ResidentLocalLlm(
             val readings = LongArray(4)
             val future = executor().submit(
                 Callable {
-                    if (onToken == null) {
+                    if (prefix != null) {
+                        engine.generatePrefixed(
+                            active, PrefixGeneration(prompt, maxTokens, readings, prefix, onToken),
+                        )
+                    } else if (onToken == null) {
                         engine.generate(active, prompt, maxTokens, readings)
                     } else {
                         engine.generateStream(active, prompt, maxTokens, readings, onToken)
@@ -255,8 +304,10 @@ internal class ResidentLocalLlm(
     }
 
     companion object {
-        /** 单次本机生成的最长等待：超时即请求取消并把模型停用，避免整条分析无限挂起。 */
-        const val DEFAULT_LOCAL_GENERATION_TIMEOUT_MS = 5 * 60_000L
+        /** 单次本机生成的最长等待：超时即请求取消并把模型停用，避免整条分析无限挂起。
+         * 2026-12-24：取消 token 上限后单次生成可超 5 分钟（4B greedy 实测 5 分钟未返回被看门狗杀掉），
+         * 5 分钟 → 60 分钟——仍保留挂起保护（无限挂起 60 分钟后变诚实失败），不再误杀正常长生成。 */
+        const val DEFAULT_LOCAL_GENERATION_TIMEOUT_MS = 60 * 60_000L
     }
 }
 

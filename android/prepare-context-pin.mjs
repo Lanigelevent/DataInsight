@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* prepare-context-pin.mjs —— 离线重建 DataInsight 的 str-agent pin。
  *
- * v4：以 str-agent master c839043（1.4.2）为基线，按顺序叠加八枚 DataInsight 补丁：
+ * v4：以 str-agent master c839043（1.4.2）为基线，按顺序叠加十一枚 DataInsight 补丁：
  *   ① 稳定异常扫描公共接口（2026-12-11）；
  *   ② 报告证据简报 + 文本复核/总结硬化（2026-12-13，含 ReportEvidenceBrief.kt 新文件）；
  *   ③ 质量门禁校准：派生数字算式、写体精度半差与引号字段启发（2026-12-13）；
@@ -10,9 +10,12 @@
  *   ⑥ 要点 map 传输失败 fail-fast 扇出（2026-12-17）：IOException 立即取消排队块并上抛，不等整批；
  *   ⑦ 取消只认 cancelSignal（2026-12-17）：模型自抛 GenerationCancelled 在未取消时按块失败处理；
  *   ⑧ 综述分章有界并发 2（2026-12-17）：章节撰写走 Parallel.mapLimited(concurrency=2)，草稿落盘加锁、进度回调保序。
+ *   ⑨ 质量残差修复（2026-12-23）：简报覆盖扩面（非主/次指标分组聚合）+ 关系归属三处误报；
+ *   ⑩ 分节聚合阈值 12→24（2026-12-24）：内容要点节从 10 节收到 ~4 节（少 6 次调用、每次不再重付 3.6K 字符 system）；
+ *   ⑪ 第二刀（2026-12-24）：阈值 24→36 + 合并「关键事实与数字」「结论与疑点」为一节 + 语义审查跳过开关。
  * 上下文契约已被上游合入，不再重复；工具链保持上游当前版本，由 DataInsight 根 Gradle 组合构建。
  * 输入：冻结上游 c839043 的本地副本（默认 android/build/upstream-base-c839043）。
- * 输出：android/build/upstream-pin-context-v4，HEAD 必须逐字等于 2bbce2a…。
+ * 输出：android/build/upstream-pin-context-v4，HEAD 必须逐字等于 8d607fb…。
  * 不联网、不碰外部上游仓；补丁与提交元信息都在本仓，clean checkout 可复现。
  */
 import fs from 'node:fs'
@@ -22,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BASE = 'c8390437065d85843447d034d56d1e8d5133bd77'
-const PIN = '2bbce2a6855184b184f3bedeea28bab208896781'
+const PIN = '8d607fb2f8667bc05b44007bde1075d5ce99c38f'
 const PATCHES = [
   path.join(ROOT, 'android/patches/str-agent-public-anomaly-api.patch'),
   path.join(ROOT, 'android/patches/str-agent-report-evidence-brief.patch'),
@@ -32,6 +35,9 @@ const PATCHES = [
   path.join(ROOT, 'android/patches/str-agent-map-failfast.patch'),
   path.join(ROOT, 'android/patches/str-agent-cancel-semantics.patch'),
   path.join(ROOT, 'android/patches/str-agent-review-parallel-chapters.patch'),
+  path.join(ROOT, 'android/patches/str-agent-quality-residual-fix.patch'),
+  path.join(ROOT, 'android/patches/str-agent-section-batching.patch'),
+  path.join(ROOT, 'android/patches/str-agent-deep-opt2.patch'),
 ]
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name)

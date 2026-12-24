@@ -24,7 +24,7 @@ class LocalModelAvailabilityDeviceTest {
         val dir = File(context.filesDir, "models/qwen3-1.7b")
         assumeTrue("模拟器未放置 1.7B 测试模型", File(dir, "config.json").isFile)
         val previous = LocalModelStore.selectedId(context)
-        residentLocalLlm.setOptions(LocalRuntimeOptions.DEFAULT_JSON)
+        residentLocalLlm.setOptions(LocalRuntimeOptions.load(context.filesDir))
         try {
             assertTrue(LocalModelStore.select(context, "qwen3-1.7b"))
             assertEquals(LocalModelStatus.Ready, LocalModelStore.status(context))

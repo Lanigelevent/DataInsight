@@ -28,6 +28,8 @@ class ResidentLocalLlmTest {
         var cancelled = false
         var readings = longArrayOf(120, 80, 40, 3)
         val handles = mutableListOf<Long>()
+        var prefixCalls = 0
+        var lastPrefix: PrefixCacheSpec? = null
 
         override fun create(modelDir: String): Long {
             creates += 1
@@ -42,6 +44,12 @@ class ResidentLocalLlmTest {
             if (failGenerate) throw IllegalStateException("boom")
             this.readings.copyInto(readings)
             return "ok-${this.readings[3]}"
+        }
+
+        override fun generatePrefixed(handle: Long, request: PrefixGeneration): String {
+            prefixCalls += 1
+            lastPrefix = request.cache
+            return generate(handle, request.prompt, request.maxTokens, request.readings)
         }
 
         override fun cancel(handle: Long) {
@@ -151,6 +159,22 @@ class ResidentLocalLlmTest {
         runtime.generate(dir, "c", 8)
         assertEquals("换选项没重建句柄：新配置根本不会生效", 2, engine.creates)
         assertEquals("旧句柄没销毁：两份权重同时驻留", 1, engine.destroys)
+    }
+
+    @Test
+    fun `带前缀参数的生成走前缀通道 选项现读 kvcache_mmap`() {
+        val engine = FakeEngine()
+        val runtime = ResidentLocalLlm(engine)
+        assertFalse("空选项不带前缀缓存", runtime.prefixCacheEnabled)
+        runtime.setOptions("""{"kvcache_mmap":true,"tmp_path":"/tmp/kv","prefix_cache_path":"/tmp/pre"}""")
+        assertTrue("开了 kvcache_mmap 才允许走 token 级前缀缓存", runtime.prefixCacheEnabled)
+        val result = runtime.generate(dir, "完整的提示词", 8, null, PrefixCacheSpec("di-test", 12))
+        assertEquals("ok-3", result.text)
+        assertEquals(1, engine.prefixCalls)
+        assertEquals("di-test", engine.lastPrefix?.cacheName)
+        assertEquals(12, engine.lastPrefix?.prefixChars)
+        runtime.setOptions("""{"kvcache_mmap":false}""")
+        assertFalse("关了就不再走前缀通道", runtime.prefixCacheEnabled)
     }
 
     @Test

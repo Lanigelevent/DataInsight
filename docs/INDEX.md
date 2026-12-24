@@ -96,7 +96,7 @@
 
 ## 5. 高频上下文与取数命令
 
-**当前阶段（截至 2026-12-20，来源 records/ROADMAP-2026-11-13.md 页首执行视图与本轮入库记录）**：P0–P6 已全量完成；真机台账六项清零，P4.4 验收已满足。STR-AGENT 组合构建 pin 为 `2bbce2a…`（base `c839043…` / str-agent 1.4.2 + 八枚补丁），接通 report/followup/review/editorial 与完整 52 条 MCP 工具，真实 stdio E2E 已进 CI。当前未收口项：`T-OPT-P3.2` 夜间性能班（脚本/手册/留证路径已落，真机读数待设备窗口）、2B 挂起根因（加固已落：5 分钟超时/停用/恢复；根因复现待真机）；47 行业 × 9 风格真实报告矩阵已于 2026-12-18 收口 75/75，不再列为待办。
+**当前阶段（截至 2026-12-24，来源 当前待办清单 与 records/ROADMAP-2026-11-13.md）**：正式活动待办 0 项（P0–P6、`T-OPT-P3.2`、`T-STRAGENT-PERF-4` 均已收口；release 1.2.8 夜跑中位 115ms ≤ 769ms，release A/B 无回归）。扩面基准 30 例 / 10 维度 / 3 轮完成（4B **81/90**）；30 分钟模型压力与恢复、更广泛模型与完整报告链（opencode-go）已于 12-23 收口；4B 基准能力短板（`table_city_sum` 等）留作模型迭代项。12-23/24 本机模型提速批完成：默认采样 penalty+greedy / repetition_penalty 1.2（穷举 token 3000→685）、取消 token/长度上限、brief 压缩与提示词去重、token 级前缀缓存实现+真机 A/B（净亏→默认关）、4B 全链复测 **43.6 分 / 26 调用 / 0 失败 / gateFailed=false**；12-24 起留 **16K 输出安全上限**（用户拍板）。受限遗留：2B 挂起根因（未复现）、4B 单步重试循环（未复现）。外部模型链：凭据 12-23 已重填，仅 opencode-go 有效（qwen/stepfun-plan/opencode-zen 三套餐过期移出）；文档/合规待确认仅剩 stepai-vite-config 私有 tarball 许可证。完整清单与证据见 records/current-todos-2026-12-11.md。
 
 **活跃约束**：`stepx/` 零第三方依赖；`web/` 冻结；`insight_*` method 名发布后不可改名；凭据零落盘零打印；共享设备按授权与登记簿使用。
 

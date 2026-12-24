@@ -30,6 +30,7 @@ class LocalLlmClientTest {
         var cancelled = false
         var response = "本机答复"
         var readings = longArrayOf(120, 80, 40, 3)
+        val prefixRequests = mutableListOf<PrefixGeneration>()
 
         override fun create(modelDir: String): Long = 7L
 
@@ -39,6 +40,11 @@ class LocalLlmClientTest {
             if (fail) throw IllegalStateException("boom")
             this.readings.copyInto(readings)
             return response
+        }
+
+        override fun generatePrefixed(handle: Long, request: PrefixGeneration): String {
+            prefixRequests += request
+            return generate(handle, request.prompt, request.maxTokens, request.readings)
         }
 
         override fun wasCancelled(handle: Long): Boolean = cancelled
@@ -56,15 +62,11 @@ class LocalLlmClientTest {
     )
 
     @Test
-    fun `提示词超长截到 8000 字符`() {
+    fun `提示词不再截断 全量送入`() {
         client.chat("m", listOf("user" to "x".repeat(9000)), 0.0, 64)
         assertTrue(
-            "提示词超长必须按预算截断：${engine.lastPrompt.length}",
-            engine.lastPrompt.length <= LocalLlmClient.MAX_PROMPT_CHARS,
-        )
-        assertTrue(
-            "截断不能把提示词削到保不住内容：${engine.lastPrompt.length}",
-            engine.lastPrompt.length > LocalLlmClient.MAX_PROMPT_CHARS - 64,
+            "提示词不应再被截断（取消 8000 字符上限）：${engine.lastPrompt.length}",
+            engine.lastPrompt.length >= 9000,
         )
     }
 
@@ -83,12 +85,17 @@ class LocalLlmClientTest {
     }
 
     @Test
-    fun `产出顶到新词上限如实说截断`() {
-        engine.readings = longArrayOf(150, 90, 60, LocalLlmClient.MAX_NEW_TOKENS.toLong())
-        val result = client.chat("m", listOf("user" to "写长一点"), 0.0, 9999)
+    fun `输出安全上限 16K 只挡病态循环 命中后硬停不触发续写`() {
+        assertEquals("安全上限钉 16K（用户 2026-12-24 拍板）", 16384, LocalLlmClient.MAX_NEW_TOKENS)
+        engine.readings = longArrayOf(150, 90, 60, 5000)
+        val normal = client.chat("m", listOf("user" to "写长一点"), 0.0, 9999)
         assertEquals(LocalLlmClient.MAX_NEW_TOKENS, engine.lastMax)
-        assertTrue(result.truncated)
-        assertEquals(LocalLlmClient.MAX_NEW_TOKENS, result.totalTokens)
+        assertFalse("正常输出（5,000 << 16K）不触发上限", normal.truncated)
+        assertEquals(5000, normal.totalTokens)
+        engine.readings = longArrayOf(150, 90, 60, 16384)
+        val capped = client.chat("m", listOf("user" to "写长一点"), 0.0, 9999)
+        assertEquals(16384, capped.totalTokens)
+        assertFalse("命中安全上限是硬停：不许报 truncated 触发 core 续写放大 4–5×", capped.truncated)
     }
 
     @Test
@@ -122,11 +129,11 @@ class LocalLlmClientTest {
     }
 
     @Test
-    fun `新词上限按夹取区间传给引擎`() {
+    fun `调用方 maxTokens 不再限制输出`() {
         client.chat("m", listOf("user" to "x"), 0.0, 0)
-        assertEquals(1, engine.lastMax)
+        assertEquals(LocalLlmClient.MAX_NEW_TOKENS, engine.lastMax)
         client.chat("m", listOf("user" to "x"), 0.0, 32)
-        assertEquals(32, engine.lastMax)
+        assertEquals(LocalLlmClient.MAX_NEW_TOKENS, engine.lastMax)
     }
 
     /** 会真的逐段回调的引擎；整段仍是最终返回值。 */
@@ -173,5 +180,32 @@ class LocalLlmClientTest {
         assertEquals(1, got.size)
         assertEquals("本机答复", got[0])
         assertEquals("本机答复", result.text)
+    }
+
+    @Test
+    fun `开启 kvcache_mmap 后 共享前缀的后续调用走前缀复用 边界收到换行`() {
+        val engine = FakeEngine()
+        val runtime = ResidentLocalLlm(engine)
+        runtime.setOptions("""{"kvcache_mmap":true,"tmp_path":"/tmp/kv","prefix_cache_path":"/tmp/pre"}""")
+        val prefixed = LocalLlmClient(dir, runtime = runtime)
+        val system = "S".repeat(2000)
+        prefixed.chat("m", listOf("system" to system, "user" to "任务A"), 0.0, 64)
+        assertEquals("首次调用没有历史，不走前缀", 0, engine.prefixRequests.size)
+        prefixed.chat("m", listOf("system" to system, "user" to "任务B"), 0.0, 64)
+        val request = engine.prefixRequests.single()
+        val expectedPrefix = "[system]\n$system\n\n[user]\n"
+        assertEquals("前缀收到最后一个换行边界", expectedPrefix.length, request.cache.prefixChars)
+        assertTrue("前缀文本逐字一致", engine.lastPrompt.startsWith(expectedPrefix))
+        assertTrue("缓存名是前缀指纹：${request.cache.cacheName}", request.cache.cacheName.startsWith("di-"))
+    }
+
+    @Test
+    fun `未开 kvcache_mmap 时 共享前缀也不走前缀复用`() {
+        val engine = FakeEngine()
+        val unprefixed = LocalLlmClient(dir, runtime = ResidentLocalLlm(engine))
+        val system = "S".repeat(2000)
+        unprefixed.chat("m", listOf("system" to system, "user" to "任务A"), 0.0, 64)
+        unprefixed.chat("m", listOf("system" to system, "user" to "任务B"), 0.0, 64)
+        assertEquals("未开 kvcache_mmap 不碰前缀通道", 0, engine.prefixRequests.size)
     }
 }

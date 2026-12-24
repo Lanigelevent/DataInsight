@@ -11,6 +11,7 @@ import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
 import zcx.datainsight.platform.agent.ChannelReadiness
 import zcx.datainsight.platform.agent.budgetedLocalPrompt
+import zcx.datainsight.platform.agent.compressLocalBrief
 import zcx.datainsight.platform.studio.StudioPrompt
 
 /**
@@ -131,5 +132,47 @@ class LocalPromptBudgetTest {
         assertTrue("预算上限必须守住：${out.length}", out.length <= 4000)
         assertTrue("最新的追问必须保留", out.contains("问二"))
         assertTrue("system 头仍保留", out.startsWith("[system]"))
+    }
+
+    @Test
+    fun `brief 压缩 去掉 quote 标注保留段号`() {
+        val raw = "要点清单（quote 逐字摘自原文）：\n1. 项目位于四区北侧（quote：江北新区中心区地下空间一期项目标段一（四区）管廊连接围护工程位于四区 A 段北侧；段 77）\n2. 基坑深度（quote：开挖深度约 8 米；段 78）"
+        val out = budgetedLocalPrompt(listOf("user" to raw), budget = 8000)
+        assertTrue("quote 原文应被去掉：$out", !out.contains("quote："))
+        assertTrue("段号锚点必须保留：$out", out.contains("（段 77）") && out.contains("（段 78）"))
+        assertTrue("要点正文必须保留：$out", out.contains("项目位于四区北侧") && out.contains("基坑深度"))
+        assertTrue("压缩后更短", out.length < raw.length)
+    }
+
+    @Test
+    fun `分析视角正文与 output_requirements 重复时 收成指代不再重复整段`() {
+        val req = "使用专业、严谨、客观的书面表达；只陈述材料支持的事实、计算结果与可核验关系；不使用第一人称、个人观点、主观评价、情绪化措辞或夸张措辞；证据不足时明确说明数据缺口与限制，不得编造数字、原因或结论。"
+        require(req.length >= 80) { "测试前提：requirements 正文应达到去重下限（80 字），实际 ${req.length}" }
+        val raw = "<output_requirements>调用方附加输出要求：\n$req\n（优先级：硬约束优先）</output_requirements>\n" +
+            "分析视角：$req\n\n正文块"
+        val out = budgetedLocalPrompt(listOf("user" to raw), budget = 8000)
+        assertTrue("<output_requirements> 块必须原样保留", out.contains("<output_requirements>调用方附加输出要求：\n$req"))
+        assertTrue("重复的 分析视角 行应收成指代：$out", out.contains("分析视角：同上方 <output_requirements>"))
+        assertTrue("同一段 requirements 不应再出现第二次：${out.length}", out.split(req).size == 2)
+        assertTrue("去重后应明显变短", out.length < raw.length - req.length / 2)
+    }
+
+    @Test
+    fun `分析视角未重复时原样保留`() {
+        val raw = "分析视角：只看渠道差异\n\n正文块"
+        val out = budgetedLocalPrompt(listOf("user" to raw), budget = 8000)
+        assertTrue("独立 focus 不得被改写：$out", out.contains("分析视角：只看渠道差异"))
+    }
+
+    @Test
+    fun `map 提示词加输出条数上限 且幂等只加一次`() {
+        val sys = "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）："
+        val out = budgetedLocalPrompt(listOf("system" to sys, "user" to "正文"), budget = 8000)
+        assertTrue("应追加本地精简纪律", out.contains("本地精简纪律：points 最多 8 条"))
+        assertTrue("应含 keyNumbers 上限", out.contains("keyNumbers 最多 15 个"))
+        val once = compressLocalBrief("[system]\n$sys")
+        val twice = compressLocalBrief(once)
+        assertEquals("重复压缩不得重复追加", once, twice)
+        assertTrue("只加一次", once.split("本地精简纪律").size == 2)
     }
 }

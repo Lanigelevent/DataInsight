@@ -35,5 +35,19 @@ internal object NativeLocalLlm {
     /** Whether the last generation ended in USER_CANCEL. */
     external fun nativeWasCancelled(handle: Long): Boolean
 
+    /**
+     * Token 级前缀缓存生成（2026-12-24）：[payload] = `cacheName\nprefixChars\nprompt`。
+     * 原生侧对整段 prompt 过一次 chat 模板再按 token 边界切前缀/后缀：缓存命中则读回前缀 KV
+     * 只 prefill 后缀；缺失则整段生成并顺带写入缓存；切分不成立/未开 kvcache_mmap 时回退整段。
+     * [sink] 为 null = 非流式。
+     */
+    external fun nativeGenerateWithPrefix(
+        handle: Long,
+        payload: String,
+        maxTokens: Int,
+        readings: LongArray,
+        sink: LocalTokenSink?,
+    ): String
+
     external fun nativeDestroy(handle: Long)
 }

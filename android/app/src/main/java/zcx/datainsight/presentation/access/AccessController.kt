@@ -469,6 +469,10 @@ internal class AccessController(private val host: AccessHost) {
     }
 
     fun realClient(channel: Channel, access: AccessSnapshot, register: Boolean = true): LlmClient {
+        /* 2026-12-24 第二刀（用户拍板 C）：本地通道跳过 core 的 LLM 语义审查（省 1 次 ~9.7K 字符调用 ≈4 分钟，
+         * core 读这个 System 属性并如实返回 failure 文案——qualityNotes 会写「仅确定性门禁，语义层未审」）；
+         * 非本地通道显式清 0，避免属性残留把远程链的语义审查也跳过。 */
+        System.setProperty("stragent.skip.semantic.review", if (channel == Channel.LOCAL) "1" else "0")
         val endpoint = ModelEndpoint(access.base, access.model, (access.key as? KeyReceipt.Present)?.key ?: "")
         val base: LlmClient = when (channel) {
             Channel.OPENAI -> {

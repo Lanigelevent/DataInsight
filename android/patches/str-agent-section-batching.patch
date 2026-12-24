@@ -1,0 +1,33 @@
+From 08187eb81546138bb2e4182be977ab4d5f5e45b5 Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Thu, 24 Dec 2026 19:00:00 +0800
+Subject: [PATCH] perf(review): raise MAX_SECTION_POINTS 12 -> 24 to batch
+ content sections
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+内容要点节按要点数聚合：12 块/90 点从 10 节收到 ~4 节（少 6 次调用、每次不再重付 3.6K 字符 system）。质量口径不变（每章要点清单 + 字数上限），仅每节覆盖更多要点。
+---
+ core/src/main/kotlin/com/stragent/core/ai/TextReview.kt | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index 8e2e1f1..6b2afe6 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -19,7 +19,10 @@ import com.stragent.core.verify.verifyReport
+ import java.util.concurrent.CountDownLatch
+ import java.util.concurrent.TimeUnit
+ 
+-private const val MAX_SECTION_POINTS = 12
++/* DataInsight 2026-12-24：分节按要点数聚合的阈值 12→24——12 块/90 点的「内容要点」节从 10 节收到 ~4 节
++ * （少 6 次调用，每次不再重付 3.6K 字符的 system；真机 43.6 分钟全链量级估算 −3~4 分钟）。
++ * 质量口径不变：仍是「本章要点」+ 每章字数上限，只是每节覆盖更多要点。 */
++private const val MAX_SECTION_POINTS = 24
+ private const val MIN_SECTION_BODY_CHARS = 20
+ /** 综述分章撰写的有界并发：parts 按章槽位存，落盘与回调已串行化，单流约 ×1.6–2。 */
+ private const val REVIEW_CHAPTER_CONCURRENCY = 2
+-- 
+2.56.1.windows.1
+

@@ -89,6 +89,82 @@ class LocalModelDownloaderTest {
     }
 
     @Test
+    fun `已有 part 时按 Range 续传并校验整文件`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val body = "abcdefghij"
+            val root = createTempDirectory("dl-resume").toFile()
+            File(root, "a.txt.part").writeText("abcd")
+            server.enqueue(
+                MockResponse.Builder().code(206)
+                    .addHeader("Content-Range", "bytes 4-9/10")
+                    .body(Buffer().writeUtf8("efghij"))
+                    .build(),
+            )
+            val spec = LocalModelSpec.parse(
+                """{"id":"m","name":"M","repo":"r","baseUrl":"${server.url("/")}","files":[
+                  {"path":"a.txt","bytes":10,"sha256":"${sha(body)}"}]}""",
+            )
+            var last = 0L
+            val status = runBlocking {
+                LocalModelDownloader(client()) { done, _, _ -> last = done }.download(spec, root)
+            }
+            assertEquals(LocalModelStatus.Ready, status)
+            assertEquals(body, File(root, "a.txt").readText())
+            assertEquals(10L, last)
+            val request = server.takeRequest()
+            assertEquals("bytes=4-", request.headers["Range"])
+            assertEquals(1, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `服务端忽略 Range 返回 200 时丢弃旧 part 整份重下`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val body = "abcdefghij"
+            val root = createTempDirectory("dl-resume-200").toFile()
+            File(root, "a.txt.part").writeText("abcd")
+            server.enqueue(response(body))
+            val spec = LocalModelSpec.parse(
+                """{"id":"m","name":"M","repo":"r","baseUrl":"${server.url("/")}","files":[
+                  {"path":"a.txt","bytes":10,"sha256":"${sha(body)}"}]}""",
+            )
+            val status = runBlocking { LocalModelDownloader(client()).download(spec, root) }
+            assertEquals(LocalModelStatus.Ready, status)
+            assertEquals(body, File(root, "a.txt").readText())
+            assertEquals("bytes=4-", server.takeRequest().headers["Range"])
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `续传请求失败时保留 part 供下次继续`() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val root = createTempDirectory("dl-resume-fail").toFile()
+            File(root, "a.txt.part").writeText("abcd")
+            server.enqueue(MockResponse.Builder().code(503).build())
+            val spec = LocalModelSpec.parse(
+                """{"id":"m","name":"M","repo":"r","baseUrl":"${server.url("/")}","files":[
+                  {"path":"a.txt","bytes":10,"sha256":"${sha("abcdefghij")}"}]}""",
+            )
+            val failed = runCatching { runBlocking { LocalModelDownloader(client()).download(spec, root) } }
+            assertTrue(failed.isFailure)
+            assertEquals("abcd", File(root, "a.txt.part").readText())
+            assertTrue(!File(root, LocalModelSpec.MARKER).exists())
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
     fun `sha 不符则不写 ready`() {
         val server = MockWebServer()
         server.start()

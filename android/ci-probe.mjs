@@ -1156,8 +1156,8 @@ const CHECKS = [
       if (!ledger.includes('scanAnomaliesPublic(') || !ledger.includes('AnomalyScanResult')) {
         bad.push('DataInsight 事实账本没有改用稳定异常扫描公共接口')
       }
-      if (pin.sha !== '2bbce2a6855184b184f3bedeea28bab208896781') bad.push('upstream-pin.json 没钉到 v4 SHA')
-      if (!prepare.includes("const PIN = '2bbce2a6855184b184f3bedeea28bab208896781'") ||
+      if (pin.sha !== '8d607fb2f8667bc05b44007bde1075d5ce99c38f') bad.push('upstream-pin.json 没钉到 v4 SHA')
+      if (!prepare.includes("const PIN = '8d607fb2f8667bc05b44007bde1075d5ce99c38f'") ||
           !prepare.includes("const BASE = 'c8390437065d85843447d034d56d1e8d5133bd77'") ||
           !prepare.includes('str-agent-public-anomaly-api.patch') ||
           !prepare.includes('str-agent-report-evidence-brief.patch') ||
@@ -1167,8 +1167,11 @@ const CHECKS = [
           !prepare.includes('str-agent-map-failfast.patch') ||
           !prepare.includes('str-agent-cancel-semantics.patch') ||
           !prepare.includes('str-agent-review-parallel-chapters.patch') ||
+          !prepare.includes('str-agent-quality-residual-fix.patch') ||
+          !prepare.includes('str-agent-section-batching.patch') ||
+          !prepare.includes('str-agent-deep-opt2.patch') ||
           !prepare.includes('for (const patch of PATCHES)')) {
-        bad.push('pin 重建器没有钉同一 BASE/PIN/八枚补丁')
+        bad.push('pin 重建器没有钉同一 BASE/PIN/十一枚补丁')
       }
       for (const anchor of ['分析信封六层身份固定', '追问固定报告身份且长历史只折叠旧轮', '数据内容不能伪造信任边界', 'core 消息包装把策略插在 system 后']) {
         if (!test.includes(anchor)) bad.push(`上下文测试锚点缺失：${anchor}`)
@@ -6939,7 +6942,10 @@ const CHECKS = [
         '识别结果不再只进预览：读图直接落库，等于把"确认"那一关拆了')
       check(/OcrCsv\.render\(preview\.header, preview\.rows\)/.test(vm), '确认导入不再用预览里那份内容：用户改的格白改')
       check(/OcrImages\.pruneNames\([\s\S]{0,40}listOf\(preview\.source\)\)/.test(vm), '确认或放弃后不再删那份副本：留存变成默认行为')
-      check(/catch \(e: Exception\)[\s\S]{0,240}OcrImages\.pruneNames/.test(vm), '识别失败后留着那张读不出东西的图：白占一格配额')
+      check(/catch \(e: Exception\)[\s\S]{0,300}if \(taskId == null\)[\s\S]{0,200}OcrImages\.pruneNames/.test(vm),
+        '识别失败且还没建立可续跑检查点时不再删那张读不出东西的图：白占一格配额')
+      check(vm.includes('fun resumeOcr(taskId: String)') && vm.includes('TaskCheckpoints.begin(') && vm.includes('TaskCheckpoints.complete(taskId'),
+        'OCR 失败留存没有对应的检查点/续跑入口：留下的源图没人能再用，等于白占配额')
       check(/imagePicker\.launch\(arrayOf\("image\/\*"\)\)/.test(screen), '界面上没有"从图片识别"的入口，或它不再只收图片 MIME')
       check(/OcrPreviewDialog\(/.test(screen) && /state\.ocrPreview\?\.let/.test(screen), '预览对话框不再挂在识别结果上：结果直接可见可跳，"确认"成了摆设')
       check(/仍按现在的内容导入/.test(dialog), '还有未确认格时确认按钮改口了：等于替用户宣布"已经核对过"')
@@ -9886,7 +9892,7 @@ const CHECKS = [
       /* 5.3 起运行时选项从 C++ 常量搬到 LocalRuntimeOptions（可覆盖、可 A/B）；
        * 钉住的内容不许变：low 精度 / low 内存 / 4 线程 = llm_bench 真机口径。 */
       const runtimeOptions = ctx.read('app/src/main/java/zcx/datainsight/platform/agent/LocalRuntimeOptions.kt')
-      for (const pin of ['"precision":"low"', '"memory":"low"', '"thread_num":4', '"sampler_type":"greedy"']) {
+      for (const pin of ['"precision":"low"', '"memory":"low"', '"thread_num":4', '"sampler_type":"mixed"', '"mixed_samplers":["penalty","greedy"]', '"repetition_penalty":1.2']) {
         if (!runtimeOptions.includes(pin)) {
           bad.push(`本机模型不再钉 low 精度/内存/4 线程：读数与 llm_bench 真机口径分家（缺 ${pin}）`)
         }
@@ -9929,7 +9935,8 @@ const CHECKS = [
       const client = ctx.read('app/src/main/java/zcx/datainsight/platform/agent/LocalLlmClient.kt')
       if (!/runtime\.generate\(modelDir, prompt/.test(client)) bad.push('客户端没走常驻运行时')
       if (!/readings\.ttftMs\)/.test(client)) bad.push('首 token 读数没进用量回调')
-      if (!/truncated = readings\.tokens >= requestedMax/.test(client)) bad.push('产出顶到上限不再如实说截断')
+      if (!/const val MAX_NEW_TOKENS = 16384/.test(client)) bad.push('输出安全上限不再钉 16K（病态循环的硬停边界）')
+      if (!/truncated = false\b/.test(client)) bad.push('命中安全上限仍报 truncated：core 会按截断续写放大 4–5×')
       if (!/override fun cancelActive\(\) = runtime\.cancelActive\(\)/.test(client)) bad.push('本机停止键没接到常驻运行时')
       if (!/result\.cancelled/.test(client) || !/GenerationCancelled/.test(client) || !/local_cancelled/.test(client)) {
         bad.push('本机取消没交回取消异常/取消账，可能把部分文本冒充成功')
@@ -9964,7 +9971,7 @@ const CHECKS = [
         if (!test.includes(anchor)) bad.push(`常驻测试锚点缺失：${anchor}`)
       }
       const clientTest = ctx.read('app/src/test/java/zcx/datainsight/platform/agent/LocalLlmClientTest.kt')
-      for (const anchor of ['提示词超长截到 8000 字符', '长提示词保留用户任务', '用量回调带首 token 与产出 token', '生成失败落失败账', '本机取消交回取消异常', '产出顶到新词上限', '流式追问逐段转发', '引擎不支持增量时整段当一个增量']) {
+      for (const anchor of ['提示词不再截断 全量送入', '长提示词保留用户任务', '用量回调带首 token 与产出 token', '生成失败落失败账', '本机取消交回取消异常', '输出安全上限 16K 只挡病态循环 命中后硬停不触发续写', '流式追问逐段转发', '引擎不支持增量时整段当一个增量']) {
         if (!clientTest.includes(anchor)) bad.push(`首 token 测试锚点缺失：${anchor}`)
       }
       return {
@@ -14586,10 +14593,10 @@ async function main() {
         'val prompt = zcx.datainsight.platform.studio.StudioPrompt.flatten(messages).let { if (it.length > MAX_PROMPT_CHARS) it.take(MAX_PROMPT_CHARS) else it }'),
     },
     {
-      name: '本机默认采样退回 mixed（严格输出重新引入随机性）⇒ local-llm-runtime 红',
+      name: '本机默认采样退回无惩罚随机采样（重复/随机性回归）⇒ local-llm-runtime 红',
       expect: 'local-llm-runtime',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/agent/LocalRuntimeOptions.kt',
-        '"sampler_type":"greedy"', '"sampler_type":"mixed"'),
+        '"mixed_samplers":["penalty","greedy"]', '"mixed_samplers":["topK","topP","temperature"]'),
     },
     {
       name: '本机停止键退回空操作（在途推理不能再停）⇒ local-llm-runtime 红',
@@ -22894,7 +22901,7 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'MA-2.1：pin 配置回退到旧上游 SHA',
       expect: 'context-production-contract',
       apply: (dir) => patch(dir, 'android/upstream-pin.json',
-        '"sha": "2bbce2a6855184b184f3bedeea28bab208896781"',
+        '"sha": "8d607fb2f8667bc05b44007bde1075d5ce99c38f"',
         '"sha": "c8390437065d85843447d034d56d1e8d5133bd77"'),
     },
     {

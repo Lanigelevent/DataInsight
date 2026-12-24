@@ -108,6 +108,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 `-emu.apk` 不能分发、不能装真机；模拟器替代日常回归覆盖，不替代生产 ABI 与 OEM 行为。批 CU 后一枚 APK 同时带 `arm64-v8a` 与 `x86_64`，台架包只用于与交付包分开记账。
 
 - 包身份同源：`node android/build-fingerprint.mjs --check-build-info android/artifacts/<包名>.build-info.json`，末行 `→ current` 才算与当前源码同源。
+- **换签名/卸载的凭据边界**：卸载应用会删除 AndroidKeyStore 中不可导出的 `datainsight-model-key`；`files/credential/model-key-*` 只是密文，**不能单独备份恢复 Key**。需要保留用户 Key 时，换签名前必须先确定重填/迁移流程或避免卸载；文件还原成功不等于应用完整还原。2026-12-21 release A/B 已实测该边界（`records/release-perf-p3.2-2026-12-21.md §5`）。
 
 ## 4. 配置、环境变量与落点
 
@@ -121,6 +122,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 | `stepx/.data/usage/` | 模型用量台账，按天 `model-usage-<日期>.jsonl`，留 14 天 | 可清理 |
 | `files/datasets/`（安卓私有） | 设备侧数据集权威（`DatasetSandbox`） | 能删，丢数据集 |
 | `files/sessions/`、`files/studio/`、`files/usage/`、`files/export/`（安卓私有） | 会话、Studio 登录态、用量台账、诊断包导出 | 视内容而定；诊断包最多 10 份 |
+| `files/logs/runtime.jsonl`（轮转）、`files/task-checkpoints/`（安卓私有） | 结构化运行日志与任务断点（日志只记元数据；断点含续跑所需私有元数据，如追问问题，不含凭据） | 日志可清理；删除未完成任务的断点会失去续跑位置 |
 
 ### 4.2 环境变量（常用开关，默认值以代码为准）
 

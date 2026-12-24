@@ -17,6 +17,7 @@ import zcx.datainsight.presentation.access.AccessSnapshot
 import zcx.datainsight.AnalysisForegroundLease
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.AppRuntimeLog
+import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.actionSha
 import zcx.datainsight.platform.ArchivedReport
@@ -263,6 +264,15 @@ fun runTextSummary(datasetId: String) {
             return@launch
         }
         val kind = TextReportKind.byId(stateFlow.value.textSummaryKind) ?: TextReportKind.SUMMARY
+        val workflow = if (kind == TextReportKind.CHAPTER_REVIEW) "TEXT_REVIEW" else "TEXT_SUMMARY"
+        val taskId = "$workflow:$datasetId:${kind.id}"
+        TaskCheckpoints.begin(
+            taskId = taskId,
+            workflow = workflow,
+            correlationId = datasetId,
+            stage = "run",
+            metadata = mapOf("datasetId" to datasetId, "kind" to kind.id, "channel" to plan.channel.slug),
+        )
         val modelAction = host.beginModelAction(datasetId)
         if (modelAction == null) {
             /* beginModelAction 已把"缺口在哪"写进 agentError；这里补一句文本链自己的说法，
@@ -443,12 +453,14 @@ fun runTextSummary(datasetId: String) {
                             textSummaryReport = null, textSummaryError = null,
                         )
                     }
+                    TaskCheckpoints.complete(taskId, metadata = mapOf("datasetId" to datasetId, "kind" to kind.id))
                 }
                 is TextReviewOutcome.Cancelled -> {
                     host.failModelAction(modelAction, IllegalStateException("CANCELLED"))
                     stateFlow.update {
                         it.copy(textSummaryRunning = false, textSummaryError = "已停止：这一轮的结果没有落地成报告。")
                     }
+                    TaskCheckpoints.cancel(taskId, "run", "用户停止总结")
                 }
                 is TextReviewOutcome.Failed -> {
                     val failure = WorkflowErrors.report(
@@ -490,12 +502,14 @@ fun runTextSummary(datasetId: String) {
                         textChapterReview = null, textSummaryError = null,
                     )
                 }
+                TaskCheckpoints.complete(taskId, metadata = mapOf("datasetId" to datasetId, "kind" to kind.id))
             }
             is TextSummaryOutcome.Cancelled -> {
                 host.failModelAction(modelAction, IllegalStateException("CANCELLED"))
                 stateFlow.update {
                     it.copy(textSummaryRunning = false, textSummaryError = "已停止：这一轮的结果没有落地成报告。")
                 }
+                TaskCheckpoints.cancel(taskId, "run", "用户停止总结")
             }
             is TextSummaryOutcome.Failed -> {
                 val failure = WorkflowErrors.report(
@@ -607,6 +621,14 @@ fun runTextFollowup(datasetId: String, question: String) {
             }
             return@launch
         }
+        val followupTaskId = "TEXT_FOLLOWUP:$datasetId:${Integer.toHexString(q.hashCode())}"
+        TaskCheckpoints.begin(
+            taskId = followupTaskId,
+            workflow = "TEXT_FOLLOWUP",
+            correlationId = datasetId,
+            stage = "run",
+            metadata = mapOf("datasetId" to datasetId, "question" to q, "channel" to plan.channel.slug),
+        )
         val modelAction = host.beginModelAction(datasetId)
         if (modelAction == null) {
             val failure = WorkflowErrors.report(
@@ -721,12 +743,14 @@ fun runTextFollowup(datasetId: String, question: String) {
                     )
                 }
                 host.completeModelAction(modelAction, actionSha("followup-text:$datasetId:${outcome.result.content}"))
+                TaskCheckpoints.complete(followupTaskId, metadata = mapOf("datasetId" to datasetId))
             }
             is TextFollowupOutcome.Cancelled -> {
                 host.failModelAction(modelAction, IllegalStateException("CANCELLED"))
                 stateFlow.update {
                     it.copy(textFollowupRunning = false, textFollowupError = "已停止：这一次追问的回答没有落地。")
                 }
+                TaskCheckpoints.cancel(followupTaskId, "run", "用户停止追问")
             }
             is TextFollowupOutcome.Failed -> {
                 val failure = WorkflowErrors.report(

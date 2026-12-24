@@ -42,7 +42,7 @@ class LocalModelBenchmarkActivity : Activity() {
         val modelId = intent.getStringExtra("modelId") ?: modelDir.name
         val runs = intExtra("runs", 3)
         val warmup = intExtra("warmup", 1)
-        val options = intent.getStringExtra("options") ?: LocalRuntimeOptions.DEFAULT_JSON
+        val options = intent.getStringExtra("options") ?: LocalRuntimeOptions.load(filesDir)
         val suite = File(intent.getStringExtra("suitePath") ?: File(filesDir, "benchmarks/local-model-benchmark.json").absolutePath)
         val cancelAfterMs = longExtra("cancelAfterMs")
         if (cancelAfterMs != null) {

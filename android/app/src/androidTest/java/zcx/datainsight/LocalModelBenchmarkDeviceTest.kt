@@ -41,7 +41,7 @@ class LocalModelBenchmarkDeviceTest {
         val modelId = args.getString("modelId") ?: modelDir.name
         val runs = (args.getString("runs") ?: "3").toIntOrNull() ?: 3
         val warmup = (args.getString("warmup") ?: "1").toIntOrNull() ?: 1
-        val options = args.getString("options") ?: LocalRuntimeOptions.DEFAULT_JSON
+        val options = args.getString("options") ?: LocalRuntimeOptions.load(context.filesDir)
         val suiteName = args.getString("suite") ?: "local-model-benchmark.json"
         val cases = readCases(instrumentation.context.assets.open(suiteName).bufferedReader(Charsets.UTF_8).use { it.readText() })
         check(modelDir.isDirectory) { "模型目录不存在: ${modelDir.absolutePath}" }
