@@ -13,18 +13,13 @@ import zcx.datainsight.platform.studio.StudioPrompt
  */
 internal fun compressLocalBrief(text: String): String {
     val withoutQuotes = if (text.indexOf("（quote：") < 0) text else compressQuotes(text)
-    return capLocalMapOutput(dedupeAnalystView(withoutQuotes))
+    return dedupeAnalystView(withoutQuotes)
 }
 
-/**
- * 2026-12-24 第二刀（用户拍板 B，app 层不改 pin）：本地 map 提示词加输出条数上限。
- * 实测 12 次 map decode 645s / 10,257 token（均 855）→ 限 points≤8 / keyNumbers≤15 估算 −25~35% decode；
- * 只改发给本地模型的 prompt；core 解析与非本地模型不受影响。
- */
-private fun capLocalMapOutput(text: String): String {
-    if (!text.contains("从给定文本块中提取要点") || text.contains("本地精简纪律")) return text
-    return text + "\n本地精简纪律：points 最多 8 条（只留含关键结论/数字/风险的要点，同义合并）；keyNumbers 最多 15 个（去重、只留关键值）。"
-}
+/* 2026-12-24 晚回退第二刀 B（capLocalMapOutput：map system 追加「本地精简纪律：points≤8 / keyNumbers≤15」）：
+ * 真机定因——1.2.9 DOCX 全链 1 次 map 穷举撞 16K 上限的触发点就是这句追加（同一提示词去掉该句 1,171 token 正常收尾，
+ * 带该句 1,024 就退化成重复英文乱码）；且该句并未实际压住条数（去句输出 9 points / 18 keyNumbers）。
+ * 证据 records/evidence/local-llm-map-runaway-2026-12-24/。 */
 
 private fun compressQuotes(text: String): String {
     val out = StringBuilder(text.length)

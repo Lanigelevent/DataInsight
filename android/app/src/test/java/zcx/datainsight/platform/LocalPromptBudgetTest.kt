@@ -4,6 +4,7 @@ import com.stragent.core.ports.ChatResult
 import com.stragent.core.ports.LlmClient
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import zcx.datainsight.platform.agent.AgentHost
@@ -165,14 +166,11 @@ class LocalPromptBudgetTest {
     }
 
     @Test
-    fun `map 提示词加输出条数上限 且幂等只加一次`() {
+    fun `map 提示词不再追加本地精简纪律 原样保留`() {
         val sys = "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）："
         val out = budgetedLocalPrompt(listOf("system" to sys, "user" to "正文"), budget = 8000)
-        assertTrue("应追加本地精简纪律", out.contains("本地精简纪律：points 最多 8 条"))
-        assertTrue("应含 keyNumbers 上限", out.contains("keyNumbers 最多 15 个"))
-        val once = compressLocalBrief("[system]\n$sys")
-        val twice = compressLocalBrief(once)
-        assertEquals("重复压缩不得重复追加", once, twice)
-        assertTrue("只加一次", once.split("本地精简纪律").size == 2)
+        assertTrue("系统提示应原样保留：$out", out.contains(sys))
+        assertFalse("回退第二刀 B：不得再追加本地精简纪律（会诱发 map 穷举）", out.contains("本地精简纪律"))
+        assertEquals("压缩必须幂等：$out", out, compressLocalBrief(out))
     }
 }

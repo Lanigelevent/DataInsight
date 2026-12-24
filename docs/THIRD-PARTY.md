@@ -54,7 +54,7 @@
 |---|---|---|
 | str-agent 公开地址 | **已决策（2026-12-23）**：公开镜像 `Lanigelevent/DataInsight` **不分发** str-agent 本体（组合构建依赖，不入公开树），在 README/本表明确「str-agent 为外部 pin 依赖」；内部 `upstream-pin.json` 保持内网地址（`ssh://git@<内网 Gitea 主机>:222/zcx/str-agent.git`，分支 `datainsight-pin-2bbce2a`）；公开仓同步 pin 分支需跨仓单独授权，暂不执行 | 无需动作；跨仓推送若获授权再同步并更新本表与 upstream-pin.json |
 | ML Kit 模型再分发 | **已核对（2026-12-23）**：ML Kit Terms of Service（developers.google.cn/ml-kit/terms，2025-05-14 版）第 1 条将模型视为「相关软件」、第 2 条禁止逆向工程/提取源码；未发现对捆绑模型随 APK 再分发的明确禁止条款。捆绑库 `com.google.mlkit:text-recognition` 经 Google Maven 标准 AAR 分发 | 无需改下载式；侧载分发不违反条款 |
-| stepai-vite-config 私有 tarball | 冻结 Web dev 依赖 `0.1.0`；**联网核实（2026-12-24）**：无 npm registry 条目/公开检索无此包；制品由 TOS 直链分发（`ai-tos-external.tos-cn-shanghai.volces.com/…/stepai-vite-config-0.1.0.tgz`），包内 `package.json` `private:true`、无 `license` 字段、无 LICENSE 文件、README 未申明许可 ⇒ 无明示授权；不随 APK 分发、公开镜像不分发 `node_modules`，仅本地 dev 依赖 | 向平台/作者确认许可；若需分发本体则替换或移除 |
+| stepai-vite-config 私有 tarball | 冻结 Web dev 依赖 `0.1.0`；**联网核实（2026-12-24）**：无 npm registry 条目/公开检索无此包；制品由 TOS 直链分发（`ai-tos-external.tos-cn-shanghai.volces.com/…/stepai-vite-config-0.1.0.tgz`），包内 `package.json` `private:true`、无 `license` 字段、无 LICENSE 文件、README 未申明许可 ⇒ 无明示授权；**二次核查（2026-12-24 深夜）**：官方在线 `SKILL.md`（TOS 直链，HTTP 200）、官方安装脚本 `install-stepai-vite-config.sh`（HTTP 200）与公网检索均无任何许可/条款/联系信息（证据 `records/evidence/stepai-vite-config-license-2026-12-24/`）；不随 APK 分发、公开镜像不分发 `node_modules`，仅本地 dev 依赖 | 向平台/作者确认许可（外部人工）；若需分发本体则替换或移除 |
 
 内部参考项目（shudu / Plutrol / AMOO）目前无公开仓库，保持“仅参考、无代码引入”登记；如未来公开再补 URL。
 
