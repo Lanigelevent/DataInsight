@@ -2871,6 +2871,7 @@ export const PARSE_TARGETS = [
   'supply-chain-audit.mjs',
   'slsa-provenance.mjs',
   'coverage-check.mjs',
+  'web-cwv-probe.mjs',
   'crlf-probe.mjs',
   'eol.mjs',
   'audio-guard.mjs',

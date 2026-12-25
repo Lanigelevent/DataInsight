@@ -23,6 +23,7 @@
 | 出包审计 | `android/build-apk.ps1` 内置；`node android/audit-apk.mjs <apk>`；模拟器调试包用 `--emulator <*-emu.apk>` 跳过发布硬化层 | 必带/禁带资产、ABI 面、发布硬化分层 | 否 |
 | 包同源 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 全四组指纹 `current` | 否 |
 | `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖交接包外 xlsx 夹具缺席时显式记跳过）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 否（改动时必跑） |
+| Web CWV 探针 | `node android/web-cwv-probe.mjs`（先构建 client；需本机 Edge） | 无头 Edge 本机回环测 LCP/CLS/FCP/TBT 与一次点击导航 event duration；仅趋势，不替代真实网络/真机字段 CWV | 否 |
 
 ## 2. Node 契约闸门（十八道）
 
