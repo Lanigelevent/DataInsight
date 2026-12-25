@@ -115,10 +115,7 @@ const REQUIRED_FILES = [
   'app/src/test/java/zcx/datainsight/platform/OcrRetentionTest.kt',
   // 本机模型目录与基准台：候选可以未下载，但目录、选择、纯文本边界与采证口径必须在场。
   'app/src/main/assets/local-model/catalog.json',
-  'app/src/main/assets/local-model/qwen3.5-2b.json',
   'app/src/main/assets/local-model/qwen3.5-4b.json',
-  'app/src/main/assets/local-model/overrides/qwen3.5-2b/config.json',
-  'app/src/main/assets/local-model/overrides/qwen3.5-2b/llm_config.json',
   'app/src/main/assets/local-model/overrides/qwen3.5-4b/config.json',
   'app/src/main/assets/local-model/overrides/qwen3.5-4b/llm_config.json',
   'app/src/main/java/zcx/datainsight/platform/agent/LocalModelCatalog.kt',
@@ -1156,8 +1153,8 @@ const CHECKS = [
       if (!ledger.includes('scanAnomaliesPublic(') || !ledger.includes('AnomalyScanResult')) {
         bad.push('DataInsight 事实账本没有改用稳定异常扫描公共接口')
       }
-      if (pin.sha !== '8d607fb2f8667bc05b44007bde1075d5ce99c38f') bad.push('upstream-pin.json 没钉到 v4 SHA')
-      if (!prepare.includes("const PIN = '8d607fb2f8667bc05b44007bde1075d5ce99c38f'") ||
+      if (pin.sha !== '705668d8e93980916febbd9e425786ac1e48c119') bad.push('upstream-pin.json 没钉到 v4 SHA')
+      if (!prepare.includes("const PIN = '705668d8e93980916febbd9e425786ac1e48c119'") ||
           !prepare.includes("const BASE = 'c8390437065d85843447d034d56d1e8d5133bd77'") ||
           !prepare.includes('str-agent-public-anomaly-api.patch') ||
           !prepare.includes('str-agent-report-evidence-brief.patch') ||
@@ -1170,8 +1167,9 @@ const CHECKS = [
           !prepare.includes('str-agent-quality-residual-fix.patch') ||
           !prepare.includes('str-agent-section-batching.patch') ||
           !prepare.includes('str-agent-deep-opt2.patch') ||
+          !prepare.includes('str-agent-heading-normalize.patch') ||
           !prepare.includes('for (const patch of PATCHES)')) {
-        bad.push('pin 重建器没有钉同一 BASE/PIN/十一枚补丁')
+        bad.push('pin 重建器没有钉同一 BASE/PIN/十二枚补丁')
       }
       for (const anchor of ['分析信封六层身份固定', '追问固定报告身份且长历史只折叠旧轮', '数据内容不能伪造信任边界', 'core 消息包装把策略插在 system 后']) {
         if (!test.includes(anchor)) bad.push(`上下文测试锚点缺失：${anchor}`)
@@ -1201,7 +1199,7 @@ const CHECKS = [
       if (!textReview.includes('drafts: DatasetStore? = null')) bad.push('综述分支没有断点存储参数 drafts')
       if (!textReview.includes('focus = viewFocus, kv = drafts,')) bad.push('要点 map 不走宿主 kv 缓存（失败后要点全部重打）')
       if (!textReview.includes('persistDraft()') ||
-          !textReview.includes('parts[index] = sectionText\n                if (chapterIncomplete) incompleteIndexes += index\n                persistDraft()')) {
+          !textReview.includes('parts[index] = canonicalSection(title, sectionText)\n                if (chapterIncomplete) incompleteIndexes += index\n                persistDraft()')) {
         bad.push('综述章节草稿没有逐章落盘')
       }
       if (!textReview.includes('REVIEW_CHAPTER_CONCURRENCY = 2') ||
@@ -1209,7 +1207,7 @@ const CHECKS = [
           !textReview.includes('while (order > 0 && !stageGates[order].await(50, TimeUnit.MILLISECONDS))')) {
         bad.push('综述分章撰写没有有界并发 2 或进度回调未按章序放行')
       }
-      if (!textReview.includes('synchronized(draftLock) {\n                parts[index] = sectionText') ||
+      if (!textReview.includes('synchronized(draftLock) {\n                parts[index] = canonicalSection(title, sectionText)') ||
           !textReview.includes('{ delta -> synchronized(callbackLock) { cb(delta) } }')) {
         bad.push('并行分章撰写缺少落盘锁或 onBody 帧串行转发')
       }
@@ -9989,8 +9987,8 @@ const CHECKS = [
       const catalog = JSON.parse(ctx.read(`${dir}/catalog.json`))
       const ids = catalog.models.map((name) => JSON.parse(ctx.read(`${dir}/${name}`)).id)
       if (catalog.defaultModelId !== 'qwen3.5-4b') bad.push('默认本机模型不再是 PZ261A 实测质量最优的 Qwen3.5-4B')
-      if (ids.join('|') !== 'qwen3-1.7b|qwen3.5-2b|qwen3.5-4b') bad.push(`本机模型目录集合漂移：${ids.join('、')}`)
-      for (const id of ['qwen3.5-2b', 'qwen3.5-4b']) {
+      if (ids.join('|') !== 'qwen3-1.7b|qwen3.5-4b') bad.push(`本机模型目录集合漂移（2B 已按 2026-12-25 用户决定下线）：${ids.join('、')}`)
+      for (const id of ['qwen3.5-4b']) {
         const spec = JSON.parse(ctx.read(`${dir}/${id}.json`))
         if (spec.textOnly !== true) bad.push(`${id} 没有显式标为纯文本`)
         if (spec.files.some((f) => f.path.startsWith('visual.'))) bad.push(`${id} 仍把视觉权重放进纯文本下载清单`)
@@ -10045,7 +10043,7 @@ const CHECKS = [
       if (!report?.forbids?.includes('2700') || !report?.forbids?.includes('74%')) bad.push('report-faithfulness 未禁止材料外数字')
       return {
         ok: bad.length === 0,
-        detail: bad.length ? bad : ['目录 3 枚 · 默认 4B（PZ261A 实测质量最优） · 2B/4B 纯文本无视觉权重 · 选择/落点/标签动态 · 基准台 10 用例自洽且保留 JSONL 与汇总锚点'],
+        detail: bad.length ? bad : ['目录 2 枚（1.7B + 4B；2B 已下线） · 默认 4B（PZ261A 实测质量最优） · 4B 纯文本无视觉权重 · 选择/落点/标签动态 · 基准台 10 用例自洽且保留 JSONL 与汇总锚点'],
       }
     },
   },
@@ -14632,19 +14630,19 @@ async function main() {
     {
       name: 'Qwen3.5 候选伪装成视觉模型 ⇒ local-model-catalog 红',
       expect: 'local-model-catalog',
-      apply: (dir) => patch(dir, 'android/app/src/main/assets/local-model/qwen3.5-2b.json',
+      apply: (dir) => patch(dir, 'android/app/src/main/assets/local-model/qwen3.5-4b.json',
         '"textOnly": true,', '"textOnly": false,'),
     },
     {
       name: 'Qwen3.5 候选配置改回联网原版 ⇒ local-model-catalog 红',
       expect: 'local-model-catalog',
-      apply: (dir) => patch(dir, 'android/app/src/main/assets/local-model/qwen3.5-2b.json',
-        ',\n      "assetPath": "local-model/overrides/qwen3.5-2b/config.json"', ''),
+      apply: (dir) => patch(dir, 'android/app/src/main/assets/local-model/qwen3.5-4b.json',
+        ',\n      "assetPath": "local-model/overrides/qwen3.5-4b/config.json"', ''),
     },
     {
       name: 'Qwen3.5 候选重新启用思考链泄漏 ⇒ local-model-catalog 红',
       expect: 'local-model-catalog',
-      apply: (dir) => patch(dir, 'android/app/src/main/assets/local-model/overrides/qwen3.5-2b/config.json',
+      apply: (dir) => patch(dir, 'android/app/src/main/assets/local-model/overrides/qwen3.5-4b/config.json',
         '"enable_thinking": false', '"enable_thinking": true'),
     },
     {
@@ -22837,8 +22835,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '综述并行分章落盘去掉同步锁 ⇒ report-checkpoint-resilience 红',
       expect: 'report-checkpoint-resilience',
       apply: (dir) => patch(dir, 'android/build/upstream-pin-context-v4/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt',
-        'synchronized(draftLock) {\n                parts[index] = sectionText',
-        'run {\n                parts[index] = sectionText'),
+        'synchronized(draftLock) {\n                parts[index] = canonicalSection(title, sectionText)',
+        'run {\n                parts[index] = canonicalSection(title, sectionText)'),
     },
     {
       name: '综述进度回调不再按章序放行 ⇒ report-checkpoint-resilience 红',
@@ -22901,7 +22899,7 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'MA-2.1：pin 配置回退到旧上游 SHA',
       expect: 'context-production-contract',
       apply: (dir) => patch(dir, 'android/upstream-pin.json',
-        '"sha": "8d607fb2f8667bc05b44007bde1075d5ce99c38f"',
+        '"sha": "705668d8e93980916febbd9e425786ac1e48c119"',
         '"sha": "c8390437065d85843447d034d56d1e8d5133bd77"'),
     },
     {

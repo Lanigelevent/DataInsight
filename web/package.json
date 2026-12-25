@@ -41,7 +41,6 @@
     "@vitejs/plugin-react": "^5.2.0",
     "autoprefixer": "^10.6.1",
     "postcss": "^8.5.28",
-    "stepai-vite-config": "https://ai-tos-external.tos-cn-shanghai.volces.com/ai-builder-assets/vite-preview-dev-plugin/stepai-vite-config-0.1.0.tgz",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.9.3",
     "vite": "^6.4.3"

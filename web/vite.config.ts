@@ -1,4 +1,4 @@
-import { defineConfig } from 'stepai-vite-config'
+import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import { fromRoot, sharedViteConfig } from './vite.shared'
 
@@ -119,39 +119,28 @@ function capsuleSdkInjectPlugin(): Plugin {
  * build：只产出 App UI，输出到 `dist/client/web/`（`capsule/manifest.json` 的 `entry` 指向它）；
  *      同级的 `manifest.json` / `signing/` / `icon/` 由 scripts/finalize-build.mjs 从 capsule/ 补齐。
  *
- * 开发预览 / 源码定位 / 元素点选 / 错误采集由 stepai-vite-config 统一接入，
- * 只在 vite.config.ts 配置一次，应用入口不要 import runtime。
- * 详见 references/01-tech-stack.md 与 references/02-iterability-contract.md。
+ * 2026-12-25：按用户决定**移除 stepai-vite-config 依赖，改为自建配置**——
+ * 直接用 vite 的 defineConfig；原 stepai 的 previewRuntime/sourceLocator/errorCollector 开发期注入
+ * 随依赖一并移除（构建产物本来就不含它们；dev 仍保留本地 nativeDevReportPlugin 与 capsule 注入）。
  */
 export default defineConfig({
-  outputDir: 'dist/client/web',
-  vite: {
-    ...sharedViteConfig,
-    plugins: [...(sharedViteConfig.plugins ?? []), nativeDevReportPlugin(), capsuleSdkInjectPlugin()],
-    server: {
-      host: '127.0.0.1',
-      port: 5173,
-      strictPort: false,
-      allowedHosts: true,
-      // 关闭 Vite 的错误浮层：预览在平台 UI 里渲染，浮层会被当成平台界面的一部分，
-      // 污染用户看到的效果；构建 / 运行错误仍照常打到 DevServer 终端。
-      hmr: { overlay: false }
-    },
-    build: {
-      ...sharedViteConfig.build,
-      rollupOptions: {
-        // 单入口：Admin UI 由 vite.config.admin.ts 单独构建，两边不共享 chunk
-        input: { app: fromRoot('./index.html') },
-      },
-    },
+  ...sharedViteConfig,
+  plugins: [...(sharedViteConfig.plugins ?? []), nativeDevReportPlugin(), capsuleSdkInjectPlugin()],
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: false,
+    allowedHosts: true,
+    // 关闭 Vite 的错误浮层：预览在平台 UI 里渲染，浮层会被当成平台界面的一部分，
+    // 污染用户看到的效果；构建 / 运行错误仍照常打到 DevServer 终端。
+    hmr: { overlay: false }
   },
-  sourceLocator: true,
-  previewRuntime: true,
-  errorCollector: true,
-  context: {
-    projectId: process.env.STEPAI_PROJECT_ID ?? 'ai-builder-app',
-    sessionId: process.env.STEPAI_SESSION_ID ?? 'local-preview',
-    commitSha: process.env.STEPAI_COMMIT_SHA ?? 'baseline',
-    hostOrigin: process.env.STEPAI_HOST_ORIGIN ?? 'http://127.0.0.1:4173',
+  build: {
+    ...sharedViteConfig.build,
+    outDir: 'dist/client/web',
+    rollupOptions: {
+      // 单入口：Admin UI 由 vite.config.admin.ts 单独构建，两边不共享 chunk
+      input: { app: fromRoot('./index.html') },
+    },
   },
 })

@@ -14,7 +14,7 @@
   （首写出时刻取自 MNN 的流式写出，与产品同一条生成路径）；运行时选项（线程数/精度/内存/
   mmap 等）由 Kotlin 侧 `LocalRuntimeOptions` 给，`nativeCreate` 原样交给 `set_config`
   （**必须在 `load()` 之前**，MNN 只在 `initRuntime()` 里读）。
-- 模型不入 APK；目录 `app/src/main/assets/local-model/catalog.json`，默认 `qwen3.5-4b`（PZ261A 实测质量最优），可选 `qwen3-1.7b` / `qwen3.5-2b`；按需下载后逐文件 sha256 校验。
+- 模型不入 APK；目录 `app/src/main/assets/local-model/catalog.json`，默认 `qwen3.5-4b`（PZ261A 实测质量最优），可选 `qwen3-1.7b`（**2B `qwen3.5-2b` 已按 2026-12-25 用户决定下线**：旧版靠 768 截断掩盖其长生成不收敛，现 16K 硬停暴露）；按需下载后逐文件 sha256 校验。
 
 ## 5.3 改动与能力边界（2026-12-07 实测）
 

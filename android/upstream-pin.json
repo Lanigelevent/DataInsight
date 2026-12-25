@@ -1,8 +1,8 @@
 {
-  "sha": "8d607fb2f8667bc05b44007bde1075d5ce99c38f",
-  "note": "DataInsight str-agent v4 pin：以 str-agent 1.4.2 master c839043 为基线，由 prepare-context-pin.mjs 在冻结 base 副本上按序叠加十一枚补丁离线重建（稳定异常扫描公共接口；报告证据简报与文本复核/总结硬化；质量门禁校准；报告断点续传与抖动韧性；要点 map 增量落盘与传输 IOException 立即上抛；要点 map 传输失败 fail-fast 扇出；取消只认 cancelSignal；综述分章撰写有界并发 2；质量残差修复 Q-CARD-01/02；分节聚合阈值 12→24；第二刀：阈值 24→36 + 合并「关键事实与数字」「结论与疑点」为一节 + 语义审查跳过开关）。HEAD=8d607fb2f8667bc05b44007bde1075d5ce99c38f，副本 android/build/upstream-pin-context-v4；出包/设备轮必须把 DI_STR_AGENT_DIR 指到该副本，HEAD 与本 sha 一致且工作树干净；CI 用同一脚本从冻结 base + 十一枚补丁重建。",
+  "sha": "705668d8e93980916febbd9e425786ac1e48c119",
+  "note": "DataInsight str-agent v4 pin：以 str-agent 1.4.2 master c839043 为基线，由 prepare-context-pin.mjs 在冻结 base 副本上按序叠加十二枚补丁离线重建（稳定异常扫描公共接口；报告证据简报与文本复核/总结硬化；质量门禁校准；报告断点续传与抖动韧性；要点 map 增量落盘与传输 IOException 立即上抛；要点 map 传输失败 fail-fast 扇出；取消只认 cancelSignal；综述分章撰写有界并发 2；质量残差修复 Q-CARD-01/02；分节聚合阈值 12→24；第二刀：阈值 24→36 + 合并「关键事实与数字」「结论与疑点」为一节 + 语义审查跳过开关；分章标题规范化：统一 `## <title>` 并清重复井号残渣）。HEAD=705668d8e93980916febbd9e425786ac1e48c119，副本 android/build/upstream-pin-context-v4；出包/设备轮必须把 DI_STR_AGENT_DIR 指到该副本，HEAD 与本 sha 一致且工作树干净；CI 用同一脚本从冻结 base + 十二枚补丁重建。",
   "remote": "ssh://git@<内网 Gitea 主机>:222/zcx/str-agent.git",
-  "branch": "datainsight-pin-d65f6d1（未发布；由 base + 十一枚补丁离线重建）",
+  "branch": "datainsight-pin-d65f6d1（未发布；由 base + 十二枚补丁离线重建）",
   "published": "2026-12-20（本地 pin；CI 由 base master + 八枚补丁重建）",
   "since": "c8390437065d85843447d034d56d1e8d5133bd77"
 }

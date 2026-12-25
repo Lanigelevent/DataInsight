@@ -166,6 +166,22 @@ class LocalPromptBudgetTest {
     }
 
     @Test
+    fun `map 提示词 output_requirements 压成短句并去掉同上方指代 非 map 不动`() {
+        val sys = "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）："
+        val longReq = "调用方附加输出要求：" + "要求".repeat(150)
+        val user = "<output_requirements>$longReq</output_requirements>\n分析视角：同上方 <output_requirements>\n\n1. 正文内容"
+        val out = budgetedLocalPrompt(listOf("system" to sys, "user" to user), budget = 8000)
+        assertTrue("map 的 output_requirements 应压成短句：$out", out.contains("<output_requirements>只输出约定 JSON；要点与数字必须来自原文，不编造。</output_requirements>"))
+        assertFalse("指代行应去掉：$out", out.contains("分析视角：同上方 <output_requirements>"))
+        assertTrue("正文应保留", out.contains("1. 正文内容"))
+        val normal = budgetedLocalPrompt(
+            listOf("system" to "你是资深数据分析师", "user" to "<output_requirements>$longReq</output_requirements>\n正文"),
+            budget = 8000,
+        )
+        assertTrue("非 map 提示词不得被压缩：$normal", normal.contains("要求".repeat(20)))
+    }
+
+    @Test
     fun `map 提示词不再追加本地精简纪律 原样保留`() {
         val sys = "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）："
         val out = budgetedLocalPrompt(listOf("system" to sys, "user" to "正文"), budget = 8000)

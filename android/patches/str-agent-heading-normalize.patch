@@ -1,0 +1,58 @@
+From 705668d8e93980916febbd9e425786ac1e48c119 Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Fri, 25 Dec 2026 21:00:00 +0800
+Subject: [PATCH] =?UTF-8?q?feat(heading):=20=E5=88=86=E7=AB=A0=E6=A0=87?=
+ =?UTF-8?q?=E9=A2=98=E8=A7=84=E8=8C=83=E5=8C=96=E2=80=94=E2=80=94=E7=BB=9F?=
+ =?UTF-8?q?=E4=B8=80=E4=BA=8C=E7=BA=A7=E6=A0=87=E9=A2=98=E5=B9=B6=E6=B8=85?=
+ =?UTF-8?q?=E7=90=86=E9=87=8D=E5=A4=8D=E4=BA=95=E5=8F=B7=E6=AE=8B=E6=B8=A3?=
+ =?UTF-8?q?=EF=BC=88DataInsight=202026-12-25=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../kotlin/com/stragent/core/ai/TextReview.kt | 21 ++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index 00c6e96..7fdfe0e 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -342,7 +342,7 @@ internal fun generateTextReview(
+                 chapterIncomplete = repaired.truncated || sectionIncomplete(sectionText, chars)
+             }
+             synchronized(draftLock) {
+-                parts[index] = sectionText
++                parts[index] = canonicalSection(title, sectionText)
+                 if (chapterIncomplete) incompleteIndexes += index
+                 persistDraft() // 每章写完立刻落盘：后面任何一章遇远端抖动/进程被杀都从这里续
+             }
+@@ -499,6 +499,25 @@ private fun reviewSignature(
+     layout.joinToString("|"),
+ ).joinToString("§")
+ 
++/**
++ * 2026-12-25（DataInsight 可选优化）：章节标题规范化。
++ * 分章提示要求「带 ## <title> 标题」，但模型偶发输出 `### 内容要点…` / `# ## 内容要点…` 等错级/重复井号；
++ * 这里统一成 `## <title>` 开头，并把正文里 `### ## 未答问题` 这类重复井号清成 `### 未答问题`。
++ * 只动标题行，不改正文；对正常输出（已是 `## <title>`）结果逐字不变。
++ */
++private fun canonicalSection(title: String, text: String): String {
++    val lines = text.trim().lines().toMutableList()
++    while (lines.isNotEmpty() && (lines.first().isBlank() || lines.first().trimStart().startsWith("#"))) {
++        lines.removeAt(0)
++    }
++    val dupHeading = Regex("^(\\s*)(#{1,6})\\s+(?:#{1,6}\\s+)+(.*)$")
++    val body = lines.joinToString("\n") { line ->
++        val m = dupHeading.matchEntire(line)
++        if (m != null) "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[4]}" else line
++    }.trim()
++    return if (body.isBlank()) "## $title" else "## $title\n\n$body"
++}
++
+ private fun sectionIncomplete(text: String, targetChars: Int): Boolean {
+     val trimmed = text.trim()
+     if (trimmed.isEmpty()) return true
+-- 
+2.56.1.windows.1
+

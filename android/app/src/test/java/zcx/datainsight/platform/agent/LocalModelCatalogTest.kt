@@ -10,19 +10,19 @@ class LocalModelCatalogTest {
     private val dir = File("src/main/assets/local-model")
 
     @Test
-    fun `目录含现役与两枚候选，默认切到 PZ261A 质量最优的 4B`() {
+    fun `目录只保留 1_7B 与推荐 4B，2B 已下线，默认 4B`() {
         val catalog = load()
         assertEquals("qwen3.5-4b", catalog.defaultModelId)
-        assertEquals(listOf("qwen3-1.7b", "qwen3.5-2b", "qwen3.5-4b"), catalog.models.map { it.id })
+        assertEquals(listOf("qwen3-1.7b", "qwen3.5-4b"), catalog.models.map { it.id })
         assertEquals("qwen3.5-4b", catalog.spec(null)?.id)
         assertEquals("qwen3-1.7b", catalog.spec("qwen3-1.7b")?.id)
-        assertEquals("qwen3.5-2b", catalog.spec("qwen3.5-2b")?.id)
+        assertTrue("2B 已从目录下线（2026-12-25 用户决定）", catalog.models.none { it.id == "qwen3.5-2b" })
     }
 
     @Test
     fun `Qwen3_5 候选是纯文本目录且不带视觉权重`() {
         val catalog = load()
-        for (id in listOf("qwen3.5-2b", "qwen3.5-4b")) {
+        for (id in listOf("qwen3.5-4b")) {
             val spec = catalog.spec(id)!!
             assertTrue("$id 必须显式标为纯文本", spec.textOnly)
             assertTrue("$id 不应下载视觉权重", spec.files.none { it.path.startsWith("visual.") })

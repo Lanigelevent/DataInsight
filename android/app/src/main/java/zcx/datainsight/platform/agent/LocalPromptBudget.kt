@@ -64,6 +64,26 @@ private fun dedupeAnalystView(text: String): String {
     return if (changed) out.joinToString("\n") else text
 }
 
+/* 2026-12-25 可选优化（用户决定全做）：map 提示词再压。
+ * map 调用的 <output_requirements> 整块（报告写作口径 ~556 字符）对「从文本块提 JSON 要点」冗余，
+ * 收成一句 JSON 约束；同时去掉 dedupe 留下的「分析视角：同上方 <output_requirements>」指代行。
+ * 仅当存在 map 系统块（含「从给定文本块中提取要点」）时生效；普通章节/总览提示词原样不动。
+ * 按 12-24 dump 实测 5363 → 约 4820 字符/次（~−540）。改动过 map 提示词，真机需复验是否诱发穷举。 */
+private object MapPromptCompression {
+    const val REQUIREMENTS = "<output_requirements>只输出约定 JSON；要点与数字必须来自原文，不编造。</output_requirements>"
+    const val ANALYST_VIEW_POINTER = "\n分析视角：同上方 <output_requirements>"
+    val REQUIREMENTS_BLOCK = Regex("<output_requirements>[\\s\\S]*?</output_requirements>")
+}
+
+private fun compressMapRequirements(blocks: List<String>): List<String> {
+    if (blocks.none { it.contains("从给定文本块中提取要点") }) return blocks
+    return blocks.map { block ->
+        if (block.indexOf("<output_requirements>") < 0) block
+        else MapPromptCompression.REQUIREMENTS_BLOCK.replace(block, MapPromptCompression.REQUIREMENTS)
+            .replace(MapPromptCompression.ANALYST_VIEW_POINTER, "")
+    }
+}
+
 /**
  * 5.2 本机提示词预算（2026-12-04 实测修复）。
  *
@@ -77,7 +97,8 @@ private fun dedupeAnalystView(text: String): String {
  */
 internal fun budgetedLocalPrompt(messages: List<Pair<String, String>>, budget: Int = 8000): String {
     if (budget <= 0) return ""
-    val blocks = messages.map { compressLocalBrief(StudioPrompt.flatten(listOf(it))) }.filter { it.isNotEmpty() }
+    val compressed = messages.map { compressLocalBrief(StudioPrompt.flatten(listOf(it))) }.filter { it.isNotEmpty() }
+    val blocks = compressMapRequirements(compressed)
     if (blocks.isEmpty()) return ""
     val flat = blocks.joinToString("\n\n")
     if (flat.length <= budget) return flat

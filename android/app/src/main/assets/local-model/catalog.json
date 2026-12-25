@@ -3,7 +3,6 @@
   "defaultModelId": "qwen3.5-4b",
   "models": [
     "qwen3-1.7b.json",
-    "qwen3.5-2b.json",
     "qwen3.5-4b.json"
   ]
 }

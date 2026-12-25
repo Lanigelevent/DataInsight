@@ -187,7 +187,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 - **溯源档位**：`verifyReport` → `passed` / `failed` / `skipped`；`checked==0` 不许报通过（C-040）。
 - **列角色**：str-agent 无同名参数 ⇒ 缺口；答复前只作用于本仓事实账本，不传给模型（EX-06 用户确认环节已补）。
 - **14 条 `insight_*` 处置**（`T-INSIGHT-GAP-1`）：7 条仍由引擎供数据（`import_table/import_file/list_datasets/delete_dataset/get_column_profile/list_rows/export_table`），其余收进事实账本或 App 侧实现；逐条现读账在 `records/CHANGELOG.md` 批 CS-a。
-- **版本与兼容性（2026-12-20 pin 收口）**：组合构建 pin 为 `8d607fb…`，base 为 str-agent 1.4.2 master `c839043…`；顺序叠加十一枚补丁——稳定异常扫描公共接口、报告证据简报/文本复核总结硬化、质量门禁校准、断点续传与抖动韧性、要点 map 增量落盘、map fail-fast、取消语义、综述分章有界并发 2、质量残差修复（Q-CARD-01/02）、分节聚合阈值 12→24、第二刀（阈值 24→36 + 合并关键事实与结论节 + 语义审查跳过开关）。补丁在 1.4.2 上 3-way 重建，所有补丁触及的生产文件与 v3 最终内容逐字一致。Android 进程内已接 `report / followup / review / editorial`，报告引擎从上游 registry 动态发现并可在聊天设置选择；`mcp-bridge` 不作为 App 运行面。PC MCP 出厂清单暴露完整 52 条工具（新增独立文档审阅与意图路由），`contract-drift.js` 对账完整工具面，真实 `HostMain --transport stdio` E2E 已进 `android-build` CI。
+- **版本与兼容性（2026-12-25 pin 收口）**：组合构建 pin 为 `705668d…`，base 为 str-agent 1.4.2 master `c839043…`；顺序叠加十二枚补丁——稳定异常扫描公共接口、报告证据简报/文本复核总结硬化、质量门禁校准、断点续传与抖动韧性、要点 map 增量落盘、map fail-fast、取消语义、综述分章有界并发 2、质量残差修复（Q-CARD-01/02）、分节聚合阈值 12→24、第二刀（阈值 24→36 + 合并关键事实与结论节 + 语义审查跳过开关）、分章标题规范化（各节统一 `## <title>` 并清重复井号残渣）。补丁在 1.4.2 上 3-way 重建，所有补丁触及的生产文件与 v3 最终内容逐字一致。Android 进程内已接 `report / followup / review / editorial`，报告引擎从上游 registry 动态发现并可在聊天设置选择；`mcp-bridge` 不作为 App 运行面。PC MCP 出厂清单暴露完整 52 条工具（新增独立文档审阅与意图路由），`contract-drift.js` 对账完整工具面，真实 `HostMain --transport stdio` E2E 已进 `android-build` CI。
 
 ### 6.2 AMOO 通道与租约（原文 `records/archive-2026-12-03-doc-restructure/02-architecture/amoo-*.md`）
 
