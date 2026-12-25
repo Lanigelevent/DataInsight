@@ -1,12 +1,27 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 import { AppShell } from './layout/AppShell'
-import { AnalysisPage } from './pages/AnalysisPage'
 import { DataPage } from './pages/DataPage'
-import { ProjectDetailPage } from './pages/ProjectDetailPage'
-import { SettingsPage } from './pages/SettingsPage'
+import { Spinner } from '@/shared/ui/Feedback'
 import { migrateLegacyDataset } from '@/shared/lib/dataset'
+
+// 路由懒加载：数据分析/项目详情/设置三页按需加载，降低首屏主 chunk；首屏数据页保持同步。
+const AnalysisPage = lazy(() => import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })))
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+function PageLoading() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center" role="status" aria-label="页面加载中">
+      <Spinner />
+    </div>
+  )
+}
+
+function lazyElement(node: React.ReactNode) {
+  return <Suspense fallback={<PageLoading />}>{node}</Suspense>
+}
 
 /**
  * App UI 路由表：三个一级 Tab（数据 / 分析 / 设置）+ 项目详情二级页。
@@ -25,9 +40,9 @@ export function App() {
           （游戏也可以留在 AppShell 内做壳内形态，见 ui-design-skill 的 05 §0） */}
       <Route element={<AppShell />}>
         <Route index element={<DataPage />} />
-        <Route path="analysis" element={<AnalysisPage />} />
-        <Route path="analysis/:projectId" element={<ProjectDetailPage />} />
-        <Route path="settings" element={<SettingsPage />} />
+        <Route path="analysis" element={lazyElement(<AnalysisPage />)} />
+        <Route path="analysis/:projectId" element={lazyElement(<ProjectDetailPage />)} />
+        <Route path="settings" element={lazyElement(<SettingsPage />)} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
