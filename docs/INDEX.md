@@ -96,7 +96,7 @@
 
 ## 5. 高频上下文与取数命令
 
-**当前阶段（截至 2026-12-26 凌晨，权威清单见 current-todos §2.6/§2.7 与 升级计划）**：正式活动待办 **0 项**；当前剩余按「立即可做 / 受限观察 / 真机或外部授权 / 待拍板」分组。已落地：C-007 解冻、全面 UX/无障碍演进决策、`1.2.11 / versionCode 14` 出包（release `a66e1040…`，审计/sidecar/SBOM/provenance 通过）、模拟器回归（126/132，5 条真机专属 + 1 条环境项未跑，产品红 0）、模拟器 `StartupBenchmark` 中位 **2,767.0ms** 趋势基线、Web 路由懒加载（入口 342KB / gzip 98KB）、CRLF CSV 解析修复、CI `5384` 全绿、GitHub 公开镜像同步至 1299 文件。下一批：4B 30 例/DOCX 全链真机复验（A1 剩余）、协调器 fake-host 直测与 `activeClient` CAS 清理（已补测，待最终验证）、模拟器回滚演练已完成台架部分、外部工具/真机专属项见 current-todos 与 参考资料核对 §5。
+**当前阶段（截至 2026-12-26，权威清单见 current-todos §2.6/§2.7 与 升级计划）**：正式活动待办 **0 项**；剩余按「立即可做 / 受限观察 / 真机或外部授权 / 已决策」分组。已落地：C-007 解冻与全面 UX/无障碍演进决策；`1.2.11 / versionCode 14` 最终重出（release `7eb500fe…`，审计/4 组输入指纹 `current`/SBOM 267/provenance `signed=false`；emu `151ac196…`）；模拟器最终回归 **126/132**（实跑 126 · 未跑 6 = 5 条真机专属 + 1 条 D-145 环境项 · 产品红 0 · FATAL 0 · 冻结 0 帧；日志见 模拟器回归记录）；模拟器 `StartupBenchmark` 中位 **2,767.0ms** 趋势基线；Web 路由懒加载 + 无头 Edge CWV 基线（LCP 164ms / CLS 0 / 导航 event 32ms，仅回环趋势）；CRLF CSV 解析修复；协调器 fake-host 直测与 `activeClient` CAS；AMOO 剪贴板/租约加固；中文 120 例评测集冻结（12 维 / 82+38 分层）；覆盖率门禁提升到 LINE ≥46% / BRANCH ≥29%（实测 48.0%/31.2%）；CI run `5467` gates/web/android-build 全绿；GitHub 公开镜像 1303 文件 `bad=0 extra=0`。下一批：4B 30 例/DOCX 全链真机复验、真机安装/升级/回滚与生产遥测、外部评测框架/截图框架依赖、`TaskCheckpoints` 异步落盘与多槽停止语义设计、人工 TalkBack 与 M3 Expressive 设计评审，详见 current-todos 与 参考资料核对 §5。
 
 **活跃约束**：`stepx/` 零第三方依赖；`web/` 按 C-007 治理（2026-12-25 用户决定追认 `27e3036` 安全加固并解冻，允许安全/性能/UX 改动但须保持统计口径兼容并跑 Web 测试/类型/构建门禁，见 `docs/ARCHITECTURE.md` §2）；`insight_*` method 名发布后不可改名；凭据零落盘零打印；共享设备按授权与登记簿使用。
 
