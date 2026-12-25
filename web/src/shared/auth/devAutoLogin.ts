@@ -165,7 +165,7 @@ let inflight: Promise<Session | null> | null = null
  * 仅在 `vite dev` + 后台入口生效；其它情况立即返回 null（不产生任何副作用）。
  */
 export function maybeDevAutoLogin(): Promise<Session | null> {
-  if (!import.meta.env.DEV) return Promise.resolve(null)
+  if (!import.meta.env.DEV || import.meta.env.PROD) return Promise.resolve(null)
   if (uiScope !== 'admin' || !supabase) return Promise.resolve(null)
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('devlogin') === '0') {
     return Promise.resolve(null)

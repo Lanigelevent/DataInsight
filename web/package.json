@@ -14,8 +14,8 @@
     "build:admin": "node scripts/build.mjs --admin",
     "preview": "node scripts/ensure-deps.mjs && vite preview",
     "typecheck": "node scripts/ensure-deps.mjs && tsc --noEmit",
-    "test": "bash tests/run.sh",
-    "test:one": "bash tests/run.sh",
+    "test": "node tests/run.mjs",
+    "test:one": "node tests/run.mjs",
     "deps": "node scripts/ensure-deps.mjs",
     "signing:debug": "node scripts/gen-debug-signing.mjs",
     "export": "node scripts/export-sources.mjs",
@@ -32,7 +32,7 @@
     "react-router-dom": "^7.18.4",
     "tailwind-merge": "^2.6.1",
     "xgplayer": "3.0.26",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "^24.13.6",
@@ -40,6 +40,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
     "autoprefixer": "^10.6.1",
+    "esbuild": "^0.25.0",
     "postcss": "^8.5.28",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.9.3",

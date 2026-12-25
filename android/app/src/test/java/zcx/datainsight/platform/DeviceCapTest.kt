@@ -26,6 +26,15 @@ class DeviceCapTest {
     }
 
     @Test
+    fun `分享 URI 只收系统 content 协议且措辞可读`() {
+        assertTrue(DeviceCap.shareUriAllowed("content"))
+        assertFalse(DeviceCap.shareUriAllowed("file"))
+        assertFalse(DeviceCap.shareUriAllowed("http"))
+        assertFalse(DeviceCap.shareUriAllowed(null))
+        assertTrue(DeviceCapWording.Share.UNTRUSTED_URI.contains("content://"))
+    }
+
+    @Test
     fun `剪贴板三态不混同且后台不读`() {
         assertEquals(DeviceCap.Receipt.Gap(DeviceCap.Cause.NO_PERMISSION), DeviceCap.clipboardReceipt(false, false, "x"))
         assertEquals(DeviceCap.Receipt.Gap(DeviceCap.Cause.NO_PERMISSION), DeviceCap.clipboardReceipt(true, true, "x"))

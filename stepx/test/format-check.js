@@ -844,5 +844,23 @@ const importTable = require('../abilities/insight_import_table')
     CONFUSABLE_GLYPHS === 'OoIlbBZSG', CONFUSABLE_GLYPHS)
 }
 
+{
+  const ds = {
+    columns: ['名称', '数值'],
+    columnTypes: ['text', 'number'],
+    rows: [
+      ['=1+1', '-42'],
+      ['+SUM(A1)', '-5'],
+      ['-2+3', '-99'],
+      ['@cmd', '-1'],
+    ],
+  }
+  const csv = csvOf(ds, ',').toString('utf8')
+  check('CSV 导出中和公式前缀且数值负数保持原样',
+    csv.includes("'=1+1") && csv.includes("'+SUM(A1)") && csv.includes("'-2+3") && csv.includes("'@cmd") &&
+      csv.includes(',-42\n') && csv.includes(',-5\n') && !csv.includes('\n=1+1'),
+    csv.replace(/\n/g, ' | '))
+}
+
 console.log(`\n== 结果：${pass} 通过 / ${fail} 失败 ==`)
 process.exit(fail === 0 ? 0 : 1)

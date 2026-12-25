@@ -31,7 +31,7 @@ DataInsight 是一个本地、单机的数据分析产品工程，目标是让�
 | 关键事实 | 值 |
 |---|---|
 | 平台 | Windows（开发与 CI runner 均为 Windows）；安卓 minSdk 26 / targetSdk 34 |
-| 依赖 | `stepx/` 零第三方依赖；安卓端 AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00；`web/` 冻结不演进 |
+| 依赖 | `stepx/` 零第三方依赖；安卓端 AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00；`web/` 2026-12-25 起按 C-007 解冻（改动须带测试/构建门禁，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §2） |
 | 网络 | 产品运行时不主动出站；唯一可选联网是模型后端（默认关）；CI 走本机回环与内网 Gitea |
 | 性质 / 许可 | 公开镜像；**Apache-2.0**（2026-12-03 裁定统一授权，LICENSE 文件随交付同步） |
 
@@ -63,7 +63,7 @@ DataInsight 是一个本地、单机的数据分析产品工程，目标是让�
 |---|---|
 | 云端服务、多用户、租户隔离 | 控制台与引擎都绑回环，数据只落本机 |
 | 内置插件实现 | `str-agent` 是独立仓，本仓只留接口 [`stepx/contract/`](stepx/contract/README.md) |
-| 修改 `web/` | 冻结的 Web 参考实现（原 `shudu/`），`stepx/` 只单向取其纯函数 |
+| 修改 `web/` | Web 参考实现与统计口径事实源（原 `shudu/`）；2026-12-25 起按 C-007 解冻（允许安全/性能/UX，须保统计口径兼容并跑 Web 测试/类型/构建，见 `docs/ARCHITECTURE.md` §2） |
 | 默认产出模型推理报告 | 模型后端默认关，缺省走本地规则替身并如实标注「无模型推理」 |
 | 代管回收站 | 删除即时生效、盘上文件同步消失 |
 | 引擎侧生成 PDF | PDF 由安卓系统 `PdfDocument` 生成，引擎侧收到 `pdf` 一律拒收 |
@@ -147,7 +147,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android\build-apk.ps1
 adb -s <SERIAL> install -r DataInsight-<versionName>.apk
 ```
 
-出包脚本按「随包资产就位 → clean assembleDebug → 落仓库根 → 干净包审计」执行，审计不过禁止分发；APK 与 sidecar 均不入库（`.gitignore`）。
+出包脚本按「随包资产就位 → clean assembleRelease（非 debuggable）→ 落仓库根 → 干净包审计（含签名/debuggable/证书硬化）→ sidecar → SBOM → SLSA 来源证明」执行，任一失败禁止分发；APK、sidecar 与 provenance 均不入库（`.gitignore`）。
 
 ### 无手机时的模拟器回归
 
@@ -202,7 +202,7 @@ node android/emulator/launch-emulator.mjs     # 只启动 AVD（--window 可看�
 - 回环鉴权：`STEPX_HOST_TOKEN=sign` 时 `/search`、`/exec` 需要 Bearer 令牌 + `X-Ts` / `X-Nonce` / `X-Sig`（签名串 `ts\nnonce\nrawBody`，HMAC-SHA256，±60s 重放窗口、nonce 一次）；`/health` 与 `/console/` 免鉴权。被拒请求也写审计（`{ts,method,ok,code,ms,peer}`，不记请求体）。
 - 明文：安卓端移除全局 `usesCleartextTraffic`，仅 [`network_security_config.xml`](android/app/src/main/res/xml/network_security_config.xml) 对 `127.0.0.1` / `localhost` 放行。
 - 登录态：Studio 会话只落应用私有 `files/studio/`；cookie 不进界面 / 错误串 / 审计 / 诊断包 / logcat。
-- 签名口令：`android/release-keystore.properties` 为 gitignored 的本机文件，入库只留 debug keystore（AOSP 公开约定值）。
+- 签名口令：`android/release-keystore.properties` 与 `release.keystore` 是 gitignored 的本机发布材料，出包必须就位（2026-12-25 起 `build-apk.ps1` 只出 release 包、使用它签名并经审计核对证书）；入库只留 debug keystore（AOSP 公开约定值，仅本地/QA 用）。
 
 ## 使用示例
 
@@ -269,24 +269,24 @@ DataInsight/
 │   ├── app/                      # Gradle 应用模块（platform/ 契约层 + ui/ 界面层 + 测试）
 │   ├── emulator/                 # 电脑端 AVD 复刻与整轮回归
 │   ├── benchmark/                # macrobenchmark 模块
-│   ├── config/                   # detekt 配置（maxIssues 0，仅覆盖 platform/）
+│   ├── config/                   # detekt 配置（maxIssues 0，覆盖 platform/ + ui/screens + ui 根文件）
 │   ├── gradle/                   # 版本目录与 str-agent 输出 init 脚本
 │   ├── di-gate.cmd               # 本地六步闸门（提交前）
-│   └── build-apk.ps1             # 出包脚本（clean assembleDebug + 审计）
-├── web/                          # 冻结的 Web 参考实现与统计口径事实源（不在本仓改动）
+│   └── build-apk.ps1             # 出包脚本（clean assembleRelease + 审计/硬化/SBOM/来源证明）
+├── web/                          # Web 参考实现与统计口径事实源（2026-12-25 按 C-007 解冻；改动须保兼容并跑 Web 门禁）
 ├── docs/                         # 8 份日常文档（INDEX / ARCHITECTURE / DECISIONS / OPERATIONS / USAGE / TESTING / CONTRIBUTING / TROUBLESHOOTING）
 ├── records/                      # 追加型记录原文与归档（只增不改，路径基准见 records/INDEX.md）
 ├── memory/                       # 长期记忆（约定唯一权威 memory/M3-conventions.md）
 └── .gitea/workflows/gates.yml    # Gitea Actions CI 编排
 ```
 
-依赖方向守卫：`stepx/` 只允许单向引用 `web/src/shared/lib` 的纯函数；`web/` 零改动。
+依赖方向守卫：`stepx/` 只允许单向引用 `web/src/shared/lib` 的纯函数；`web/` 按 C-007 治理（2026-12-25 解冻，统计口径/纯函数契约须兼容并跑 Web 测试/构建门禁）。
 
 ## 测试
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 契约闸门（自足） | `node stepx/test/gates.js` | 十七道门禁，离线、零依赖；末行 `== 结果：N/N 通过 ==` 现取 |
+| 契约闸门（自足） | `node stepx/test/gates.js` | 十八道门禁，离线、零依赖；末行 `== 结果：N/N 通过 ==` 现取 |
 | 跨仓 / 真模型 | `node stepx/test/gates.js --plugin <路径> --plugin-bin <bin>`；`DI_REAL_MODEL=1` 再跑 | 需插件仓与真凭据；CI 缺省不跑，跳过必须可见 |
 | 安卓结构探针 | `node android/ci-probe.mjs` | 零 SDK 结构/契约探针（工程形状 / 版本钉版 / 无 WebView / 设备判据接线等），自带变异自证 |
 | 文档判据 | `node android/doc-criteria.mjs`（`--selftest` 跑判别力） | 目录⇄二级标题、相对链接可达、表格列数、元信息字段 |
@@ -294,13 +294,14 @@ DataInsight/
 | 本地六步闸门 | `android\di-gate.cmd <SERIAL>` | 解析 → 文档 → detekt/lint → JVM 单测 → 构建 → 真机回归 |
 | 模拟器回归 | `node android/emulator/run-check.mjs` | x86_64 替身回归；`-emu.apk` 不分发 |
 | 出包审计 | `android/build-apk.ps1` 内置；单独跑 `node android/audit-apk.mjs <apk>` | 必带资产 / 禁带材料 / ABI 面与 `abiFilters` 一致性 |
-| `web/` 自身门禁 | `cd web && npm test` | 冻结目录的独立基线；本仓不验、不改 |
+| `web/` 自身门禁 | `cd web && npm test` | Web 参考实现基线（2026-12-25 起走 `node tests/run.mjs`，Windows 可用）；2026-12-25 起按 C-007 解冻，改动时与 `tsc --noEmit`、`node scripts/build.mjs --client` 一起必跑 |
 
 ### CI
 
 CI 编排在 `.gitea/workflows/gates.yml`，Gitea Actions 上使用 `runs-on: windows` 的自托管 runner，不外联 GitHub：
 
 - `gates` 班：push（master / main）与 PR 触发，跑安卓结构探针（`android/ci-probe.mjs --no-mutations`）+ 契约闸门（`node stepx/test/gates.js`），跨仓两项在未配置变量时跳过。
+- `web` 班：push / PR / 手动触发，跑 Web 依赖自愈、类型检查、全量测试、构建（产物含 CSP 与 dev 标记门禁）与供应链 SBOM/漏洞拒绝基线。
 - `android-build` 班：push / PR / 手动触发，拉取 str-agent base、离线重建 v4 pin，编译 Kotlin、跑 JVM 单测（只读本轮新 XML）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红。
 - `mutations` 班：手动或定时触发，10 片并行变异自证 + 并集闸门。
 - `eval-baseline` 班：手动或定时触发，拉取 pin 分支并跑评测基线测试。
@@ -311,9 +312,9 @@ CI 编排在 `.gitea/workflows/gates.yml`，Gitea Actions 上使用 `runs-on: wi
 
 契约闸门退出码三态：**0** = 全部通过；**1** = 至少一道真红（真红优先）；**2** = 没有真红但有门禁没采到证（「不作数」，既不是通过也不是产品缺陷）。2 与 1 一样是非零。
 
-**「门禁全绿」不等于「交付面全验过」**——对外表述必须带上这一句。本地 `gates.js` 默认不覆盖：真机 / 生产 ABI 行为（`android\di-gate.cmd <SERIAL>`）、模拟器回归（`run-check.mjs`）、Gradle 构建 / detekt / JVM 单测、跨仓契约漂移与真实插件端到端、真模型端到端（`DI_REAL_MODEL=1`）、出包审计（`build-apk.ps1`）、冻结 `web/`、浏览器实测帧对比度（`node stepx/test/browser-check.js`，需本机浏览器）、首页写法约定（`android/doc-criteria.mjs`）；其中 Gradle/JVM、跨仓漂移与真实插件 E2E 已由 CI `android-build` 班覆盖，设备与真实模型仍需独立取证。
+**「门禁全绿」不等于「交付面全验过」**——对外表述必须带上这一句。本地 `gates.js` 默认不覆盖：真机 / 生产 ABI 行为（`android\di-gate.cmd <SERIAL>`）、模拟器回归（`run-check.mjs`）、Gradle 构建 / detekt / JVM 单测、跨仓契约漂移与真实插件端到端、真模型端到端（`DI_REAL_MODEL=1`）、出包审计（`build-apk.ps1`）、`web/` 改动回归（改动时必跑）、浏览器实测帧对比度（`node stepx/test/browser-check.js`，需本机浏览器）、首页写法约定（`android/doc-criteria.mjs`）；其中 Gradle/JVM、跨仓漂移与真实插件 E2E 已由 CI `android-build` 班覆盖，设备与真实模型仍需独立取证。
 
-三条红线：不改冻结的 `web/`；`stepx/` 零第三方依赖；`DataInsight-*.apk` 不入库。
+三条红线：`web/` 改动须保统计口径/纯函数契约兼容并跑 Web 测试/类型/构建门禁（C-007）；`stepx/` 零第三方依赖；`DataInsight-*.apk` 不入库。
 
 ## 贡献指南
 

@@ -24,7 +24,11 @@ const OUT = path.join(ROOT, 'tests', 'sample')
 fs.mkdirSync(OUT, { recursive: true })
 
 const srcArg = process.argv.indexOf('--src')
-const SRC = srcArg !== -1 ? process.argv[srcArg + 1] : 'C:/Users/11408/.zcode/tools/dl'
+const SRC = srcArg !== -1 ? process.argv[srcArg + 1] : process.env.DI_FIXTURE_SRC
+if (!SRC) {
+  console.error('✗ 缺少 --src <暂存目录>（或环境变量 DI_FIXTURE_SRC）：A 类原件不在仓库内，需先按注释下载到暂存目录')
+  process.exit(1)
+}
 const SEABORN = 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master'
 // 下载来源（A 类原件）：
 //   seaborn 系           ${SEABORN}/<名>.csv

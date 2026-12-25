@@ -154,7 +154,7 @@ try {
   console.log(`  ${path.relative(ROOT, dest)}  ${(fs.statSync(dest).size / 1048576).toFixed(1)} MB`);
 
   console.log('\n[5/5] 干净包审计 + sidecar 证据...');
-  run(node, [path.join(ANDROID_DIR, 'audit-apk.mjs'), dest]);
+  run(node, [path.join(ANDROID_DIR, 'audit-apk.mjs'), '--emulator', dest]);
   /* 审计没通过时上面那行已经抛错，走不到这里——不合格的包不留证据。 */
   run(node, [FINGERPRINT, '--write-build-info', '--sidecar', dest]);
 

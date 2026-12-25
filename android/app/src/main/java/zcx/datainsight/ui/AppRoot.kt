@@ -207,6 +207,7 @@ fun AppRoot(
     incomingShareText: String? = null,
 ) {
     val state by viewModel.state.collectAsState()
+    val egressPrompt by viewModel.egressPrompt.collectAsState()
     val nav = rememberNavController()
 
     val backStack by nav.currentBackStackEntryAsState()
@@ -227,6 +228,7 @@ fun AppRoot(
 
     /* E2E 加密分享（D5-T-201）：收到深链时弹出解密对话框；关闭后在本轮组合内消费掉。 */
     ShareLinkDialogHost(incomingShareLink, incomingShareLinkVersion)
+    zcx.datainsight.ui.screens.EgressConsentDialog(egressPrompt) { viewModel.resolveEgressConsent(it) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -831,7 +833,7 @@ private fun ShareDecryptDialog(
                         scope.launch {
                             try {
                                 val text = withContext(Dispatchers.Default) {
-                                    ShareCrypto.decrypt(linkData.payload, passphrase)
+                                    ShareCrypto.decrypt(linkData.payload, passphrase, linkData.title)
                                 }
                                 decrypted = text
                             } catch (ignored: Exception) {

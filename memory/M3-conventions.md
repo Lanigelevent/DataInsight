@@ -23,7 +23,7 @@
 
 ## 项目专属铁律（DataInsight）
 - **C-006 stepx 零第三方依赖**：stepx 全栈（server/registry/contract/abilities/test）不得引入任何 npm 依赖；契约校验器与运行时必须手写零依赖实现。唯一例外：`web/node_modules/esbuild` 仅用于 `stepx/lib/build.mjs` 打包，运行时不需要。
-- **C-007 冻结 web/**：`web/`（原 shudu，git mv 而来，402 文件）内部字节级零改动，禁止编辑任何内部文件；仅 `capability.json` 的 `includes.plugins` **形状**被引用，但不得写入（生产登记走仓库根 `DataInsight.capability.json`，见 D-007）。
+- **C-007 web/ 治理（2026-12-25 用户决定解冻）**：追认提交 `27e3036` 对 `web/src` 的安全加固；自 2026-12-25 起解除 `web/` 字节级冻结，允许为安全/性能/UX（含 Core Web Vitals、路由拆分、无障碍/设计系统回归）修改 `web/src` 与测试。边界：必须保持 `web/src/shared/lib` 纯函数与统计口径对 `stepx/` 的兼容，改动后跑 `cd web && node tests/run.mjs`、`tsc --noEmit`、`node scripts/build.mjs --client`；改统计口径时同步更新对拍测试/记录。`capability.json` 的 `includes.plugins` **形状**仍只读（生产登记走仓库根 `DataInsight.capability.json`，见 D-007）。
 - **C-008 insight_* 不可改名**：宿主 12 条 `insight_*` method 名是宿主自身的产品能力契约，发布后锁定，禁止改名（现取：`ls stepx/abilities/*.js | grep -vE '_template|_str_agent_dev' | wc -l`）。命名空间上 `str-agent` 自主拥有 `stragent_*`，宿主运行时按插件 manifest 声明的 method 分发——两条契约互不复用，改 `insight_*` 不牵动插件。
 - **C-009 提交纪律**：
   - 提交消息三元素：动机 / 范围 / 影响面 + 验证方式与结果。
@@ -39,7 +39,7 @@
 - **C-013 路径设备无关**（2026-10-25 新增 · 原因：换设备后文档里的旧机绝对路径全部失效，"换设备仅靠仓库同步"的目标在路径层面断裂 · 影响面：docs/ memory/ README stepx/）：
   - 文档与脚本**禁止写死机器绝对路径**（如 `C:\Users\<某人>\...`）；仓库内一律用相对路径。
   - 外部工具链用"取用方式"描述而非固定路径：Node 用 PATH 的 `node`，CI 上按 `NODE_DIR` 回退（D6 §1）。**注意"相对路径的工具链"同样会随设备失效**——`.zcode/tools/node/node.exe` 就是这么一条写了却没验存在的假取用方式（既不入库也不在本机），教训是：取用方式本身也要实测过。
-  - 冻结 `web/` 内的历史绝对路径**不动**（C-007 优先），属溯源痕迹。
+  - `web/` 内的历史绝对路径**不因 C-007 解冻而批量改写**（保留溯源痕迹；仅测试/构建必须修复时才动）。
   - **改文档里的路径/命令时，验证对象是"新写法能不能跑"，不是"旧字符串有没有消失"**：把新写法（含它推荐的降级分支）当场执行一次；跑不了就不要写进文档，改写成"未验证"或直接删掉该分支（D5-T-009 根因）。
 - **C-014 可选组件的降级纪律**（2026-10-25 新增 · 原因：agent 工具接入产品时发现，插件装载失败会让整个宿主起不来——插件本是可选组件 · 影响面：stepx/host/registry.js、契约）：
   - **可选组件装载失败不得拖垮主体**：插件不可用只该让该插件的能力消失，宿主其余能力照常可用；

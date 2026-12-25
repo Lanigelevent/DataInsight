@@ -37,13 +37,37 @@ internal object TableText {
         return if (body.isNotEmpty()) "$header\n$body" else header
     }
 
+    private val FORMULA_PREFIXES = setOf('=', '+', '-', '@', '\t', '\r')
+
+    /**
+     * 写 CSV/TSV 文件时的公式注入中和（OWASP CSV Injection）：字符串单元格以 = + - @ Tab CR 开头时
+     * 前置单引号，让 Excel/WPS 当文本；数值列里能解析成数字的值（含负数）保持原样不误伤。
+     * JSON / 运行时候选数据（[delimited]）契约不变，避免破坏既有基线/往返语义。
+     */
+    fun delimitedForSpreadsheet(dataset: ExportDataset, delimiter: Char): String {
+        val header = dataset.columns.joinToString(delimiter.toString()) { csvCell(spreadsheetSafe(it, null), delimiter) }
+        val body = dataset.rows.joinToString("\n") { row ->
+            row.mapIndexed { index, cell ->
+                csvCell(spreadsheetSafe(cell, dataset.columnTypes.getOrNull(index)), delimiter)
+            }.joinToString(delimiter.toString())
+        }
+        return if (body.isNotEmpty()) "$header\n$body" else header
+    }
+
+    private fun spreadsheetSafe(value: String?, columnType: String?): String {
+        val text = value ?: ""
+        if (text.isEmpty()) return text
+        if (columnType == "number" && numberValue(text) != null) return text
+        return if (text[0] in FORMULA_PREFIXES) "'$text" else text
+    }
+
     /** JS `Number(text)` 能吃的形状：十进制（含 `.5` / `1.` / 指数）、0x / 0b / 0o、Infinity。 */
     fun numberValue(raw: String?): Double? {
         /* 顺序照 JS 原文：先 trim、再去结尾的 `%`、最后全局去空白。换顺序会让 "88% " 这种
          * 带尾空格的百分数从"88"变成 NaN（`%$` 在 trim 之前匹配不到）。 */
         val trimmed = MarkdownBlocks.jsTrim(raw ?: "")
         val percentless = if (trimmed.endsWith("%")) trimmed.dropLast(1) else trimmed
-        val text = percentless.filter { !isJsSpace(it) }
+        val text = percentless.filter { it !in SPACE_SET }
         if (text.isEmpty()) return null
         val normalized = if (THOUSANDS.matches(text)) text.replace(",", "") else text
         val value = parseJsNumber(normalized)
@@ -119,8 +143,6 @@ internal object TableText {
         }
         return if (negative) "-$body" else body
     }
-
-    private fun isJsSpace(c: Char): Boolean = c in SPACE_SET
 
     private val SPACE_SET: Set<Char> = buildSet {
         addAll(listOf('\t', '\n', '\u000B', '\u000C', '\r', ' '))

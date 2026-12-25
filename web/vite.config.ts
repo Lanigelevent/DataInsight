@@ -86,6 +86,41 @@ function nativeDevReportPlugin(): Plugin {
 
 const CAPSULE_SDK_SRC = '/sdk/capsule.js'
 
+/**
+ * 生产 CSP（2026-12-25 P0）：默认只允许同源脚本；样式允许内联（React 内联样式/Tailwind）。
+ * 网络允许 https 与本地回环（用户配置的 OpenAI 兼容服务/本机模型端口）；worker 允许同源与 blob。
+ * 由构建期注入，dev 不注入（Vite HMR/React Refresh 需要内联与 ws）。
+ */
+const PROD_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "media-src 'self' blob: https:",
+  "connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws: wss:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ')
+
+const CSP_META = new RegExp(
+  `<meta\\b[^>]*\\bhttp-equiv\\s*=\\s*["']Content-Security-Policy["']`,
+  'i',
+)
+
+function cspInjectPlugin(): Plugin {
+  return {
+    name: 'datainsight:csp-inject',
+    apply: 'build',
+    transformIndexHtml(html) {
+      if (CSP_META.test(html)) return []
+      return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: PROD_CSP }, injectTo: 'head-prepend' }]
+    },
+  }
+}
+
 /** 语义同 finalize-build.mjs / validate.mjs 的产物校验：源码里若已写回该 `<script src>`，就不再重复注入。 */
 const CAPSULE_SDK_TAG = new RegExp(
   `<script\\b[^>]*\\bsrc\\s*=\\s*["']${CAPSULE_SDK_SRC.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`,
@@ -125,7 +160,9 @@ function capsuleSdkInjectPlugin(): Plugin {
  */
 export default defineConfig({
   ...sharedViteConfig,
-  plugins: [...(sharedViteConfig.plugins ?? []), nativeDevReportPlugin(), capsuleSdkInjectPlugin()],
+  // Worker 内动态 import xlsx/mammoth → 必须 ES 模块格式（默认 iife 不支持 code splitting）。
+  worker: { format: 'es' },
+  plugins: [...(sharedViteConfig.plugins ?? []), nativeDevReportPlugin(), capsuleSdkInjectPlugin(), cspInjectPlugin()],
   server: {
     host: '127.0.0.1',
     port: 5173,
@@ -141,6 +178,15 @@ export default defineConfig({
     rollupOptions: {
       // 单入口：Admin UI 由 vite.config.admin.ts 单独构建，两边不共享 chunk
       input: { app: fromRoot('./index.html') },
+      output: {
+        // 首屏 vendor 分包（不碰 xlsx/mammoth/xgplayer 等按需动态 chunk）：减少主 chunk 体积、利于缓存。
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined
+          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react'
+          if (/node_modules[\\/]react-router/.test(id)) return 'vendor-router'
+          return undefined
+        },
+      },
     },
   },
 })

@@ -156,7 +156,15 @@ function newId(): string {
 }
 
 export function listDatasetMetas(): DatasetMeta[] {
-  const metas = storage.get<DatasetMeta[]>(INDEX_KEY, [])
+  const raw = storage.get<unknown>(INDEX_KEY, [])
+  const metas = Array.isArray(raw)
+    ? raw.filter((meta): meta is DatasetMeta =>
+        typeof meta === 'object' && meta !== null && typeof (meta as { id?: unknown }).id === 'string')
+    : []
+  if (!Array.isArray(raw) || metas.length !== raw.length) {
+    // 索引被写坏（非数组/夹着 null 或非对象）时自愈重写，避免数据页每次进来都在 useState 里崩掉。
+    storage.set(INDEX_KEY, metas)
+  }
   // 旧版本会把"没落盘"的数据集也写进索引（ephemeral），它们点开必然读不到——
   // 这里顺手过滤掉，让用户升级后不再看到幽灵行
   if (metas.some((meta) => meta.ephemeral === true)) {
@@ -164,7 +172,7 @@ export function listDatasetMetas(): DatasetMeta[] {
     storage.set(INDEX_KEY, alive)
     return alive
   }
-  return Array.isArray(metas) ? metas : []
+  return metas
 }
 
 export function listCategories(): DataCategory[] {

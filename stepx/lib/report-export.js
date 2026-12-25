@@ -11,7 +11,7 @@
  */
 const { writeZip } = require('./zip')
 const { columnName } = require('./table-formats')
-const { datasetToDelimited, datasetToJsonRows, numberValue, safeBaseName } = require('./table-serialize')
+const { datasetToDelimitedForSpreadsheet, datasetToJsonRows, numberValue, safeBaseName } = require('./table-serialize')
 
 /* ---------------- 通用 ---------------- */
 
@@ -419,7 +419,7 @@ ${overrides}
 }
 
 function csvOf(dataset, delimiter) {
-  return Buffer.from(`\uFEFF${datasetToDelimited(dataset, delimiter)}\n`, 'utf8')
+  return Buffer.from(`\uFEFF${datasetToDelimitedForSpreadsheet(dataset, delimiter)}\n`, 'utf8')
 }
 
 function jsonOf(dataset) {

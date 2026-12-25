@@ -161,19 +161,8 @@ object LocalTableImport {
 
     /** T3-b2b：数 docx 里 `<w:tbl>` 的个数（只读 document.xml，不解析表格内容）。打不开就给 0——点名是辅助说明，不拦导入。 */
     private fun docxTableCount(bytes: ByteArray): Int = runCatching {
-        java.util.zip.ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            var count = 0
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (entry.name == "word/document.xml") {
-                    count = DOCX_TABLE_TAG.findAll(zip.readBytes().toString(Charsets.UTF_8)).count()
-                    break
-                }
-                zip.closeEntry()
-                entry = zip.nextEntry
-            }
-            count
-        }
+        val xml = SafeZip.entry(bytes, "word/document.xml")?.toString(Charsets.UTF_8) ?: return@runCatching 0
+        DOCX_TABLE_TAG.findAll(xml).count()
     }.getOrDefault(0)
 
     private fun shaped(table: TextTable, decoded: DecodedText): LocalTable =

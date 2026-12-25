@@ -21,7 +21,7 @@ Trustworthiness rests on three things: capability-call traces are handed over tr
 | Key fact | Value |
 |---|---|
 | Platform | Windows (development and CI runner are both Windows); Android minSdk 26 / targetSdk 34 |
-| Dependencies | `stepx/` has zero third-party dependencies; Android uses AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00; `web/` is frozen |
+| Dependencies | `stepx/` has zero third-party dependencies; Android uses AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00; `web/` is governed by C-007 (unfrozen 2026-12-25; changes require test/build gates, see docs/ARCHITECTURE.md §2) |
 | Network | The product does not initiate outbound calls at runtime; the only optional network path is the model backend (off by default); CI uses loopback and the intranet Gitea |
 | License | Public mirror; **Apache-2.0** (unified by the 2026-12-03 decision; the LICENSE file ships with the delivery) |
 
@@ -53,7 +53,7 @@ Explicit non-goals:
 |---|---|
 | Cloud service, multi-user, tenant isolation | Console and engine bind to loopback; data stays local |
 | Bundled plugin implementation | `str-agent` is a separate repository; this repo keeps only the interface [`stepx/contract/`](stepx/contract/README.md) |
-| Modifying `web/` | Frozen web reference implementation (formerly `shudu/`); `stepx/` only consumes its pure functions |
+| Modifying `web/` | Frozen web reference implementation (formerly `shudu/`); `stepx/` only consumes its pure functions (build-config exception in docs/ARCHITECTURE.md §2) |
 | Producing model-inference reports by default | The model backend is off by default; the local rule stand-in explicitly says "no model inference" |
 | Managing a recycle bin | Deletion is immediate; files disappear from disk |
 | Generating PDFs on the engine side | PDFs are produced by Android `PdfDocument`; the engine rejects any `pdf` input |
@@ -138,7 +138,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android\build-apk.ps1
 adb -s <SERIAL> install -r DataInsight-<versionName>.apk
 ```
 
-The packaging script runs "bundled assets in place → clean assembleDebug → write to repo root → clean-package audit"; distribution is forbidden if the audit fails. APKs and sidecars are never committed (`.gitignore`).
+The packaging script runs "bundled assets in place → clean assembleRelease (non-debuggable) → write to repo root → clean-package audit (including debuggable/signature/certificate hardening) → sidecar → SBOM → SLSA provenance"; distribution is forbidden if any step fails. APKs, sidecars and provenance are never committed (`.gitignore`).
 
 ### Emulator regression without a phone
 
@@ -190,7 +190,7 @@ Defaults live in code; the table lists common switches, not everything.
 - Loopback auth: with `STEPX_HOST_TOKEN=sign`, `/search` and `/exec` require a Bearer token plus `X-Ts` / `X-Nonce` / `X-Sig` (signed string `ts\nnonce\nrawBody`, HMAC-SHA256, ±60s replay window, single-use nonce); `/health` and `/console/` stay open. Rejected requests are audited (`{ts,method,ok,code,ms,peer}`) without request bodies.
 - Cleartext: the Android app removes global `usesCleartextTraffic`; only [`network_security_config.xml`](android/app/src/main/res/xml/network_security_config.xml) allows `127.0.0.1` / `localhost`.
 - Session state: Studio sessions live only in app-private `files/studio/`; cookies never reach UI / error strings / audit / diagnostics / logcat.
-- Signing secrets: `android/release-keystore.properties` is a gitignored local file; only the debug keystore (AOSP public convention) is committed.
+- Signing secrets: `android/release-keystore.properties` and `release.keystore` are gitignored local release materials required for packaging (from 2026-12-25 `build-apk.ps1` only builds release and verifies the certificate during audit); only the debug keystore (AOSP public convention, local/QA only) is committed.
 
 ## Usage Examples
 
@@ -257,18 +257,18 @@ DataInsight/
 │   ├── app/                      # Gradle app module (platform/ contract layer + ui/ + tests)
 │   ├── emulator/                 # PC-side AVD replica and full regression
 │   ├── benchmark/                # macrobenchmark module
-│   ├── config/                   # detekt config (maxIssues 0, platform/ only)
+│   ├── config/                   # detekt config (maxIssues 0; platform/ + ui/screens + ui root files)
 │   ├── gradle/                   # Version catalog and str-agent output init script
 │   ├── di-gate.cmd               # Local six-step gate (pre-commit)
-│   └── build-apk.ps1             # Packaging script (clean assembleDebug + audit)
-├── web/                          # Frozen web reference implementation and statistics source
+│   └── build-apk.ps1             # Packaging script (clean assembleRelease + audit/hardening/SBOM/provenance)
+├── web/                          # Frozen web reference implementation and statistics source (build-config exception in docs/ARCHITECTURE.md §2)
 ├── docs/                         # Eight day-to-day documents (INDEX / ARCHITECTURE / DECISIONS / OPERATIONS / USAGE / TESTING / CONTRIBUTING / TROUBLESHOOTING)
 ├── records/                      # Append-only records and archive (never rewritten; path base in records/INDEX.md)
 ├── memory/                       # Long-term memory (memory/M3-conventions.md is the authority for conventions)
 └── .gitea/workflows/gates.yml    # Gitea Actions CI
 ```
 
-Dependency-direction guard: `stepx/` may only reference pure functions from `web/src/shared/lib`; `web/` is never modified.
+Dependency-direction guard: `stepx/` may only reference pure functions from `web/src/shared/lib`; `web/` business/statistics code is not modified (build-config exception in docs/ARCHITECTURE.md §2).
 
 ## Testing
 
@@ -282,7 +282,7 @@ Dependency-direction guard: `stepx/` may only reference pure functions from `web
 | Local six-step gate | `android\di-gate.cmd <SERIAL>` | Parse → docs → detekt/lint → JVM tests → build → device regression |
 | Emulator regression | `node android/emulator/run-check.mjs` | x86_64 stand-in regression; `-emu.apk` never distributed |
 | Package audit | Built into `android/build-apk.ps1`; standalone `node android/audit-apk.mjs <apk>` | Required/forbidden assets; ABI surface vs `abiFilters` |
-| `web/` own gates | `cd web && npm test` | Independent baseline for the frozen directory; not verified or modified here |
+| `web/` own gates | `cd web && npm test` | Baseline for the Web reference implementation (runs `node tests/run.mjs` since 2026-12-25, Windows-capable); unfrozen per C-007 on 2026-12-25, changes also require `tsc --noEmit` and `node scripts/build.mjs --client` |
 
 ### CI
 
@@ -299,9 +299,9 @@ The intranet Gitea has no stable badge endpoint, so no CI badge is shown; CI con
 
 The contract gate has three exit states: **0** = all passed; **1** = at least one genuine red (wins); **2** = no genuine red but some gates could not collect evidence ("not counted", neither passing nor a product defect). Both 2 and 1 are non-zero.
 
-**"All gates green" does not mean "the whole delivery surface is verified"** — this sentence must accompany any external statement. The local `gates.js` default does not cover: device / production ABI (`android\di-gate.cmd <SERIAL>`), emulator regression (`run-check.mjs`), Gradle build / detekt / JVM tests, cross-repo contract drift and real-plugin end-to-end, real-model end-to-end (`DI_REAL_MODEL=1`), package audit (`build-apk.ps1`), the frozen `web/`, browser contrast checks (`node stepx/test/browser-check.js`, local browser needed), and README conventions (`android/doc-criteria.mjs`). CI `android-build` covers Gradle/JVM, cross-repo drift and real-plugin E2E; device and real-model evidence remain separate.
+**"All gates green" does not mean "the whole delivery surface is verified"** — this sentence must accompany any external statement. The local `gates.js` default does not cover: device / production ABI (`android\di-gate.cmd <SERIAL>`), emulator regression (`run-check.mjs`), Gradle build / detekt / JVM tests, cross-repo contract drift and real-plugin end-to-end, real-model end-to-end (`DI_REAL_MODEL=1`), package audit (`build-apk.ps1`), Web change gates (required when changing `web/`), browser contrast checks (`node stepx/test/browser-check.js`, local browser needed), and README conventions (`android/doc-criteria.mjs`). CI `android-build` covers Gradle/JVM, cross-repo drift and real-plugin E2E; device and real-model evidence remain separate.
 
-Three red lines: never modify the frozen `web/`; `stepx/` must stay zero-third-party; `DataInsight-*.apk` is never committed.
+Three red lines: `web/` changes must preserve statistics/pure-function contract compatibility and pass Web tests/typecheck/build (C-007, unfrozen 2026-12-25); `stepx/` must stay zero-third-party; `DataInsight-*.apk` is never committed.
 
 ## Contributing
 

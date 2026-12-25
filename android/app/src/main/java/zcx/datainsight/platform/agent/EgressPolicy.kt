@@ -11,4 +11,11 @@ package zcx.datainsight.platform.agent
 object EgressPolicy {
     fun maySend(consentGranted: Boolean, briefHasSampleRows: Boolean, upstreamCanSuppressSamples: Boolean): Boolean =
         consentGranted || !briefHasSampleRows || upstreamCanSuppressSamples
+
+    /** 需要用户同意的出站通道：本机（LOCAL）与确定性路径不出站；远端 API / Studio / AMOO 都要先过同意闸。 */
+    fun egressChannel(plan: ChannelPlan): Channel? = when (plan) {
+        is ChannelPlan.Deterministic -> null
+        is ChannelPlan.Classic -> plan.channel.takeIf { it != Channel.LOCAL }
+        is ChannelPlan.FactNarration -> plan.channel.takeIf { it != Channel.LOCAL }
+    }
 }

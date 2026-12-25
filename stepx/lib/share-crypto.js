@@ -8,7 +8,9 @@
  * 设计：
  *   - 算法：AES-256-GCM（认证加密，篡改即解密失败）+ PBKDF2-SHA256 密钥派生
  *   - 口令：**不进入分享链接**，由发送者口头 / 另开私密通道告知接收者
- *   - 链接格式：`datainsight://share#v=1&d=<base64url 密文>&s=<base64url 盐>&i=<base64url IV>&t=<标题>`
+ *   - 链接格式：`datainsight://share#v=2&d=<base64url 密文>&s=<base64url 盐>&i=<base64url IV>&t=<标题>`
+ *   - v=2 起把标题（`t` 的 URL 编码原文）作为 GCM 附加认证数据（AAD）绑定进密文：
+ *     中间人篡改链接里的标题会让认证标签校验失败；v=1 旧链接仍可解密（无 AAD，兼容旧版本）。
  *   - 盐 16 字节、IV 12 字节、PBKDF2 迭代 100_000 次（2026 年 OWASP 推荐值）
  *
  * 本模块是纯函数，零外部依赖，JVM 侧有同一套算法的 Kotlin 实现（ShareCrypto.kt）。
@@ -23,6 +25,8 @@ const PBKDF2_ITERATIONS = 100_000
 const KEY_LEN = 32 // AES-256
 const SALT_LEN = 16
 const IV_LEN = 12 // GCM 推荐 96 bit
+const SHARE_VERSION = 2
+const AAD_PREFIX = 'datainsight-share:v2|'
 
 /**
  * 把报告内容用口令加密，产出可拼进 URL 的分享载荷。
@@ -30,8 +34,8 @@ const IV_LEN = 12 // GCM 推荐 96 bit
  * @param {string} plaintext 要加密的明文（通常是 Markdown 报告全文）
  * @param {string} passphrase 口令（不进入链接，由发送者另通道告知接收者）
  * @param {object} [opts] 可选：title（报告标题，明文放进链接方便接收方预览）
- * @returns {{ ciphertext: string, salt: string, iv: string, title: string }}
- *   三个字段均为 base64url 编码（无填充），可直接拼 URL。
+ * @returns {{ version: number, ciphertext: string, salt: string, iv: string, title: string }}
+ *   三个字段均为 base64url 编码（无填充），title 为 URL 编码原文，可直接拼 URL。
  */
 function encryptShare (plaintext, passphrase, opts = {}) {
   if (typeof plaintext !== 'string' || plaintext.length === 0) {
@@ -44,28 +48,33 @@ function encryptShare (plaintext, passphrase, opts = {}) {
   const iv = randomBytes(IV_LEN)
   const key = pbkdf2Sync(passphrase, salt, PBKDF2_ITERATIONS, KEY_LEN, 'sha256')
   const cipher = createCipheriv(ALGO, key, iv)
+  const title = encodeURIComponent(opts.title || '')
+  cipher.setAAD(Buffer.from(AAD_PREFIX + title, 'utf8'))
   const enc = cipher.update(plaintext, 'utf8')
   const final = cipher.final()
   const tag = cipher.getAuthTag() // 16 字节认证标签
   // 密文 = 加密结果 + 认证标签（拼在一起，解密时拆开）
   const blob = Buffer.concat([enc, final, tag])
   return {
+    version: SHARE_VERSION,
     ciphertext: toBase64Url(blob),
     salt: toBase64Url(salt),
     iv: toBase64Url(iv),
-    title: encodeURIComponent(opts.title || ''),
+    title,
   }
 }
 
 /**
  * 用口令解密分享载荷，还原明文。
  *
- * @param {{ ciphertext: string, salt: string, iv: string }} payload encryptShare 的产出
+ * @param {{ version?: number, ciphertext: string, salt: string, iv: string, title?: string, titleEncoded?: string }} payload
+ *   encryptShare 的产出，或 parseShareUrl 的解析结果（v=1 旧载荷可无 version，按 v=1 无 AAD 处理）
  * @param {string} passphrase 口令
+ * @param {{ title?: string }} [opts] 可选：title 为原始标题（覆盖 payload 中的编码标题）
  * @returns {string} 解密后的明文
  * @throws {Error} 口令错误 / 密文被篡改 / 格式不对，一律抛错（不返回空串冒充成功）
  */
-function decryptShare (payload, passphrase) {
+function decryptShare (payload, passphrase, opts = {}) {
   if (!payload || typeof payload !== 'object') {
     throw new Error('decryptShare: payload 必须是对象')
   }
@@ -75,6 +84,10 @@ function decryptShare (payload, passphrase) {
   const { ciphertext, salt, iv } = payload
   if (!ciphertext || !salt || !iv) {
     throw new Error('decryptShare: 缺少 ciphertext / salt / iv')
+  }
+  const version = payload.version === undefined ? 1 : payload.version
+  if (version !== 1 && version !== 2) {
+    throw new Error(`decryptShare: 不支持的版本 ${version}`)
   }
   const blob = fromBase64Url(ciphertext)
   const saltBuf = fromBase64Url(salt)
@@ -88,6 +101,14 @@ function decryptShare (payload, passphrase) {
   const key = pbkdf2Sync(passphrase, saltBuf, PBKDF2_ITERATIONS, KEY_LEN, 'sha256')
   const decipher = createDecipheriv(ALGO, key, ivBuf)
   decipher.setAuthTag(tag)
+  if (version === 2) {
+    const encodedTitle = opts.title !== undefined
+      ? encodeURIComponent(opts.title)
+      : payload.titleEncoded !== undefined
+        ? payload.titleEncoded
+        : payload.title || ''
+    decipher.setAAD(Buffer.from(AAD_PREFIX + encodedTitle, 'utf8'))
+  }
   const dec = decipher.update(enc)
   const final = decipher.final()
   return Buffer.concat([dec, final]).toString('utf8')
@@ -97,11 +118,12 @@ function decryptShare (payload, passphrase) {
  * 把加密产出拼成分享链接。
  *
  * @param {{ ciphertext: string, salt: string, iv: string, title: string }} encrypted
- * @returns {string} `datainsight://share#v=1&d=...&s=...&i=...&t=...`
+ * @returns {string} `datainsight://share#v=2&d=...&s=...&i=...&t=...`
  */
 function buildShareUrl (encrypted) {
+  const version = encrypted.version === undefined ? 1 : encrypted.version
   const hash = [
-    'v=1',
+    `v=${version}`,
     `d=${encrypted.ciphertext}`,
     `s=${encrypted.salt}`,
     `i=${encrypted.iv}`,
@@ -114,7 +136,7 @@ function buildShareUrl (encrypted) {
  * 从分享链接解析出加密载荷。
  *
  * @param {string} url `datainsight://share#...`
- * @returns {{ version: number, ciphertext: string, salt: string, iv: string, title: string } | null}
+ * @returns {{ version: number, ciphertext: string, salt: string, iv: string, title: string, titleEncoded: string } | null}
  *   格式不对返回 null（不抛错——深链可能从剪贴板粘贴过来，格式不可信）。
  */
 function parseShareUrl (url) {
@@ -129,8 +151,8 @@ function parseShareUrl (url) {
   const salt = params.get('s') || ''
   const iv = params.get('i') || ''
   const title = params.get('t') || ''
-  if (version !== 1 || !ciphertext || !salt || !iv) return null
-  return { version, ciphertext, salt, iv, title: decodeURIComponent(title) }
+  if ((version !== 1 && version !== 2) || !ciphertext || !salt || !iv) return null
+  return { version, ciphertext, salt, iv, title, titleEncoded: encodeURIComponent(title) }
 }
 
 // -------------------------------------------------------------- 编码工具
@@ -153,5 +175,5 @@ module.exports = {
   buildShareUrl,
   parseShareUrl,
   // 测试用：暴露常量，生产代码不该依赖这些值。
-  _test: { ALGO, PBKDF2_ITERATIONS, KEY_LEN, SALT_LEN, IV_LEN },
+  _test: { ALGO, PBKDF2_ITERATIONS, KEY_LEN, SALT_LEN, IV_LEN, SHARE_VERSION, AAD_PREFIX },
 }

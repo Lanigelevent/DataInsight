@@ -39,7 +39,19 @@ const LOCK_STALE_MS = 15 * 60 * 1000
 // 等待上限比"陈旧"阈值大一点：先给一次接管陈旧锁的机会，再判定为超时
 const LOCK_WAIT_MS = LOCK_STALE_MS + 2 * 60 * 1000
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+/** 用 node 跑 npm-cli.js：Windows 下 Node >=20.12 禁止无 shell 启动 npm.cmd（EINVAL）。 */
+function npmInvocation(args) {
+  const cli = process.env.npm_execpath
+  if (cli && /\.(?:cjs|mjs|js)$/.test(cli) && existsSync(cli)) {
+    return { cmd: process.execPath, args: [cli, ...args], shell: false }
+  }
+  if (process.platform === 'win32') {
+    const bundled = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(bundled)) return { cmd: process.execPath, args: [bundled, ...args], shell: false }
+    return { cmd: 'npm.cmd', args, shell: true }
+  }
+  return { cmd: 'npm', args, shell: false }
+}
 
 function mtime(file) {
   try {
@@ -117,7 +129,12 @@ try {
     console.log('· 依赖已由并发的另一个构建进程装好')
   } else {
     console.log(`· 依赖缺失（${reason}）——沙箱回收后属正常现象，正在重新安装...`)
-    const result = spawnSync(npm, ['install', '--no-audit', '--no-fund'], { cwd: ROOT, stdio: 'inherit' })
+    const invocation = npmInvocation(['install', '--no-audit', '--no-fund'])
+    const result = spawnSync(invocation.cmd, invocation.args, {
+      cwd: ROOT,
+      stdio: 'inherit',
+      shell: invocation.shell,
+    })
     if (result.status !== 0) failed = result.status ?? 1
     else console.log('· 依赖已就绪')
   }

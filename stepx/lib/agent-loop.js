@@ -65,6 +65,20 @@ function parseTurn(text) {
   return { ok: true, value };
 }
 
+/** 工具结果/工具名进 `<tool_result>` 前转义尖括号与行分隔符：数据里的标签不能闭合外层标签或伪造新标签。 */
+function escapeToolData(text) {
+  return String(text == null ? '' : text)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+}
+
+/** name 属性只留标识符安全字符：模型自报的工具名是不可信输入。 */
+function safeToolName(name) {
+  return String(name == null ? '' : name).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80) || 'unknown'
+}
+
 /** 工具结果进对话前的截断（截断必须看得见，不能假装拿到全文）。 */
 function clipToolResult(value, limit = MAX_TOOL_RESULT_CHARS) {
   const cap = Number.isFinite(limit) && limit > 0 ? limit : MAX_TOOL_RESULT_CHARS;
@@ -509,7 +523,7 @@ async function runLoop(options = {}) {
       transcript.push({ role: 'assistant', content });
       transcript.push({
         role: 'user',
-        content: `<tool_result name="${turn.tool}">拒绝执行：${turn.tool} 不在本智能体的工具白名单内。可用：${whitelist.join('、') || '（无）'}。请改用其中之一，或 finish。</tool_result>`,
+        content: `<tool_result name="${safeToolName(turn.tool)}">${escapeToolData(`拒绝执行：${turn.tool} 不在本智能体的工具白名单内。可用：${whitelist.join('、') || '（无）'}。请改用其中之一，或 finish。`)}</tool_result>`,
       });
       continue;
     }
@@ -536,7 +550,7 @@ async function runLoop(options = {}) {
       detail: bad ? String((outcome && outcome.error) || '失败').slice(0, 120) : `结果 ${clipped.total} 字${clipped.truncated ? '（已截断）' : ''}`,
     });
     transcript.push({ role: 'assistant', content });
-    transcript.push({ role: 'user', content: `<tool_result name="${turn.tool}">${clipped.text}</tool_result>` });
+    transcript.push({ role: 'user', content: `<tool_result name="${safeToolName(turn.tool)}">${escapeToolData(clipped.text)}</tool_result>` });
   }
 
   if (!report && !stopReason) {
@@ -597,6 +611,8 @@ module.exports = {
   REPAIR_LIMIT,
   MAX_STEPS_DEFAULT,
   parseTurn,
+  escapeToolData,
+  safeToolName,
   clipToolResult,
   repairNudge,
   scanNumbers,

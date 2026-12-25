@@ -773,6 +773,10 @@ fun dismissFileImportNotice() {
 /** 批 CJ（D-061 DC-1）：分享接收供给——按 MIME/扩展名路由喂现有导入/OCR 链，不另建路径。 */
 fun handleShare(uri: Uri?, text: String?) {
     val app = app
+    if (uri != null && !DeviceCap.shareUriAllowed(uri.scheme)) {
+        stateFlow.update { it.copy(fileImportNotice = DeviceCapWording.Share.UNTRUSTED_URI) }
+        return
+    }
     val mime = uri?.let { app.contentResolver.getType(it) }
     val name = uri?.let { Inbox.displayName(app, it) }
     when (DeviceCap.routeShare(mime, name)) {

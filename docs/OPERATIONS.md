@@ -19,7 +19,7 @@
 | Gradle | 9.8.1 | 版本目录 `android/gradle/libs.versions.toml`（AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00） |
 | Android SDK | compileSdk 37.1 面（targetSdk 34） | `ANDROID_HOME`；工具链根由 `ANDROID_TOOLCHAIN` 给出（缺省 `$HOME/toolchain`），本地闸门与出包脚本不再写死开发机路径 |
 | 插件仓构建链 | JDK 17 + Gradle，`:host:installDist` 产发行包 | 仅「对接真实插件端到端」需要 |
-| `web/` 参考实现 | Node（`node_modules` 已就位） | 目录冻结，日常不重建；仅 `stepx/lib/build.mjs` 用其 esbuild |
+| `web/` 参考实现 | Node（`node_modules` 已就位） | 2026-12-25 起按 C-007 解冻治理：允许安全/性能/UX 改动，须保持统计口径/纯函数契约兼容并跑 `node tests/run.mjs`、`tsc --noEmit`、`node scripts/build.mjs --client`；`stepx/lib/build.mjs` 仍用其 esbuild |
 
 **零依赖**：`stepx/` 运行与校验不需要 `npm install`。禁写死机器绝对路径（M3-C-013）；外部工具链用「取用方式」描述。
 
@@ -31,7 +31,7 @@
 node stepx/test/gates.js
 ```
 
-十七道自足门禁，离线、零依赖：契约校验 / 能力口径 / 宿主运行时端到端 / 能力面体检 / 控制台契约 / 数据集落盘 / 智能体链路 / 回环鉴权 / 模型循环 / 模型通道 / Studio 应用内登录 / 运行指标与诊断包 / 多格式输入输出 / 平台件判据 / 加密分享 / 流式帧契约 / 模型接入自证。输出末行 `== 结果：N/N 通过，0 道不作数 ==`，退出码 **0** 通过 / **1** 真红 / **2** 未采到证（不作数；与 1 一样非零）。
+十八道自足门禁，离线、零依赖：契约校验 / 能力口径 / 宿主运行时端到端 / 能力面体检 / 控制台契约 / 数据集落盘 / 智能体链路 / 回环鉴权 / 模型循环 / 模型通道 / Studio 应用内登录 / 运行指标与诊断包 / 多格式输入输出 / 平台件判据 / 加密分享 / 流式帧契约 / 模型接入自证 / AI 护栏红队。输出末行 `== 结果：N/N 通过，0 道不作数 ==`，退出码 **0** 通过 / **1** 真红 / **2** 未采到证（不作数；与 1 一样非零）。
 
 条件门禁：`DI_REAL_MODEL=1` 才追加真模型端到端（需要 `STEPX_REAL_MODEL_*`）；跨仓检查追加 `--plugin <str-agent 仓路径> --plugin-bin <发行包 bin>`。缺省跳过项必须在汇总里可见，不许藏成一道绿。
 
@@ -49,18 +49,24 @@ node stepx/test/gates.js
 android\di-gate.cmd <SERIAL>
 ```
 
-装载解析（`parse-check.mjs`）→ 文档判据（`doc-criteria.mjs` 正反两跑）→ detekt/lint（detekt 只扫 `platform/`）→ JVM 单测（`:app:testQaUnitTest`）→ `assembleDebug` → 真机回归。会往真机装 APK；只认登记过的序列号，非本序列号直接退出码 2；`--serial X` 与裸 `X` 两种参数形态都收。断言条数以末行 `== 汇总：N / N 通过 ==` 现取。
+装载解析（`parse-check.mjs`）→ 文档判据（`doc-criteria.mjs` 正反两跑）→ detekt/lint（detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件）→ JVM 单测（`:app:testQaUnitTest`）→ `assembleDebug` → 真机回归。会往真机装 APK；只认登记过的序列号，非本序列号直接退出码 2；`--serial X` 与裸 `X` 两种参数形态都收。断言条数以末行 `== 汇总：N / N 通过 ==` 现取。
 
 **设备检授权参数**（`device-check.mjs`，默认全关）：`--allow-wipe`（清空数据集；只在登记过的专用模拟器且 `ro.kernel.qemu=1`、串号形如 `emulator-<端口>` 时生效，真机另走下面那条）、`--allow-model`（允许真实模型通道；缺它整轮在模型步前停手，不翻用户开关、不注销既有登录态）、`--allow-amoo`（允许读 AMOO 桥接的现场身份：应用自身权限现读两端租约 provider 与闸态，落一行 `[amoo-lease]`；缺它那一格报 BLOCKED 且不取任何设备读数）、`--allow-wipe-real`（**真机**上的清空是**独立**一条，不借 `--allow-wipe`；真正说话的是 `android/real-wipe-allowance.json` 的型号自证/有效期/范围与清场前全量备份回执，五件缺一件就零删除）、`--dedicated-avd <名字>`（由 run-check 从设备自证自动带上，不必手打）。设备、真实模型、AMOO 桥接、清库四类一轮一授权，不继承。
 
 ### 2.4 离线 C2（不接设备的正式验证）
 
 ```powershell
-$env:DI_STR_AGENT_DIR = "C:\path\to\clean\upstream-pin"
-gradle -p android "-PstrAgentDir=$env:DI_STR_AGENT_DIR" -I android/gradle/str-agent-out.init.gradle :app:detekt :app:testQaUnitTest --no-daemon --offline --rerun-tasks
+$pin = (Resolve-Path "C:\path\to\clean\upstream-pin").Path
+$init = (Resolve-Path "android\gradle\str-agent-out.init.gradle").Path
+$env:DI_STR_AGENT_DIR = $pin
+gradle -p android "-PstrAgentDir=$pin" -I "$init" :app:detekt :app:testQaUnitTest --no-daemon --offline --rerun-tasks
+# 需要覆盖率时（离线 JaCoCo 0.8.12；依赖本机缓存，不新增依赖）：
+gradle -p android "-PstrAgentDir=$pin" -I "$init" :app:testQaUnitTest :app:qaCoverageReport --no-daemon --offline --rerun-tasks
 ```
 
-detekt 只扫 `platform/`（`maxIssues: 0`）+ 全部 JVM 单测。改过 `platform/` 任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
+`-I` 在 `-p android` 下按 `android/` 解析，写相对路径 `android/gradle/...` 会变成 `android/android/gradle/...` 报错（2026-12-25 实测）；`DI_STR_AGENT_DIR` 与 `-PstrAgentDir` 要给同一个 clean pin 路径，`ANDROID_HOME` 也要就位。
+
+detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥40%、BRANCH ≥25%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
 
 ### 2.5 控制台浏览器验收与降级场景
 
@@ -92,9 +98,12 @@ adb -s <SERIAL> install -r DataInsight-<versionName>.apk
 
 # 4) 包审计（Build 内置；可单独跑）
 node android/audit-apk.mjs <apk>
+# 模拟器回归调试包（仅限 -emu.apk 文件名）：只跳过第 7 层发布硬化（debuggable/公开 debug.keystore/v3 为预期）
+node android/audit-apk.mjs --emulator android/artifacts/DataInsight-<versionName>-emu.apk
 ```
 
-- 出包链：随包资产就位 → `clean assembleDebug` → 落仓库根 → 干净包审计；审计不过禁止分发。
+- 出包链（2026-12-25 起）：随包资产就位 → `clean assembleRelease`（R8/资源收缩真正生效、非 debuggable）→ 落仓库根 → 干净包审计（含 debuggable/签名 v2+v3/证书指纹发布硬化）→ sidecar → SBOM（`android/supply-chain-audit.mjs`）→ SLSA 来源证明（`android/slsa-provenance.mjs`，落 `android/artifacts/<apk>.provenance.json`）；任一失败禁止分发。设置 `DI_PROVENANCE_KEY=<私钥.pem>` 时出包脚本追加 `--sign-key` 生成本地签名来源证明，可用 `node android/slsa-provenance.mjs --verify <provenance.json> --public-key <公钥.pem>` 离线验证（Ed25519 或 RSA-PSS-SHA256；对接 Sigstore/cosign 仍需外部密钥）。
+- 发布签名前置：`android/release-keystore.properties` 与 `storeFile` 指向的 keystore 必须在本机就位（均 gitignored、不入仓）；缺失时 `build-apk.ps1` 直接拒跑。CI/新机器需由受保护 Secret 注入后重建同一套文件；`debug.keystore` 仅用于本地/QA 构建，不再用于出包。
 - APK 与 sidecar 均不入库（`DataInsight-*.apk` 在 `.gitignore`）。
 - 两个出包入口共用 assets，必须串行；`clean` 清残渣，防增量构建把旧字节留在包里。
 - 模拟器专用包：
@@ -106,6 +115,8 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 ```
 
 `-emu.apk` 不能分发、不能装真机；模拟器替代日常回归覆盖，不替代生产 ABI 与 OEM 行为。批 CU 后一枚 APK 同时带 `arm64-v8a` 与 `x86_64`，台架包只用于与交付包分开记账。
+
+- 模拟器审计分层：`build-emu.mjs` 走 `clean assembleDebug`（debuggable + 公开 debug.keystore，回归脚本需要 `run-as` 读写私有数据），审计自动带 `--emulator` 跳过第 7 层发布硬化，只保留资产/证据/ABI/泄漏层；`--emulator` 只接受 `-emu.apk` 后缀，交付包仍强制发布硬化。
 
 - 包身份同源：`node android/build-fingerprint.mjs --check-build-info android/artifacts/<包名>.build-info.json`，末行 `→ current` 才算与当前源码同源。
 - **换签名/卸载的凭据边界**：卸载应用会删除 AndroidKeyStore 中不可导出的 `datainsight-model-key`；`files/credential/model-key-*` 只是密文，**不能单独备份恢复 Key**。需要保留用户 Key 时，换签名前必须先确定重填/迁移流程或避免卸载；文件还原成功不等于应用完整还原。2026-12-21 release A/B 已实测该边界（`records/release-perf-p3.2-2026-12-21.md §5`）。
@@ -168,7 +179,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 
 | 命令 | 用途 | 风险 |
 |---|---|---|
-| `node stepx/test/gates.js` | 一键十七道契约门禁 | 低（只跑脚本；带插件参数时拉起插件进程） |
+| `node stepx/test/gates.js` | 一键十八道契约门禁 | 低（只跑脚本；带插件参数时拉起插件进程） |
 | `node stepx/contract/validate.js` | 契约校验（含 manifest ref） | 低（只读） |
 | `node stepx/test/checklist.js` | 能力口径 + 承诺↔实现逐键核对 | 低（临时目录、自起服务） |
 | `node stepx/test/host-check.js` | 宿主端到端（含 MCP 故障面） | 低（临时目录与端口、短命子进程） |
@@ -190,7 +201,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 | `node android/crlf-probe.mjs` | 整树 CRLF 仿真闸门（两棵树，不进 gates） | 低（只写 `android/build/crlf-probe*`） |
 | `node android/judgment-registry.mjs --validate` | 设备判据台账对账 | 低（纯读源码） |
 | `node android/parse-check.mjs` | 驱动脚本装载解析 | 低（只读） |
-| `node android/device-check.mjs --serial <SERIAL>` | 真机回归（16 步 + 截图留证） | 中（装 APK、点界面、需身份闸） |
+| `node android/device-check.mjs --serial <SERIAL>` | 真机回归（17 步 + 截图留证） | 中（装 APK、点界面、需身份闸） |
 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 包与源码同源核对 | 低（只读） |
 | `git add -A` | ⛔ 禁止（M3-C-009） | 高（误带无关文件） |
 | `git push` | ⛔ 需单独授权（M3-C-009） | 高（对外发布） |
@@ -222,13 +233,16 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 ### 7.2 CI 分班
 
 - **gates 班**：push（master / main）与 PR 触发；`android/ci-probe.mjs --no-mutations` + `node stepx/test/gates.js`；跨仓两项在未配置变量时跳过。
+- **web 班**：push / PR / 手动触发；`web/` 依赖自愈 → `tsc --noEmit` → `node tests/run.mjs`（打包失败/夹具跳过分开计数）→ `node scripts/build.mjs --client`（含 CSP/dev 标记门禁）→ `node android/supply-chain-audit.mjs`（SBOM + 已知漏洞版本拒绝）；PR checkout 按 `GITHUB_SHA` 优先 fetch（兼容 `N/merge`），失败回退 HEAD_REF/REF_NAME。
+- **android-build 班**：push / PR / 手动触发；拉取 str-agent base、离线重建 v4 pin、编译 Kotlin、跑 JVM 单测（只读本轮新 XML）、生成 JaCoCo 覆盖率报告并执行 `coverage-check.mjs` 下限门禁（LINE ≥40% / BRANCH ≥25%）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红。
+- **eval-baseline 班**：手动 / 定时触发；拉取 pin 分支并跑评测基线测试。
 - **mutations 班**：定时（每日 18:00 UTC）或 `workflow_dispatch`；10 片并行，每片 `DI_PROBE_MUTATION_SHARD=$i DI_PROBE_MUTATION_SHARDS=10 node android/ci-probe.mjs`，写 `SHARD_<i>_EXIT=<code>`，随后 `node android/ci-probe-union.mjs android/build/logs/ci-shards/shard-*.log`。
 - 并集器 fail-closed：缺退出标记 / 片退出码非零 / 汇总非全绿 / 变异名重复 / 唯一数 ≠ 合计 ⇒ `exit 1`；不许加 `|| true`。
 - 只给 SHARD 不给 SHARDS ⇒ 直接报错，不许静默跑全量冒充分片。
 - **定时班窗口禁推**：每日 18:00–20:00 UTC（02:00–04:00 +08:00）；推前数 `status=running`，非 0 就攒批。
 - push 绿 ≠ 判别力验过；`in_progress` 不是通过；拿不到日志就记不可得。
 - 日志路由：`runs/{id}/jobs` 与 `jobs/{id}/logs`；本机 runner 的 `joblogs` 目录自 2026-10-29 停更，不再作为入口。
-- 评测基线：运行时门禁 = C2 的 `EvalBaselineTest`；CI 侧接线仍未授权（S5-32：CI 不构建安卓侧）。
+- 评测基线：运行时门禁 = C2 的 `EvalBaselineTest`；CI 侧由 `eval-baseline` 班执行，`android-build` 班已构建安卓侧（S5-32 旧口径已过时，2026-12-25 按 `.gitea/workflows/gates.yml` 现读回正）。
 
 ### 7.3 夜间性能班（perf-night）
 
@@ -239,6 +253,14 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 - 留证：`android/build/perf-night/<时间戳>/{samples.txt,summary.json}`，指针 `android/build/perf-night/latest.json`；`hostKind` 区分 `device`/`emulator`——模拟器只验机制，不作真机门槛。
 - 挂计划任务（设备常连的机器）：`schtasks /Create /SC DAILY /ST 03:00 /TN DataInsightPerfNight /TR "node <仓库根>\android\perf-night.mjs"`；跑完看 `latest.json` 的 `verdict` 与退出码。
 - 设备纪律不变：真机使用按轮授权。2026-12-13 轮未跑真机，仅以模拟器冒烟验证"采样→判定→留证→退出码"链路（P3.2 真机读数待下一设备窗口）。
+
+### 7.4 发布回滚演练与制品留存
+
+- **每次正式发布前**：保留上一版 `DataInsight-<version>.apk` + sidecar + provenance + SBOM 到内部归档（不入库、不入公开镜像），并记录其 SHA-256 与 `versionCode`。
+- **回滚目标 ≤15 分钟**：停止分发新包 → 检查故障是否可先用功能开关（如外发同意/解析器/模型目录）降级 → 需要整包回退时发布上一版包并保留数据兼容（存储 schema 只做向前兼容的加字段；迁移幂等）。
+- **签名不可逆提醒**：debug 与 release 签名互不覆盖；跨签名切换需备份/导出→卸载→重装→导入，且 AndroidKeyStore 中的模型 Key/Studio 会话密钥不会随备份恢复（需重新配置/登录）。
+- **发布后**：核对新包 `audit-apk.mjs` 通过、`provenance.json` subject sha256 与 APK 一致、SBOM 生成；在内部→稳定两个通道分批放量，出现崩溃/ANR 升高或核心任务失败率异常立即停止放量并按上一条回滚。
+- **可观测性边界**：不默认上传用户数据；崩溃/ANR 采集须 opt-in 且走脱敏白名单；离线诊断包仍是主要取证通道。
 
 ## 8. 远程设备轮（tailnet）
 
@@ -252,7 +274,7 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 
 ## 9. 操作禁令
 
-- ⛔ 禁止修改 `web/` 任何内部文件（C-007）。
+- `web/` 已于 2026-12-25 按用户决定解冻（C-007）：可改安全/性能/UX，但须保持统计口径/纯函数契约对 `stepx/` 兼容，并跑 Web 测试/类型检查/构建门禁；不能无对拍地改统计实现。
 - ⛔ 禁止在 `stepx/` 引入第三方 npm 依赖（C-006）。
 - ⛔ 禁止 `git add -A`（C-009）。
 - ⛔ 禁止未经授权 `git push`（C-009）。

@@ -259,6 +259,8 @@ internal class AnalysisRunHost(private val vm: AppViewModel) : AnalysisRunCoordi
     override fun actionSha(text: String): String = zcx.datainsight.actionSha(text)
     override fun providerFailureText(plan: ChannelPlan, access: AccessSnapshot, reason: String): String =
         vm.providerFailureText(plan, access, reason)
+    override suspend fun ensureEgressConsent(preview: zcx.datainsight.platform.agent.EgressPreview): Boolean =
+        vm.ensureEgressConsent(preview)
     override fun beginFollowupRun(text: String) {
         vm.stateFlow.update {
             it.copy(

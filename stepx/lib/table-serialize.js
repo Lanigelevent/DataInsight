@@ -20,6 +20,25 @@ function csvCell(value, delimiter) {
   return text
 }
 
+const FORMULA_PREFIXES = new Set(['=', '+', '-', '@', '\t', '\r'])
+
+/** CSV/TSV 文件导出的公式注入中和：文本危险首字符前置单引号；数值列里的数字（含负数）保持不变。 */
+function spreadsheetSafeCell(value, columnType) {
+  const text = value === undefined || value === null ? '' : String(value)
+  if (text === '') return text
+  if (columnType === 'number' && numberValue(text) !== undefined) return text
+  return FORMULA_PREFIXES.has(text[0]) ? `'${text}` : text
+}
+
+function datasetToDelimitedForSpreadsheet(dataset, delimiter) {
+  const delim = delimiter || dataset.delimiter || ','
+  const header = dataset.columns.map((column) => csvCell(spreadsheetSafeCell(column), delim)).join(delim)
+  const body = dataset.rows
+    .map((row) => row.map((cell, index) => csvCell(spreadsheetSafeCell(cell, dataset.columnTypes && dataset.columnTypes[index]), delim)).join(delim))
+    .join('\n')
+  return body ? `${header}\n${body}` : header
+}
+
 function datasetToDelimited(dataset, delimiter) {
   const delim = delimiter || dataset.delimiter || ','
   const header = dataset.columns.map((column) => csvCell(column, delim)).join(delim)
@@ -64,4 +83,4 @@ function safeBaseName(name, fallback = '数据集') {
   return cleaned || fallback
 }
 
-module.exports = { csvCell, datasetToDelimited, datasetToJsonRows, numberValue, safeBaseName }
+module.exports = { csvCell, datasetToDelimited, datasetToDelimitedForSpreadsheet, datasetToJsonRows, numberValue, safeBaseName }

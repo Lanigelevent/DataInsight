@@ -269,6 +269,21 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     override val stateFlow = MutableStateFlow(AppUiState(datasetsLoading = true))
     val state: StateFlow<AppUiState> = stateFlow.asStateFlow()
 
+    /** 外发同意闸状态机（纯层可测）：挂起/确认/持久化都在 gate 内部，AppViewModel 只转发。 */
+    private val egressGate by lazy {
+        zcx.datainsight.platform.agent.EgressConsentGate(
+            granted = prefs.getStringSet(KEY_EGRESS_CONSENTS, emptySet()).orEmpty(),
+            persist = { keys -> prefs.edit().putStringSet(KEY_EGRESS_CONSENTS, HashSet(keys)).apply() },
+        )
+    }
+    val egressPrompt: StateFlow<zcx.datainsight.platform.agent.EgressPrompt?> get() = egressGate.prompt
+
+    suspend fun ensureEgressConsent(preview: zcx.datainsight.platform.agent.EgressPreview): Boolean =
+        egressGate.ensureConsent(preview)
+
+    /** 界面确认回调：同意写入同意键（绑定内容版本/接收方/样本范围/预览摘要），拒绝不落盘。 */
+    fun resolveEgressConsent(granted: Boolean) = egressGate.resolve(granted)
+
     /** 本机模型域（P2.6）：状态刷新/下载/释放的实际逻辑在控制器里，这里只留三行转发。 */
     internal val localModel by lazy {
         LocalModelController(
@@ -299,6 +314,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
             stateFlow = stateFlow,
             scope = viewModelScope,
             prefs = prefs,
+            historyStore = reportHistoryStore,
             localServices = localServices,
             onRemember = { report ->
                 val savedAt = System.currentTimeMillis()
@@ -586,6 +602,13 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     private val analysisRunHost by lazy { AnalysisRunHost(this) }
     internal val analysisRunCoordinator by lazy { AnalysisRunCoordinator(analysisRunHost) }
 
+    internal val reportHistoryStore: zcx.datainsight.platform.data.ReportHistoryStore by lazy {
+        zcx.datainsight.platform.data.ReportHistoryStore(
+            load = { stateFlow.value.reportHistory },
+            persist = { next -> prefs.edit().putString(KEY_REPORT_HISTORY, ReportArchive.encode(next)).commit() },
+            onChanged = { next -> stateFlow.update { it.copy(reportHistory = next) } },
+        )
+    }
     internal val reportRepository: ReportRepository by lazy {
         StoredReportRepository(
             load = { stateFlow.value.reportHistory },
@@ -594,6 +617,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
                 stateFlow.update { it.copy(reportHistory = next) }
             },
             toArchive = { report, now -> report.toArchived(now) },
+            history = reportHistoryStore,
         )
     }
     internal val saveReportUseCase: SaveReportUseCase by lazy { SaveReportUseCase(reportRepository) }
@@ -686,6 +710,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
 
         /** 本机 UI 存储的键（报告历史 / 列角色记忆 / 会话缓存 / 引导完成）。 */
         const val KEY_REPORT_HISTORY = "report.history"
+        const val KEY_EGRESS_CONSENTS = "egress.consents"
         const val KEY_ROLE_MEMORY = "role.memory"
         const val KEY_SESSION_CACHE = SessionStore.PrefsKey
         const val KEY_ONBOARDING = "onboarding.completed"

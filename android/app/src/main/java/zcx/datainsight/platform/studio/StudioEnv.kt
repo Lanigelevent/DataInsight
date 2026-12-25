@@ -4,6 +4,7 @@ package zcx.datainsight.platform.studio
  * Studio 登录链的出访配置（引擎 env 的进程内等价物）。
  * 路径与主机只从构造注入——安卓侧由宿主指进 files/studio/，测试指进本地 mock。
  */
+@Suppress("LongParameterList")
 class StudioEnv(
     loginHost: String = StudioProtocol.DEFAULT_LOGIN_HOST,
     apiBase: String = StudioProtocol.DEFAULT_API_BASE,
@@ -11,6 +12,8 @@ class StudioEnv(
     val configPath: String = "",
     sendCooldownMs: Long = StudioProtocol.DEFAULT_SEND_COOLDOWN_MS,
     timeoutMs: Int = StudioProtocol.DEFAULT_TIMEOUT_MS,
+    /** 会话 cookie 加封口；null = 仅测试/PC 旧行为（生产必须注入 Keystore 实现）。 */
+    val secretCodec: StudioSecretCodec? = null,
 ) {
     val loginHost: String = StudioProtocol.trimUrl(loginHost)
     val apiBase: String = StudioProtocol.trimUrl(apiBase)

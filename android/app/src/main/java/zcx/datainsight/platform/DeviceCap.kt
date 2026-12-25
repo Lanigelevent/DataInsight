@@ -29,6 +29,9 @@ object DeviceCap {
     /** 分享接收路由：按 MIME 决定喂哪条现有导入链。 */
     enum class ShareRoute { TABLE, IMAGE, TEXT, UNSUPPORTED }
 
+    /** 外部应用可经 ACTION_SEND 递来的只有系统授权过的 content:// URI；file:// 等本地路径一律不收。 */
+    fun shareUriAllowed(scheme: String?): Boolean = scheme == "content"
+
     /** 纯路由决策：表格 MIME→文件导入（本机解析）；图片→OCR 预览确认链；纯文本→粘贴导入；其余拒。 */
     fun routeShare(mime: String?, fileName: String?): ShareRoute =
         mimeRoute((mime ?: "").lowercase())

@@ -28,6 +28,15 @@ $PinDirty = (& git -C $Pin status --porcelain 2>$null)
 if ($PinDirty) { throw "上游 pin 工作树是脏的（$Pin）：拒跑——设备证据必须钉在提交过的那份上游上" }
 Write-Host "[pin] 上游钉到 $Pin（HEAD=$PinHead，与 upstream-pin.json 一致、干净）"
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = Join-Path $Toolchain "jdk-17" }
+# 2026-12-25 P0：出包只打 release（非 debuggable、R8 优化真正生效），签名材料必须本机就位且 gitignored。
+$ReleaseProps = Join-Path $Android "release-keystore.properties"
+if (-not (Test-Path $ReleaseProps)) { throw "缺少 android\release-keystore.properties（发布签名配置，gitignored）——拒绝出包；配置方式见 docs/OPERATIONS.md" }
+$ReleaseConfig = @{}
+Get-Content $ReleaseProps -Encoding UTF8 | ForEach-Object { $i = $_.IndexOf('='); if ($i -gt 0) { $ReleaseConfig[$_.Substring(0, $i).Trim()] = $_.Substring($i + 1).Trim() } }
+if (-not $ReleaseConfig.ContainsKey('storeFile') -or -not (Test-Path (Join-Path $Android $ReleaseConfig['storeFile']))) {
+    throw "发布签名 keystore 不存在（release-keystore.properties 的 storeFile 读不到）——拒绝出包"
+}
+Write-Host "[release] 发布签名材料就位（keystore 路径仅本机，不入仓）"
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = $Sdk }
 $Node = if ($env:NODE_EXE) { $env:NODE_EXE } else { (Get-Command node.exe -ErrorAction Stop).Source }
 $Fingerprint = Join-Path $Android "build-fingerprint.mjs"
@@ -58,10 +67,10 @@ try {
     & $Node (Join-Path $Android "make-payload.mjs")
     if ($LASTEXITCODE -ne 0) { throw "随包资产就位失败" }
 
-    Write-Host "[3/6] gradle 打 debug 包（Compose 原生 + R8 收缩；固定 clean，防增量资产残渣 D5-T-054）..."
+    Write-Host "[3/6] gradle 打 release 包（Compose 原生 + R8/资源收缩真正生效；固定 clean，防增量资产残渣 D5-T-054）..."
     # -I：str-agent（组合构建）的输出改到本仓 android\build\str-agent\，不与对方工作树里并发的 gradle 抢同一个 build 目录（D3-D-062 补）。
     $Gradle = if ($env:GRADLE_BAT) { $env:GRADLE_BAT } else { Join-Path $Toolchain "gradle-9.8.1\bin\gradle.bat" }
-    & $Gradle -p $Android "-PstrAgentDir=$Pin" -I "$Android\gradle\str-agent-out.init.gradle" clean assembleDebug --no-daemon -q
+    & $Gradle -p $Android "-PstrAgentDir=$Pin" -I "$Android\gradle\str-agent-out.init.gradle" clean assembleRelease --no-daemon -q
     if ($LASTEXITCODE -ne 0) { throw "gradle 构建失败" }
 
     Write-Host "[4/6] 取构建后输入指纹并与构建前对账（不一致 ⇒ 本轮构建无效）..."
@@ -73,7 +82,7 @@ try {
     }
 
     Write-Host "[5/6] 落根目录（产物不入库不入树）..."
-    $Apk = Join-Path $Android "app\build\outputs\apk\debug\app-debug.apk"
+    $Apk = Join-Path $Android "app\build\outputs\apk\release\app-release.apk"
     $Badging = & (Join-Path $Sdk "build-tools\34.0.0\aapt.exe") dump badging $Apk | Select-String "package:"
     if ($Badging -notmatch "versionName='([^']+)'") { throw "读不到 versionName" }
     $Version = $Matches[1]
@@ -88,6 +97,13 @@ try {
     # sidecar 只在审计通过之后写：给一个不合格的包留证据，等于把谎写得更像真的。
     & $Node $Fingerprint --write-build-info --sidecar $Dest
     if ($LASTEXITCODE -ne 0) { throw "sidecar 证据落盘失败（exit $LASTEXITCODE）：产物没有可核对的身份，禁止分发" }
+    Write-Host "[provenance] 生成 SBOM 与 SLSA 来源证明..."
+    & $Node (Join-Path $Android "supply-chain-audit.mjs")
+    if ($LASTEXITCODE -ne 0) { throw "供应链审计/SBOM 生成失败（exit $LASTEXITCODE）：禁止分发" }
+    $ProvArgs = @((Join-Path $Android "slsa-provenance.mjs"), $Dest)
+    if ($env:DI_PROVENANCE_KEY) { $ProvArgs += @("--sign-key", $env:DI_PROVENANCE_KEY) }
+    & $Node @ProvArgs
+    if ($LASTEXITCODE -ne 0) { throw "SLSA 来源证明生成失败（exit $LASTEXITCODE）：禁止分发" }
     Write-Host "完成：$Dest"
     Write-Host "证据：android\artifacts\$(Split-Path -Leaf $Dest).build-info.json"
 } finally {

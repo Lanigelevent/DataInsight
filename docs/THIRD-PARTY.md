@@ -20,9 +20,9 @@
 | OkHttp + mockwebserver3 | https://github.com/square/okhttp | 直接依赖 | HTTP/SSE/WebSocket；mock 仅测试 | 网络层 | Apache-2.0 | libs.versions.toml |
 | JUnit4 / JSON-java / Robolectric / androidx.test / benchmark / Compose UI Test | https://github.com/junit-team/junit4 | 直接依赖（测试） | JVM 单测、渲染测试、设备测试、宏基准 | 测试（不进 APK） | EPL-1.0 / JSON License / Apache-2.0 | libs.versions.toml；build.gradle |
 | detekt | https://github.com/detekt/detekt | 直接依赖 | Kotlin 静态检查 | 门禁 | Apache-2.0 | libs.versions.toml |
-| React / React DOM / React Router | https://github.com/facebook/react | 直接依赖 | 冻结 Web 的 UI 与路由 | `web/` | MIT | web/package.json |
+| React / React DOM / React Router | https://github.com/facebook/react | 直接依赖 | Web 的 UI 与路由 | `web/` | MIT | web/package.json |
 | Supabase JS | https://github.com/supabase/supabase-js | 直接依赖 | 平台后端数据读写 | `web/src/shared/track.ts` | MIT | web/package.json |
-| SheetJS（xlsx）/ mammoth / xgplayer | https://github.com/SheetJS/sheetjs | 直接依赖 | Excel 解析导出、Word→HTML、视频播放 | `web/` | Apache-2.0 / BSD-2 / MIT | web/package.json |
+| SheetJS（xlsx）/ mammoth / xgplayer | https://github.com/SheetJS/sheetjs | 直接依赖 | Excel 解析导出、Word→HTML、视频播放 | `web/` | Apache-2.0 / BSD-2 / MIT | web/package.json（2026-12-25：xlsx 升至官方 CDN tarball `0.20.3` 并钉 integrity，修 CVE-2023-30533 / CVE-2024-22363） |
 | Lucide / clsx / tailwind-merge | https://github.com/lucide-icons/lucide | 直接依赖 | 图标与 className 组合 | `web/` | ISC / MIT | web/package.json |
 | Vite / plugin-react / TypeScript / Tailwind / PostCSS / Autoprefixer | https://github.com/vitejs/vite | 直接依赖 | 构建、类型与 CSS 链 | `web/` | MIT | web/package.json |
 | esbuild | https://github.com/evanw/esbuild | 直接依赖 | CJS 打包 `insight-lib.cjs` | `stepx/lib/build.mjs` | MIT | build.mjs |
@@ -40,7 +40,7 @@
 | AOSP Android SDK / Build Tools | https://android.googlesource.com/platform/build/ | 运行时 | `android.jar`、资源编译、APK 打包、adb | 构建与设备轮 | Apache-2.0 | open-source-tracking:181；build-apk.ps1 |
 | Google ML Kit 文字识别（专有） | https://developers.google.com/ml-kit | 运行时 | text-recognition 16.0.1（捆绑模型） | 端侧 OCR（不计入开源表） | ML Kit 条款 | libs.versions.toml；open-source-tracking:188 |
 
-冻结 Web 的传递闭包已于 2026-12-21 按 `web/package-lock.json` 逐项盘点：**251 个包**（MIT 207 / ISC 19 / Apache-2.0 13 / BSD 系 8 / 其他 3 / 无 license 字段 1），无强制 copyleft；完整清单见 `records/evidence/web-deps-2026-12-21/package-licenses.json`，审计记录见 `records/web-deps-audit-2026-12-21.md`。唯一无 license 字段的是 dev-only 私有 tarball `stepai-vite-config@0.1.0`（**2026-12-25 用户决定替换为自建配置**：`web/vite.config.ts` 改用 vite 自身 `defineConfig`，该依赖已从 `package.json`/`package-lock.json` 移除；现 250 包、无 license 字段 0 项；自建配置在仓库内随源码审计）。完整 canonical 地址与历史记录见 `records/archive-2026-12-03-doc-restructure/07-tasks/open-source-tracking.md`。
+`web/` 依赖闭包已于 2026-12-21 按 `web/package-lock.json` 逐项盘点：**251 个包**（MIT 207 / ISC 19 / Apache-2.0 13 / BSD 系 8 / 其他 3 / 无 license 字段 1），无强制 copyleft；完整清单见 `records/evidence/web-deps-2026-12-21/package-licenses.json`，审计记录见 `records/web-deps-audit-2026-12-21.md`。唯一无 license 字段的是 dev-only 私有 tarball `stepai-vite-config@0.1.0`（**2026-12-25 用户决定替换为自建配置**：`web/vite.config.ts` 改用 vite 自身 `defineConfig`，该依赖已从 `package.json`/`package-lock.json` 移除；现 241 包、无 license 字段 0 项（2026-12-25 xlsx 升级后 npm 包数 241）；自建配置在仓库内随源码审计）。完整 canonical 地址与历史记录见 `records/archive-2026-12-03-doc-restructure/07-tasks/open-source-tracking.md`。
 
 ## 3. 仅参考设计 / 接口（无代码引入）
 

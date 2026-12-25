@@ -24,8 +24,8 @@ internal object ReportExports {
             "html" -> ReportHtml.of(md, title).toByteArray(Charsets.UTF_8)
             "docx" -> ReportDocx.of(md, title)
             "xlsx" -> ReportXlsx.of(md, dataset)
-            "csv" -> (BOM + TableText.delimited(requireDataset(dataset), ',') + "\n").toByteArray(Charsets.UTF_8)
-            "tsv" -> (BOM + TableText.delimited(requireDataset(dataset), '\t') + "\n").toByteArray(Charsets.UTF_8)
+            "csv" -> (BOM + TableText.delimitedForSpreadsheet(requireDataset(dataset), ',') + "\n").toByteArray(Charsets.UTF_8)
+            "tsv" -> (BOM + TableText.delimitedForSpreadsheet(requireDataset(dataset), '\t') + "\n").toByteArray(Charsets.UTF_8)
             "json" -> (TableText.jsonRows(requireDataset(dataset)) + "\n").toByteArray(Charsets.UTF_8)
             else -> throw IllegalArgumentException("不支持的导出格式：$formatId")
         }

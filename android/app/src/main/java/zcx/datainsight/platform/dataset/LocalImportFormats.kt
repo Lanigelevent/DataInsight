@@ -1,7 +1,5 @@
 package zcx.datainsight.platform.dataset
 
-import java.io.ByteArrayInputStream
-import java.util.zip.ZipInputStream
 
 /**
  * 导入格式的名册与拒答话术（批 CT-0b）。
@@ -66,15 +64,5 @@ internal object LocalImportFormats {
      * 只数条目名，不读内容：引擎按包内部件认格式（xlsx / docx / ods / pptx / Numbers），
      * 扩展名在这一档完全不参与。打不开时把异常抛给调用方，由它拼上引擎那句"像是 zip 但打不开"。
      */
-    fun zipEntries(bytes: ByteArray): Set<String> {
-        val names = mutableSetOf<String>()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                names.add(entry.name)
-                zip.closeEntry()
-            }
-        }
-        return names
-    }
+    fun zipEntries(bytes: ByteArray): Set<String> = SafeZip.entries(bytes)
 }

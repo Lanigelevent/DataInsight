@@ -21,6 +21,7 @@ object DeviceCapWording {
 
     /** 分享接收路由说明。 */
     object Share {
+        const val UNTRUSTED_URI = "只接收系统分享的 content:// 文件，这个来源不能导入。"
         fun route(route: DeviceCap.ShareRoute): String = when (route) {
             DeviceCap.ShareRoute.TABLE -> "收到表格，走导入链。"
             DeviceCap.ShareRoute.IMAGE -> "收到图片，先识别预览再确认导入。"

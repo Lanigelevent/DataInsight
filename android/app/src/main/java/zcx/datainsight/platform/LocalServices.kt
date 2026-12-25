@@ -4,6 +4,7 @@ import java.io.File
 import zcx.datainsight.platform.session.SessionRepository
 import zcx.datainsight.platform.studio.StudioClient
 import zcx.datainsight.platform.studio.StudioEnv
+import zcx.datainsight.platform.studio.StudioSecretCodec
 
 /**
  * 本机供给的持有者（批 CT-1-f 第一刀：**先搬后删**）。
@@ -26,6 +27,7 @@ class LocalServices(
      * null = 未接线（PC 开发态与旧测试），相关扩展会如实报"没有接线"而不是静默成功。
      */
     localFilesDir: File? = null,
+    studioSecretCodec: StudioSecretCodec? = null,
 ) {
 
     /** Studio 本地件（进程内一份，冷却/限流/内存 jar 的状态住在这里）。 */
@@ -34,6 +36,7 @@ class LocalServices(
             StudioEnv(
                 sessionPath = File(it, "studio/session.json").absolutePath,
                 configPath = File(it, "studio/config.json").absolutePath,
+                secretCodec = studioSecretCodec,
             ),
         )
     }

@@ -18,6 +18,7 @@ import zcx.datainsight.platform.LocalServices
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.ReportArchive
 import zcx.datainsight.platform.RoleStore
+import zcx.datainsight.platform.data.ReportHistoryStore
 import zcx.datainsight.platform.SessionRestore
 import zcx.datainsight.platform.SessionStore
 import zcx.datainsight.platform.listSessions
@@ -28,6 +29,7 @@ internal class ArchivesController(
     private val stateFlow: MutableStateFlow<AppUiState>,
     private val scope: CoroutineScope,
     private val prefs: SharedPreferences,
+    private val historyStore: ReportHistoryStore,
     private val localServices: LocalServices,
     private val onRemember: (AgentReport) -> String,
     private val onRoleMemoryLoaded: (Map<String, Map<String, String>>) -> Unit,
@@ -36,8 +38,7 @@ internal class ArchivesController(
     fun rememberReport(report: AgentReport): String = onRemember(report)
 
     fun rememberArchive(entry: ArchivedReport) {
-        val next = ReportArchive.remember(stateFlow.value.reportHistory, entry)
-        val ok = prefs.edit().putString(AppViewModel.KEY_REPORT_HISTORY, ReportArchive.encode(next)).commit()
+        val ok = historyStore.mutate { ReportArchive.remember(it, entry) }
         if (!ok) {
             WorkflowErrors.report(
                 workflow = "ARCHIVE",
@@ -48,16 +49,13 @@ internal class ArchivesController(
                 code = "STORAGE_WRITE",
                 nextStep = "检查存储空间后重试。",
             )
-            return
         }
-        stateFlow.update { it.copy(reportHistory = next) }
     }
 
     /** 删一条归档（id 含保存时刻：同一轮存两次也是两条，删哪条就清哪条）。
      *  清单怎么变交给 [ReportArchive.forget]——删除的产品语义在纯层里才有 JVM 判据。 */
     fun deleteArchivedReport(id: String) {
-        val next = ReportArchive.forget(stateFlow.value.reportHistory, id)
-        val ok = prefs.edit().putString(AppViewModel.KEY_REPORT_HISTORY, ReportArchive.encode(next)).commit()
+        val ok = historyStore.mutate { ReportArchive.forget(it, id) }
         if (!ok) {
             WorkflowErrors.report(
                 workflow = "ARCHIVE",
@@ -68,14 +66,12 @@ internal class ArchivesController(
                 code = "STORAGE_WRITE",
                 nextStep = "检查存储空间后重试。",
             )
-            return
         }
-        stateFlow.update { it.copy(reportHistory = next) }
     }
 
     /** 清空历史（危险动作：界面必须先确认）。 */
     fun clearReportHistory() {
-        val ok = prefs.edit().putString(AppViewModel.KEY_REPORT_HISTORY, ReportArchive.encode(emptyList())).commit()
+        val ok = historyStore.mutate { emptyList() }
         if (!ok) {
             WorkflowErrors.report(
                 workflow = "ARCHIVE",

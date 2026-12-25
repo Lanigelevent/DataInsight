@@ -14,6 +14,8 @@ class StoredReportRepository(
     private val store: (List<ArchivedReport>) -> Unit,
     private val toArchive: (Report, Long) -> ArchivedReport,
     private val now: () -> Long = System::currentTimeMillis,
+    /** 给了就走串行读-改-写（分析归档与文本归档共用一个锁），否则退回既有 load/store 测试形态。 */
+    private val history: ReportHistoryStore? = null,
 ) : ReportRepository {
     override fun list(): List<Report> = load().map { entry ->
         Report(
@@ -28,15 +30,18 @@ class StoredReportRepository(
 
     override fun save(report: Report): String {
         val entry = toArchive(report, now())
-        store(ReportArchive.remember(load(), entry))
+        if (history != null) history.mutate { ReportArchive.remember(it, entry) }
+        else store(ReportArchive.remember(load(), entry))
         return entry.id
     }
 
     override fun delete(reportId: String) {
-        store(ReportArchive.forget(load(), reportId))
+        if (history != null) history.mutate { ReportArchive.forget(it, reportId) }
+        else store(ReportArchive.forget(load(), reportId))
     }
 
     override fun clear() {
-        store(emptyList())
+        if (history != null) history.mutate { emptyList() }
+        else store(emptyList())
     }
 }

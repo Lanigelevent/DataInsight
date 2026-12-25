@@ -5,7 +5,8 @@
 # 为什么用 esbuild 打包而不是 ts-node / vitest：套件 import 的是**工程源码**
 # （src/shared/lib/*.ts，带 @/ 别名），且要用 `--define:import.meta.env` 把
 # DEV 置为 false（否则 import.meta.env.DEV 在 node 下直接抛）。esbuild 一条
-# 命令同时解决别名、TS、env 三件事，不引新依赖（package.json 里已有 esbuild）。
+# 命令同时解决别名、TS、env 三件事（package.json 已显式声明 devDependency）。
+# 注：Windows 推荐用 `node tests/run.mjs`（npm test 默认入口）。
 #
 # 用法：
 #   npm test                 # 全量
@@ -18,7 +19,7 @@ FILTER="${1:-}"
 OUT=.test-build                # 打包产物，gitignore 掉
 mkdir -p "$OUT"
 
-pass=0; fail=0; failed=()
+pass=0; fail=0; skip=0; failed=(); skipped=()
 for src in tests/suites/*-entry.ts; do
   name=$(basename "$src" -entry.ts)
   # 支持按关键字过滤：npm test -- <词>
@@ -35,22 +36,25 @@ for src in tests/suites/*-entry.ts; do
       outfile="$OUT/$name.mjs"
       npx esbuild "$src" --bundle --platform=node --format=esm \
         --outfile="$outfile" --define:import.meta.env='{"DEV":false}' \
-        --inject:tests/say.ts --loader:.svg=dataurl --log-level=error 2>>"$OUT/.berr" || { echo "🔧 $name 打包失败"; head -3 "$OUT/.berr"; continue; }
+        --inject:tests/say.ts --loader:.svg=dataurl --log-level=error 2>>"$OUT/.berr" || { echo "🔧 $name 打包失败"; head -3 "$OUT/.berr"; fail=$((fail+1)); failed+=("$name"); continue; }
     else
-      echo "🔧 $name 打包失败"; head -3 "$OUT/.berr"; continue
+      echo "🔧 $name 打包失败"; head -3 "$OUT/.berr"; fail=$((fail+1)); failed+=("$name"); continue
     fi
   fi
 
   result=$(node "$outfile" 2>&1); code=$?
   # 输出里出现 ✗ 或 FAIL: 也算失败——那是套件内的行内报告标记
-  if [ $code -ne 0 ] || echo "$result" | grep -qE '✗|FAIL:'; then
+  if [ $code -eq 0 ] && echo "$result" | grep -q '^跳过：'; then
+    skip=$((skip+1)); skipped+=("$name")
+  elif [ $code -ne 0 ] || echo "$result" | grep -qE '✗|FAIL:'; then
     fail=$((fail+1)); failed+=("$name")
     echo "❌ $name (exit $code)"; echo "$result" | tail -10 | sed 's/^/    /'
   else pass=$((pass+1)); fi
 done
 
-echo ""; echo "======== 通过 $pass，失败 $fail ========"
+echo ""; echo "======== 通过 $pass，失败 $fail，跳过 $skip ========"
 [ ${#failed[@]} -gt 0 ] && echo "失败：${failed[*]}"
+[ ${#skipped[@]} -gt 0 ] && echo "跳过（外部夹具不在交接包内）：${skipped[*]}"
 # 清理打包产物，别让它们进 git
 rm -rf "$OUT"
 [ $fail -eq 0 ]

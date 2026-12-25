@@ -14,12 +14,12 @@
 
 DataInsight 是一个**宿主（host）工程**：提供可扩展的数据分析能力平台，采用「万物皆插件」架构——宿主只提供运行时与契约，能力既可自带（参考实现），也可由外部插件（`str-agent`）即插即用接入。前身是单体项目 `shudu`（产品代号「数读」），现拆为两个独立仓：
 
-- **DataInsight（本仓）**：宿主工程 + 冻结的 Web 参考实现 + stepx 契约/运行时测试环境 + 安卓原生客户端。
+- **DataInsight（本仓）**：宿主工程 + Web 参考实现（2026-12-25 按 C-007 解冻治理）+ stepx 契约/运行时测试环境 + 安卓原生客户端。
 - **str-agent**：独立插件仓（JVM 插件库 + 无头 MCP 桥进程，见 D-009），本仓不修改它。
 
 **适用**：宿主↔插件契约定义、校验、注册/分发；宿主自带 `insight_*` 能力开发；插件接入模型验证与端到端自检；安卓端分析产品形态。
 
-**不适用 / 禁止**：修改冻结的 `web/`（D-003 / M3-C-007）；在 `stepx/` 引入第三方 npm 依赖（M3-C-006）；直接改动 `str-agent` 仓（D-001）；未经单独授权 `git push`（M3-C-009）；把模拟器当生产器件、把规则替身称为模型推理。
+**不适用 / 禁止**：破坏 `web/` 统计口径/纯函数契约（2026-12-25 起 `web/` 已按 C-007 解冻，修改须带测试与构建门禁）；在 `stepx/` 引入第三方 npm 依赖（M3-C-006）；直接改动 `str-agent` 仓（D-001）；未经单独授权 `git push`（M3-C-009）；把模拟器当生产器件、把规则替身称为模型推理。
 
 **主要读者**：宿主开发者（维护 stepx 运行时、契约与自带能力）；插件开发者（实现 manifest + 能力接入）；接手的新会话（仅靠文档与记忆重建上下文）。
 
@@ -32,7 +32,7 @@ DataInsight 是一个**宿主（host）工程**：提供可扩展的数据分析
 | 能力（ability） | 单个可调用功能单元，method 名唯一，如 `insight_import_table` |
 | 契约（contract） | 宿主↔插件的能力声明与插件清单 schema，机器可校验 |
 | STEPX Neo | 线协议：两段式 `POST /search → /exec`，信封 `{ok,result}` / `{ok:false,error}`，HTTP 状态码恒 200 |
-| 冻结 web/ | 历史参考实现目录（原 shudu），内部零改动；统计口径事实源 |
+| `web/` 治理（2026-12-25 解冻） | 原 shudu 目录，`web/src/shared/lib` 仍是统计口径事实源。**2026-12-25 用户决定**：追认 `27e3036` 安全加固并解除字节级冻结，允许安全/性能/UX 改动；须保持统计口径/纯函数契约兼容，并跑 `cd web && node tests/run.mjs`、`tsc --noEmit`、`node scripts/build.mjs --client` |
 | 生产态登记 | 把插件 id 写入宿主权威登记源（仓库根 `DataInsight.capability.json` 的 `includes.plugins` 槽位，D-007） |
 | 插件通道 | `local`（进程内）/ `http`（STEPX 两段式）/ `mcp`（stdio 或 http 两种接线，D-008/D-009） |
 | 规则替身 | 按声明挑能力、自己填参的确定性实现，**不调模型、不假装是模型**（D-035） |
@@ -44,7 +44,7 @@ DataInsight 是一个**宿主（host）工程**：提供可扩展的数据分析
 ```text
 DataInsight（宿主仓）
 ├─ DataInsight.capability.json   生产态插件登记权威源（includes.plugins 槽位）
-├─ web/                          冻结参考实现（原 shudu，内部零改动）
+├─ web/                          参考实现与统计口径事实源（原 shudu；2026-12-25 按 C-007 解冻，改动须带测试/构建门禁）
 ├─ stepx/                        可开发区：Node 零依赖能力服务器与契约测试环境
 │   ├─ server.js                 127.0.0.1:7788，STEPX Neo 协议；同源提供 /console/
 │   ├─ host/                     HostRegistry：插件注册、跨插件分发、智能体档案、窄口 ctx
@@ -54,7 +54,7 @@ DataInsight（宿主仓）
 │   ├─ prompts/                  版本化提示词资产 stragent-report.prompty
 │   ├─ knowledge/                领域知识包（PC 侧门禁夹具，不随包发货）
 │   ├─ console/                  零依赖控制台（声明驱动表单、形状驱动图表/表格）
-│   └─ test/                     十七道自足门禁（gates.js 聚合）
+│   └─ test/                     十八道自足门禁（gates.js 聚合）
 ├─ android/                      Gradle + Compose 原生客户端、模拟器、设备工具链
 ├─ docs/ · records/ · memory/    文档、记录、长期记忆
 └─ .gitea/workflows/gates.yml    Gitea Actions CI
@@ -64,7 +64,7 @@ DataInsight（宿主仓）
 
 | 模块 | 职责 | 边界 / 禁区 |
 |---|---|---|
-| `web/`（冻结） | 历史 Web 参考实现与统计口径 | 禁止修改任何内部文件；只引用 `capability.json` 形状，不写入 |
+| `web/` | Web 参考实现与统计口径事实源 | 按 C-007 解冻治理：可改安全/性能/UX，须保统计口径/纯函数契约兼容并跑 Web 测试/类型/构建；`capability.json` 形状只读不写入 |
 | `stepx/server.js` | 单机能力 HTTP 服务；`execAny`/`describeAny` 把宿主与插件能力并成一个能力面 | 不引第三方依赖；能力互相调用最多 4 层（`MAX_CALL_DEPTH`），成环给明确失败 |
 | `stepx/host/registry.js` | `HostRegistry`：注册插件、按 manifest 跨插件 search/exec、交出 `agents[]` 档案、装配窄口 `ctx`（`call`/`describe`/`agents`/`transport`） | 只读能力登记文件不写；零依赖；不给插件任何宿主内部对象 |
 | `stepx/abilities/insight_*` | 产品能力，复用 `lib/` 真实统计；每条自报 `displayName` 与 `surface`（catalog/builtin/agent） | 发布后 method 名不可改名（M3-C-008）；中文名必须写进 `keywords` 并可被 `/search` 命中 |
@@ -209,20 +209,29 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 
 - **PC 开发面**：`stepx/server.js` 监听 `127.0.0.1:7788`，同源提供 `/console/`；端口可用 `STEPX_PORT` 覆盖。HTTP 门禁各自取空闲端口，只测自己 spawn 的进程（T-013）。
 - **生产落位（现行）**：`android/` 原生 Compose 客户端（Material 3、无 WebView）+ 进程内 Kotlin/str-agent core；设备内 Node 运行面已退役，APK 不再随包解压引擎。数据集权威是应用私有 `DatasetSandbox`（`files/datasets/`），会话落 `files/sessions/`，旧 `files/data/` 只作一次性迁移来源。
-- **数据与安全边界**：数据集 / 会话 / Studio 协议 / 用户自备 Key 均在本机应用私有目录；Key 经 AndroidKeyStore AES-GCM 保护，盘上只存密文。`stepx/server.js` 是开发/契约控制台，不是手机分析运行面。
+- **数据与安全边界**：数据集 / 会话 / Studio 协议 / 用户自备 Key 均在本机应用私有目录；Key 经 AndroidKeyStore AES-GCM 保护，Studio 会话 cookie 同样经独立 alias 的 Keystore 加封（旧明文会话首次读取自动迁移），盘上只存密文。远端 API / Studio / AMOO 外发前必须通过 `EgressConsentGate`：展示脱敏预览（接收方、脱敏命中数、是否含样本行、内容节选）并由用户同意；同意键绑定数据集摘要 + 接收方 + 通道 + 样本范围 + 预览摘要。导出包使用私有 release key 签名（非 debuggable），审计额外核对 v2/v3 签名与证书指纹；出包同时产出 SBOM 与 SLSA 来源证明。E2E 加密分享链接为 AES-256-GCM + PBKDF2-HMAC-SHA256，v2 将标题作为 GCM AAD 绑定（改标题即解密失败，v1 旧链接兼容）；ZIP/DOCX 辅助读取走 `SafeZip` 预算与 `SafeXml` 禁 DOCTYPE/外部实体；CSV/TSV 导出对公式前缀做中和。AI 护栏另设离线红队门禁（`stepx/test/ai-redteam-check.js`，第 18 道）与风险登记册（`records/ai-risk-register-2026-12-25.md`）；来源证明可选本地密钥签名验证。`stepx/server.js` 是开发/契约控制台，不是手机分析运行面。
 - **客户端信息架构**：底部三页签 **概览 / 分析 / 设置**；概览是只读仪表盘，数据集清单、导入、分析聊天、报告与追问都在「分析」页；设置承载模型服务商配置、运行诊断与权限体检。报告跑完自动滚到报告卡。
 - **统一材料入口**：`LocalMaterialImport` 将 PDF、DOC、XLSX/XLSM、PPT/PPTX 与既有表格/正文解析器汇成 `LocalMaterial(table, prose, notes)`；纯表格、纯正文、混合材料都以 `Dataset(rows + text)` 进入同一报告链。ZIP 材料读取有条目数、单条目与总解压体积上限。
 - **报告出口契约**：`ReportExport.markdown` 只返回正文；执行口径、要点、质量、图、提示词、轨迹与诊断保存到 `auxiliary`，界面与历史默认折叠。复制、分享、文件导出只取正文，辅助信息仍可恢复。
 - **模型配置**：设置页按 Plutrol 式服务商目录配置多个后端，Key 继续走 `CredentialStore`/AndroidKeyStore；分析页只消费已配置来源的就绪模型，未就绪项如实说明，不静默换通道。
 - **控制台排版口径**：高度唯一权威是 `.workbench` 的定高行；`≤760px` 单栏 + 切换条，窄不窄由渲染层网格轨道数决定，断点像素只在 `app.css`；显隐走 `hidden` 属性。
 
+### 8.1 设计语言与无障碍基线（2026-12-25 扩展）
+
+- **统一 token**：Android `ui/Theme.kt` 已集中定义明/暗色板、字号阶梯、圆角与 4dp 间距网格（`AppSpacing`）；Web `src/shared/styles/tokens.css` 是唯一色值来源（语义 token 成对满足 4.5:1 对比度）。新增颜色/间距先改 token，不在页面里硬编码。
+- **视觉气质**：克制蓝 + 中性灰的专业数据工具；卡片以 tonal surface 与细边框分层，避免高饱和装饰；图表遵循「少墨、直标、可配色觉障碍」原则，颜色不单独承载信息（配文字/形状/图例）。
+- **信息架构**：底部三页签「概览 / 分析 / 设置」，遵循 Overview-first；分析是「导入 → 目标/设定 → 报告 → 追问」的单向动线，空态必须给唯一下一步；高级设置渐进披露。
+- **信任与过程可见**：本机/远端来源标识、外发同意预览、分阶段进度与可取消、报告证据/口径默认折叠可核对、失败给出恢复路径；不把规则输出说成模型推理。
+- **无障碍**：交互目标不小于 48dp，保留系统字体缩放与颜色对比，图标提供 `contentDescription`，尊重系统深色主题与减少动效；Compose 渲染测试与 Web 对比度/触控测试共同守门。
+- **持续基线**：当前依赖 Compose BOM `2026.12.00` / Material3 `1.5.0`，Expressive 组件与动效的全量迁移按升级计划 `PLAN-UI-01` 做设计审查后推进；设计系统变更配合截图/形状测试；无障碍与视觉回归纳入真机/模拟器窗口与 CI 可执行项（无真机时以 Robolectric/静态测试覆盖能覆盖的部分）。
+
 ## 9. 关键设计约束与既定边界
 
-**硬约束**：`stepx/` 全栈零第三方依赖（C-006）；`web/` 字节级零改动（C-007）；宿主 `insight_*` 与插件 `stragent_*` 命名空间隔离；`insight_*` method 发布后不可改名（C-008）；能力参数校验只认 type/enum/required，多余参数忽略而非报错；界面落位由能力自报 `displayName`/`surface`，宿主与客户端只读声明；提示词只有一条加载通路，转义只挡结构越界不挡语义影响。
+**硬约束**：`stepx/` 全栈零第三方依赖（C-006）；`web/src/shared/lib` 统计口径与纯函数契约须与 `stepx/` 兼容（C-007，2026-12-25 解冻后改动须跑 Web 测试/类型检查/构建）；宿主 `insight_*` 与插件 `stragent_*` 命名空间隔离；`insight_*` method 发布后不可改名（C-008）；能力参数校验只认 type/enum/required，多余参数忽略而非报错；界面落位由能力自报 `displayName`/`surface`，宿主与客户端只读声明；提示词只有一条加载通路，转义只挡结构越界不挡语义影响。
 
 | 既定取舍 | 依据 | 禁止行为 |
 |---|---|---|
-| 冻结 `web/`；stepx 零第三方依赖 | C-006/C-007、D-003 | 改冻结统计实现、安装框架替换运行时；esbuild 例外不扩张 |
+| `web/` 按 C-007 治理；stepx 零第三方依赖 | C-006/C-007、D-003 | 无测试/无对拍地改统计口径、安装框架替换 stepx 运行时；esbuild 例外不扩张 |
 | 原生 Compose、零 WebView；设备内进程内分析 | D-031/D-032 + CT-1-f | 改回 WebView，或把设备内 Node 重新塞回 APK |
 | targetSdk 34；通知运行时权限；回归保持设备醒着 | 拍板 9 / D-033 | 绕过运行时权限、默认常驻保活、把模拟器当生产器件 |
 | 已发布 `insight_*` 名称锁定 | C-008 | 重命名或把独立插件语义强行合并进宿主 |
@@ -233,12 +242,12 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 | 质量 pass/gap/unchecked；及时性无业务阈值 | `stepx/lib/quality.js` | 没证据就报正常、用任意阈值把及时性判绿 |
 | 趋势报告无逐期序列不伪画折线；负值图跳过 | D-051、`agent-runtime.js` | 用最近一期多个分组点连成“时间趋势” |
 | 数据明文落应用私有目录；坏件隔离不删；测试目录隔离 | D-021、C-020/C-021/C-029 | 清理真实数据取代测试隔离 |
-| detekt 仅 `platform/`，静态 probe 与设备实测分层 | `android/di-gate.cmd`、`docs/OPERATIONS.md` | 把静态通过写成 UI 通过 |
+| detekt 覆盖 `platform/` + `ui/screens` + `ui/` 根文件，静态 probe 与设备实测分层 | `android/di-gate.cmd`、`docs/OPERATIONS.md` | 把静态通过写成 UI 通过 |
 | 凭据零落盘、零打印；Key 进过对话即视为已暴露 | C-060、`records/ROADMAP-2026-11-13.md` T-AGENT-3 | 把凭据写进代码/日志/报告/诊断包 |
 
 ## 10. 已知架构性局限（诚实记录）
 
-- **L-2**：`web/capability.json.includes.plugins` 仍为空数组，仅作形状参考；解冻写入会破坏冻结纪律。
+- **L-2**：`web/capability.json.includes.plugins` 仍为空数组，仅作形状参考；写入生产登记仍走仓库根 `DataInsight.capability.json`（C-007 解冻不改变此项）。
 - **L-3（非缺口）**：宿主 `insight_*`（分析面）与插件 `stragent_*`（数据契约 + agent 工具）是两套独立能力面，不需要镜像；条数现取 `ls stepx/abilities/insight_*.js | wc -l`。真身 agent 工具需要模型 Key，宿主侧显式 opt-in。
 - **L-4**：`_str_agent_dev/` 仍是协议替身，不是插件真实实现；真身 agent 工具只对到「缺 Key 短路报可读错误」这一层，**没有拿真模型 Key 跑过一份真报告**；替身报告与真身模型驱动的措辞/结构不保证一致。
 - **L-6**：年份列写成纯数字会被推断为数值列、不能做维度（写成「1882年」）；月度只认 1900–2099 且必须带年份，宁可少报不给错值。

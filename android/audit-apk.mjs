@@ -47,6 +47,9 @@
  *
  * 用法：node android/audit-apk.mjs <apk 路径>；不通过 → exit 1（build-apk.ps1 会 throw 拦截出包）。
  *       node android/audit-apk.mjs --selftest   只跑判据自证（不出包时手验尺子）。
+ *       node android/audit-apk.mjs --emulator <*-emu.apk>  模拟器回归调试包：只跳过第 7 层发布硬化
+ *         （debuggable / 公开 debug.keystore / 无 v3 是调试回归包的预期形状；必须带 -emu.apk 后缀，
+ *         交付包仍然强制走发布硬化，不允许拿这个旗标绕过）。
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -336,6 +339,107 @@ function reconcileNativeAbis(relPaths) {
   return [];
 }
 
+/* ------------------------------------------------- 第 7 层：发布硬化（2026-12-25 P0） */
+
+/** 纯解析：aapt dump badging 的 debuggable 标记与包身份。 */
+function parseBadging(text) {
+  const pkg = /^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'/m.exec(text);
+  const sdk = /^sdkVersion:'([^']*)'/m.exec(text);
+  const target = /^targetSdkVersion:'([^']*)'/m.exec(text);
+  return {
+    packageName: pkg?.[1] ?? null,
+    versionCode: pkg?.[2] ?? null,
+    versionName: pkg?.[3] ?? null,
+    minSdk: sdk?.[1] ?? null,
+    targetSdk: target?.[1] ?? null,
+    debuggable: /^application-debuggable$/m.test(text),
+  };
+}
+
+/** 纯解析：apksigner verify --verbose --print-certs 的签名方案与 signer 证书摘要。 */
+function parseApksigner(text) {
+  const scheme = (n) => new RegExp(`^Verified using v${n} scheme.*: (true|false)`, "m").exec(text)?.[1] === "true";
+  const digests = [...text.matchAll(/certificate SHA-256 digest:\s*([0-9a-fA-F:]+)/g)].map((m) => m[1].replace(/:/g, "").toLowerCase());
+  return { v2: scheme(2), v3: scheme(3), verified: /^Verifies$/m.test(text), digests };
+}
+
+function buildToolsDir() {
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT
+    || path.join(os.homedir(), "toolchain", "android-sdk");
+  const root = path.join(sdk, "build-tools");
+  if (!fs.existsSync(root)) return null;
+  const dirs = fs.readdirSync(root).map((d) => path.join(root, d)).filter((d) => fs.statSync(d).isDirectory()).sort().reverse();
+  return dirs.find((d) => fs.existsSync(path.join(d, "aapt.exe")) && fs.existsSync(path.join(d, "lib", "apksigner.jar"))) ?? null;
+}
+
+function javaBin() {
+  const javaHome = process.env.JAVA_HOME;
+  const win = process.platform === "win32" ? ".exe" : "";
+  const candidates = [
+    javaHome ? path.join(javaHome, "bin", `java${win}`) : null,
+    `java${win}`,
+  ].filter(Boolean);
+  return candidates.find((p) => p === `java${win}` || fs.existsSync(p)) ?? null;
+}
+
+function runCapture(cmd, args, opts = {}) {
+  try {
+    return { ok: true, out: String(execFileSync(cmd, args, { encoding: "utf8", timeout: 120000, stdio: ["ignore", "pipe", "pipe"], ...opts })) };
+  } catch (e) {
+    return { ok: false, out: `${e.stdout ?? ""}${e.stderr ?? ""}`.trim() || e.message };
+  }
+}
+
+function debugCertSha256() {
+  const javaHome = process.env.JAVA_HOME;
+  const candidates = [
+    javaHome ? path.join(javaHome, "bin", process.platform === "win32" ? "keytool.exe" : "keytool") : null,
+    process.platform === "win32" ? "keytool.exe" : "keytool",
+  ].filter(Boolean);
+  const keystore = path.join(here, "debug.keystore");
+  if (!fs.existsSync(keystore)) return { sha256: null, why: "找不到 android/debug.keystore" };
+  for (const bin of candidates) {
+    const r = runCapture(bin, ["-list", "-v", "-keystore", keystore, "-storepass", "android"]);
+    if (!r.ok) continue;
+    const m = /SHA256:\s*([0-9A-Fa-f:]+)/.exec(r.out);
+    if (m) return { sha256: m[1].replace(/:/g, "").toLowerCase(), why: "" };
+  }
+  return { sha256: null, why: "keytool 读不出 debug.keystore 证书指纹" };
+}
+
+/**
+ * 发布硬化：只对真实 APK 运行（不入 selfTest 的假包基线——假包没有合法二进制清单/签名）。
+ * 检查：非 debuggable、v2+v3 签名已验证、证书不是仓库公开 debug.keystore 那把。
+ */
+function auditReleaseArtifact(apkFile) {
+  const hits = [];
+  const tools = buildToolsDir();
+  if (!tools) return ["找不到 Android build-tools（aapt/apksigner）：无法核对 release 硬化，禁止分发"];
+  const aapt = path.join(tools, "aapt.exe");
+  const badging = runCapture(aapt, ["dump", "badging", apkFile]);
+  if (!badging.ok) return [`aapt dump badging 失败：${badging.out.slice(0, 200)}`];
+  const b = parseBadging(badging.out);
+  if (!b.packageName || !b.versionName) hits.push("aapt 读不出版本身份：无法核对该包来源");
+  if (b.debuggable) hits.push("发布包是 debuggable：R8 优化失效且 run-as 可读私有数据，禁止分发（请用 assembleRelease）");
+  const java = javaBin();
+  const signer = java
+    ? runCapture(java, ["-jar", path.join(tools, "lib", "apksigner.jar"), "verify", "--verbose", "--print-certs", apkFile])
+    : { ok: false, out: "找不到 java（JAVA_HOME/PATH 均不可用）" };
+  if (!signer.ok) {
+    hits.push(`apksigner 校验失败：${signer.out.slice(0, 200)}`);
+  } else {
+    const s = parseApksigner(signer.out);
+    if (!s.verified) hits.push("APK 签名未通过验证");
+    if (!s.v2) hits.push("APK 缺 v2 签名方案（targetSdk 34 要求至少 v2）");
+    if (!s.v3) hits.push("APK 缺 v3 签名方案（要求 v2+v3）");
+    if (!s.digests.length) hits.push("读不到 signer 证书 SHA-256 摘要");
+    const dbg = debugCertSha256();
+    if (!dbg.sha256) hits.push(`无法排除调试证书：${dbg.why}`);
+    else if (s.digests.includes(dbg.sha256)) hits.push("发布包仍用仓库公开 debug.keystore 签名：可被同 key 包冒充升级，禁止分发");
+  }
+  return hits;
+}
+
 /* ---------------------------------------------------------------- 审计本体 */
 
 /**
@@ -510,6 +614,17 @@ function selfTest() {
       say(h.length > 0 && h.every((x) => /包里没有 lib\/<abi>\/ 原生库/.test(x)),
         "方向⑥ 一份原生库都没有判红（不许折成「空集合对得上」）", describe(h));
     }
+
+    /* ---- 第 7 层发布硬化解析器自证（纯解析，不依赖真实 SDK；真实 APK 由主流程另行核） ---- */
+    const bDbg = parseBadging("package: name='zcx.datainsight' versionCode='13' versionName='1.2.10'\napplication-debuggable\nsdkVersion:'26'\ntargetSdkVersion:'34'\n");
+    const bRel = parseBadging("package: name='zcx.datainsight' versionCode='14' versionName='1.3.0'\nsdkVersion:'26'\ntargetSdkVersion:'34'\n");
+    say(bDbg.debuggable === true && bRel.debuggable === false && bRel.versionName === "1.3.0",
+      "方向⑦ badging 解析：debuggable 检出、release 不误报", `debug=${bDbg.debuggable} rel=${bRel.debuggable}`);
+    const sOk = parseApksigner("Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): true\nSigner #1 certificate SHA-256 digest: AABB\n");
+    const sDbg = parseApksigner("Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): false\nSigner #1 certificate SHA-256 digest: ccdd\n");
+    say(sOk.verified && sOk.v2 && sOk.v3 && sOk.digests[0] === "aabb"
+      && sDbg.verified && sDbg.v2 && !sDbg.v3 && sDbg.digests[0] === "ccdd",
+      "方向⑦ apksigner 解析：v2/v3 分档与证书指纹归一化", `ok=${JSON.stringify(sOk)} dbg=${JSON.stringify(sDbg)}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -518,8 +633,10 @@ function selfTest() {
 
 /* ---------------------------------------------------------------- 主流程 */
 
-const arg = process.argv[2];
-if (arg === "--selftest") {
+const cliArgs = process.argv.slice(2);
+const emulatorMode = cliArgs.includes("--emulator");
+const arg = cliArgs.find((a) => !a.startsWith("--"));
+if (cliArgs.includes("--selftest")) {
   console.log("== 干净包审计·判据自证（基线必须绿 / 泄漏与证据失真方向必须红）==");
   const failures = selfTest();
   if (failures.length) {
@@ -535,6 +652,10 @@ if (!apk || !fs.existsSync(apk)) {
   console.error(`[x] APK 不存在：${apk}`);
   process.exit(1);
 }
+if (emulatorMode && !/-emu\.apk$/i.test(path.basename(apk))) {
+  console.error("[x] --emulator 只允许用于模拟器回归包（文件名必须以 -emu.apk 结尾）：交付包禁止跳过发布硬化");
+  process.exit(2);
+}
 
 console.log("== 判据自证（每次审计前先证明尺子会红也会绿）==");
 const rulerFailures = selfTest();
@@ -544,6 +665,11 @@ if (rulerFailures.length) {
 }
 
 const { files, hits, layout, identity } = auditApk(apk);
+if (emulatorMode) {
+  console.log("\n[emulator] 模拟器回归调试包：跳过第 7 层发布硬化（debuggable / debug.keystore 为预期；只做资产/证据/ABI/泄漏审计）");
+} else {
+  hits.push(...auditReleaseArtifact(apk));
+}
 console.log(`\n干净包审计：${files.length} 个条目，必带资产 ${REQUIRED.length} 项`);
 console.log(`产物身份：${identity.name}  SHA-256 ${identity.sha256}（${(identity.bytes / 1048576).toFixed(1)}MB）`);
 if (layout.referenced) {
@@ -552,8 +678,10 @@ if (layout.referenced) {
 }
 console.log(`sidecar：${sidecarNote(apk, identity)}`);
 if (hits.length) {
-  console.error("[x] 未通过——产物缺必带资产、夹带禁止材料、构建证据与包内字节对不上，或原生库 ABI 面与声明不符，禁止分发：");
+  console.error("[x] 未通过——产物缺必带资产、夹带禁止材料、构建证据与包内字节对不上、原生库 ABI 面与声明不符，或发布硬化（debuggable/签名/证书）不达标，禁止分发：");
   for (const h of hits) console.error("  - " + h);
   process.exit(1);
 }
-console.log("[ok] 干净包：必带资产齐备、证据与包内字节互相对得上、原生库 ABI 面与声明一致，日志/凭据/签名材料零命中");
+console.log(emulatorMode
+  ? "[ok] 模拟器回归包：必带资产齐备、证据与包内字节互相对得上、原生库 ABI 面与声明一致，日志/凭据/签名材料零命中（发布硬化层按 --emulator 跳过）"
+  : "[ok] 干净包：必带资产齐备、证据与包内字节互相对得上、原生库 ABI 面与声明一致、非 debuggable 且签名/证书非调试键，日志/凭据/签名材料零命中");

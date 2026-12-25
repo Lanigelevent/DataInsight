@@ -140,5 +140,27 @@ say('\n== ⑤ 视觉与无障碍 ==')
   ok('空态也没有 #hex 色值', !/#[0-9a-fA-F]{3,6}/.test(empty), '')
 }
 
+say('\n== ⑥ 坏索引自愈（不崩首屏） ==')
+{
+  for (const [label, raw] of [['null', 'null'], ['字符串', '"oops"'], ['对象', '{}']] as const) {
+    store.clear()
+    store.set('app.datasets.index', raw)
+    let html = ''
+    let err = ''
+    try { html = renderPage() } catch (e) { err = String(e) }
+    ok(`坏索引 ${label} 不抛错且回空态`, err === '' && html.includes('还没有导入数据'), err || '')
+    ok(`坏索引 ${label} 被重写为数组`, store.get('app.datasets.index') === '[]', String(store.get('app.datasets.index')))
+  }
+  store.clear()
+  store.set('app.datasets.index', JSON.stringify([
+    null,
+    'bad',
+    { id: 'ok1', name: 'ok.csv', categoryId: '', importedAt: 1, rows: 1, columns: 1, truncated: false },
+  ]))
+  const html = renderPage()
+  ok('脏项被过滤且好项仍展示', html.includes('ok.csv'), '')
+  ok('脏项被清掉', JSON.parse(store.get('app.datasets.index') ?? '[]').length === 1, String(store.get('app.datasets.index')))
+}
+
 say(`\n结果：${pass} 通过，${fail} 失败`)
 process.exit(fail === 0 ? 0 : 1)

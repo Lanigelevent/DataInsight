@@ -37,12 +37,12 @@ src/
 │   ├── native/   安全区 src/shared/native/safe-area.ts、视口单位 polyfill
 │   └── styles/   src/shared/styles/tokens.css（唯一色值来源）+ globals.css
 tests/
-├── suites/       186 个套件，每个是 tests/suites/*-entry.ts，可独立 node 跑
+├── suites/       187 个套件，每个是 tests/suites/*-entry.ts，可独立 node 跑（其中 20 套依赖交接包外 xlsx 夹具，缺席时显式记「跳过」）
 ├── sample/       57 个文件（真实公开数据集 + 手写边界样本）
 ├── reports/      3 批报告语料（校验器与 Markdown 渲染的输入）
 ├── baseline/     3 份契约基线（label / brief / analysis）
-├── run.sh        打包 + 逐个跑 + 汇总（bash 环境）
-└── run.mjs       同款 runner 的 node 版（Windows / 无 bash 环境用）
+├── run.mjs       默认 runner（node，跨平台；打包失败与夹具缺席分开计数）
+└── run.sh        兼容 runner（bash 环境，同样分开计数）
 ```
 
 依赖方向：`app → shared` 可以，`shared → app` 禁止。
@@ -51,10 +51,10 @@ tests/
 
 ```bash
 npm install
-npm run typecheck     # 186 个套件之外，类型单独查
+npm run typecheck     # 187 个套件之外，类型单独查
 npm run dev           # 开发预览 http://127.0.0.1:5173
-npm test              # bash 环境：186 个套件全量
-node tests/run.mjs    # Windows / 无 bash 环境的等价命令
+npm test              # 全量：node tests/run.mjs（187 个套件；打包失败/夹具缺席分别计数）
+node tests/run.mjs <关键字>  # 只跑名字含关键字的套件
 ```
 
 `npm run build` 通过**不代表**类型没问题——类型检查是刻意拆出去的（省构建时间）。**不要并发跑两个测试**：它们共用 `.test-build/` 放打包产物，并发时汇总会虚报通过数。
@@ -81,5 +81,5 @@ node tests/run.mjs    # Windows / 无 bash 环境的等价命令
 
 ## 当前状态
 
-- 186 个套件全绿（Windows 上经 tests/run.mjs 验证）
+- 187 个套件：167 套实跑全绿 + 20 套因交接包外 xlsx 夹具缺席显式跳过（Windows 上经 tests/run.mjs 验证）
 - `capability.json` 全 false：没接后端、没登录、没支付、没管理后台

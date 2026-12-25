@@ -118,11 +118,16 @@ const DIGEST_MAX_COLUMNS = 10
  * `onProgress` 给导入进度用：21 张表逐张算概要，大文件上是秒级操作，
  * 没有进度反馈时用户看到的是"点了导入然后什么都没发生"。
  */
+const MAX_SPREADSHEET_BYTES = 25 * 1024 * 1024
+
 export async function parseSpreadsheet(
   buffer: ArrayBuffer,
   fileName: string,
   onProgress?: (done: number, total: number, current: string) => void,
 ): Promise<SheetPick> {
+  if (buffer.byteLength > MAX_SPREADSHEET_BYTES) {
+    throw new Error(`表格文件超过 ${MAX_SPREADSHEET_BYTES / 1024 / 1024}MB 上限，请先裁剪后再导入`)
+  }
   const { read, utils } = await import('xlsx')
   const workbook: WorkBook = read(buffer, { type: 'array', cellDates: true })
   const sheetNames = workbook.SheetNames

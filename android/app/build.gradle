@@ -3,7 +3,12 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.detekt)
+    id 'jacoco'
 }
+
+// 离线覆盖率报告（Kover 依赖未缓存时用 Gradle 自带 JaCoCo 0.8.12，缓存已有）：
+// 只在显式跑 :app:qaCoverageReport 时出报告，不改变常规单测语义。
+jacoco { toolVersion = '0.8.12' }
 
 // 引擎端口：与开发态 `node stepx/server.js` 同口径（D3-D-031 口径 2），写进 BuildConfig 供界面层显示。
 def enginePort = (project.findProperty("diEnginePort") ?: "7788").toString()
@@ -34,8 +39,9 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 13
-        versionName "1.2.10"
+        versionCode 14
+        versionName "1.2.11"
+        // 1.2.11（2026-12-25）：发布安全基础/外发同意/Keystore、2B 入口下线、CSV/AAD、AI 红队、审计分层、覆盖率，以及 12-25 深夜改动
         // 1.2.10（2026-12-25）：本机模型修复批——回退第二刀 B（map 16K 穷举定因）、仅 QA 基准载体数字格式纪律
         // （不改生产提示词/判据）；基于 1.2.9（采样 penalty+greedy/1.2、16K 输出安全上限、提示词去重、前缀缓存默认关）。
         buildConfigField "int", "ENGINE_PORT", enginePort
@@ -72,6 +78,9 @@ android {
                 storePassword releaseProps.getProperty('storePassword')
                 keyAlias releaseProps.getProperty('keyAlias')
                 keyPassword releaseProps.getProperty('keyPassword')
+                // 2026-12-25 发布硬化：审计要求 v2+v3 签名方案均开启。
+                enableV2Signing true
+                enableV3Signing true
             }
         }
     }
@@ -194,4 +203,26 @@ dependencies {
     androidTestImplementation libs.androidx.test.ext.junit
     androidTestImplementation libs.androidx.test.runner
     debugImplementation libs.compose.ui.tooling
+}
+
+
+// 覆盖率报告：基于 :app:testQaUnitTest 的 JaCoCo exec，产物在 build/reports/jacoco/qaCoverageReport/。
+tasks.register('qaCoverageReport', JacocoReport) {
+    dependsOn 'testQaUnitTest'
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    def kotlinClasses = fileTree(layout.buildDirectory.dir('tmp/kotlin-classes/qa')) {
+        exclude '**/R.class', '**/R$*.class', '**/BuildConfig.*', '**/Manifest*.*', '**/*Test*.*', '**/ComposableSingletons$*'
+    }
+    def javaClasses = fileTree(layout.buildDirectory.dir('intermediates/javac/qa/compileQaJavaWithJavac/classes')) {
+        exclude '**/R.class', '**/R$*.class', '**/BuildConfig.*', '**/Manifest*.*', '**/*Test*.*'
+    }
+    classDirectories.setFrom(files(kotlinClasses, javaClasses))
+    sourceDirectories.setFrom(files(
+        'src/main/java',
+        'src/qa/java',
+    ))
+    executionData.setFrom(layout.buildDirectory.file('jacoco/testQaUnitTest.exec'))
 }

@@ -7,6 +7,7 @@ import java.nio.file.NoSuchFileException
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import org.json.JSONObject
 
 /** 落盘失败的机器码（与引擎 studio-store.js 的 err.code 同形：只带码，不带路径、不带内容）。 */
@@ -19,6 +20,7 @@ class StudioStoreException(val code: String, message: String) : Exception(messag
  * 写入一律原子（临时文件 → rename）且尽力 0600；读坏文件不静默当成"没配置"：返回 problem 让调用方如实显示。
  * **本件不往外吐 cookie**：readSession 只给进程内的动作件用，界面只许看 status 摘要。
  */
+@Suppress("TooManyFunctions")
 class StudioSessionStore(private val env: StudioEnv) {
 
     data class ConfigRead(val enabled: Boolean, val model: String, val deviceId: String, val found: Boolean, val problem: String)
@@ -117,7 +119,59 @@ class StudioSessionStore(private val env: StudioEnv) {
         val doc = studioParseObject(raw)
             ?: return EMPTY_SESSION.copy(found = true, problem = "会话文件不是合法 JSON（请重新登录或粘贴登录态）")
         if (doc === JSONObject.NULL) return EMPTY_SESSION.copy(found = true, problem = "会话文件不是对象（请重新登录）")
-        return sessionOf(doc as JSONObject)
+        val obj = doc as JSONObject
+        val sealed = sealedCookie(obj)
+        if (sealed != null) return sealed
+        val legacy = sessionOf(obj)
+        // 旧明文会话：有加封口就顺手迁成密文（迁移失败仍可读，但提示用户重新登录以清掉明文）。
+        if (legacyNeedsMigration(legacy)) {
+            return try {
+                writeSession(legacy.cookie, legacy.source, legacy.verifiedStudio)
+                legacy
+            } catch (_: StudioStoreException) {
+                legacy.copy(problem = "旧明文会话未能加密保存（重新登录可清除明文）")
+            } catch (_: IOException) {
+                legacy.copy(problem = "旧明文会话未能加密保存（重新登录可清除明文）")
+            }
+        }
+        return legacy
+    }
+
+    private fun legacyNeedsMigration(read: SessionRead): Boolean {
+        if (env.secretCodec == null || !read.found || read.problem.isNotEmpty()) return false
+        return read.cookie.isNotEmpty()
+    }
+
+    private fun sealedField(codec: StudioSecretCodec, text: String): String =
+        codec.seal(text)?.let { Base64.getEncoder().encodeToString(it) }
+            ?: throw StudioStoreException("protect-unavailable", "设备密钥库不可用：拒绝把登录态明文落盘，请稍后重试")
+
+    private fun sealedCookie(obj: JSONObject): SessionRead? {
+        val encoded = (obj.opt("cookieCipher") as? String)?.trim() ?: return null
+        val codec = env.secretCodec
+            ?: return EMPTY_SESSION.copy(found = true, problem = "会话文件是加密格式，但当前环境没有密钥库解码器")
+        val bytes = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (_: IllegalArgumentException) {
+            return EMPTY_SESSION.copy(found = true, problem = "会话凭据编码不合法（请重新登录或粘贴登录态）")
+        }
+        val cookie = codec.open(bytes)?.trim().orEmpty()
+        if (cookie.isEmpty()) {
+            return EMPTY_SESSION.copy(found = true, problem = "会话凭据解不开（密钥库或备份已变化）：请重新登录或粘贴登录态")
+        }
+        if (cookie.length > StudioCookie.COOKIE_MAX || Regex("[\\r\\n]").containsMatchIn(cookie)) {
+            return EMPTY_SESSION.copy(found = true, problem = "会话 cookie 形态不对（超长或含换行）")
+        }
+        val verified = obj.opt("verifiedStudio")
+        val source = (obj.opt("source") as? String) ?: ""
+        return SessionRead(
+            found = true,
+            cookie = cookie,
+            savedAt = obj.opt("savedAt") as? String ?: "",
+            source = if (source == "sms" || source == "paste") source else "",
+            verifiedStudio = if (verified == true) true else if (verified == false) false else null,
+            problem = "",
+        )
     }
 
     private fun sessionOf(obj: JSONObject): SessionRead {
@@ -147,10 +201,11 @@ class StudioSessionStore(private val env: StudioEnv) {
             throw StudioStoreException("bad-cookie", "会话 cookie 形态不对（空、超长或含换行）")
         }
         val doc = JSONObject()
-            .put("cookie", text)
             .put("savedAt", ISO_MILLIS.format(Instant.now()))
             .put("source", if (source == "sms") "sms" else "paste")
             .put("verifiedStudio", verifiedStudio ?: JSONObject.NULL)
+        val codec = env.secretCodec
+        if (codec != null) doc.put("cookieCipher", sealedField(codec, text)) else doc.put("cookie", text)
         studioWritePrivate(file, doc.toString(2) + "\n")
     }
 

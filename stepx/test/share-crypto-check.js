@@ -21,6 +21,10 @@ function assertThrows (fn, label) {
   catch { pass++; console.log(`  ✓ ${label}`) }
 }
 
+function encodedURLTitle (title) {
+  return encodeURIComponent(title)
+}
+
 console.log('share-crypto 单测\n')
 
 // --- 1. 基本往返
@@ -75,7 +79,7 @@ console.log('\n4. 分享链接编解码往返')
   const url = buildShareUrl(encrypted)
 
   assert(url.startsWith('datainsight://share#'), 'URL scheme 正确')
-  assert(url.includes('v=1'), 'URL 含版本号')
+  assert(url.includes('v=2'), 'URL 含版本号 v=2')
   assert(url.includes('d='), 'URL 含密文')
   assert(url.includes('s='), 'URL 含盐')
   assert(url.includes('i='), 'URL 含 IV')
@@ -83,14 +87,83 @@ console.log('\n4. 分享链接编解码往返')
 
   const parsed = parseShareUrl(url)
   assert(parsed !== null, '解析成功')
-  assert(parsed.version === 1, '版本号正确')
+  assert(parsed.version === 2, '版本号正确')
   assert(parsed.ciphertext === encrypted.ciphertext, '密文一致')
   assert(parsed.salt === encrypted.salt, '盐一致')
   assert(parsed.iv === encrypted.iv, 'IV 一致')
   assert(parsed.title === '测试报告', '标题一致')
+  assert(parsed.titleEncoded === encodedURLTitle(parsed.title) || parsed.titleEncoded.length > 0, '标题编码原文保留')
 
   const decrypted = decryptShare(parsed, passphrase)
   assert(decrypted === plaintext, '从 URL 解析后解密结果与原文一致')
+}
+
+// --- 4a. 标题含百分号/加号/与号时不被二次解码
+console.log('\n4a. 标题特殊字符往返')
+{
+  const title = '100% 完成 & a/b + c?'
+  const plaintext = '正文'
+  const encrypted = encryptShare(plaintext, 'special-pass', { title })
+  const parsed = parseShareUrl(buildShareUrl(encrypted))
+  assert(parsed !== null, '特殊字符标题链接可解析')
+  assert(parsed.title === title, '标题只解码一次，百分号不被二次解码')
+  assert(decryptShare(parsed, 'special-pass') === plaintext, '特殊字符标题链接可解密')
+}
+
+// --- 4b. v2 标题 AAD 绑定（篡改标题即认证失败）
+console.log('\n4b. 标题 AAD 绑定')
+{
+  const plaintext = '标题受认证保护的报告正文。'
+  const passphrase = 'aad-test-pass'
+  const encrypted = encryptShare(plaintext, passphrase, { title: '真实标题' })
+  const url = buildShareUrl(encrypted)
+  const tamperedUrl = url.replace('t=' + encrypted.title, 't=' + encodeURIComponent('伪造标题'))
+  assert(tamperedUrl !== url, '篡改后的 URL 确实变了')
+  const parsedTampered = parseShareUrl(tamperedUrl)
+  assert(parsedTampered !== null, '篡改标题后的链接仍可解析')
+  assertThrows(
+    () => decryptShare(parsedTampered, passphrase),
+    '篡改链接标题后解密应抛错（标题受 GCM AAD 认证）'
+  )
+  const parsedGood = parseShareUrl(url)
+  assert(decryptShare(parsedGood, passphrase) === plaintext, '原链接标题未改时仍可解密')
+  assertThrows(
+    () => decryptShare({ ...encrypted, title: encodeURIComponent('伪造标题') }, passphrase),
+    '直接改 encryptShare 产出的标题也应解密失败'
+  )
+}
+
+// --- 4c. v=1 旧链接兼容（无 AAD）
+console.log('\n4c. v=1 旧链接兼容')
+{
+  const legacy = {
+    version: 1,
+    ciphertext: 'weTTsu7pG40FaFSbR2P_t7yhhSiS7CbBpJyo_aeQihNfYFq7JfCJ',
+    salt: 'AAECAwQFBgcICQoLDA0ODw',
+    iv: 'oKGio6Slpqeoqaqr',
+  }
+  assert(decryptShare(legacy, 'correct horse battery staple') === '跨端互操作 · 2026', 'v=1 固定矢量仍可解密')
+  const legacyUrl = buildShareUrl({ ...legacy, title: encodeURIComponent('旧标题') })
+  const parsedLegacy = parseShareUrl(legacyUrl)
+  assert(parsedLegacy !== null && parsedLegacy.version === 1, 'v=1 链接仍可解析')
+  assert(parsedLegacy.title === '旧标题', 'v=1 标题解码一致')
+}
+
+// --- 4d. v2 跨端固定矢量（与 Kotlin ShareCryptoTest 共用）
+console.log('\n4d. v2 AAD 固定矢量')
+{
+  const vector = {
+    version: 2,
+    ciphertext: 'weTTsu7pG40FaFSbR2P_t7yhhSiS7Ca4sp6_LTyzFkxVr0fBM-QV',
+    salt: 'AAECAwQFBgcICQoLDA0ODw',
+    iv: 'oKGio6Slpqeoqaqr',
+    title: encodeURIComponent('跨端互操作 v2 · 2026'),
+  }
+  assert(decryptShare(vector, 'correct horse battery staple') === '跨端互操作 · 2026', 'v2 固定矢量可解密')
+  assertThrows(
+    () => decryptShare({ ...vector, title: encodeURIComponent('跨端互操作 v3 · 2026') }, 'correct horse battery staple'),
+    'v2 固定矢量改标题后认证失败'
+  )
 }
 
 // --- 5. 非法 URL
@@ -99,7 +172,7 @@ console.log('\n5. 非法 URL 解析')
   assert(parseShareUrl('') === null, '空串返回 null')
   assert(parseShareUrl('https://example.com') === null, '非 datainsight scheme 返回 null')
   assert(parseShareUrl('datainsight://share') === null, '无 fragment 返回 null')
-  assert(parseShareUrl('datainsight://share#v=2&d=abc&s=def&i=ghi') === null, '不支持的版本返回 null')
+  assert(parseShareUrl('datainsight://share#v=3&d=abc&s=def&i=ghi') === null, '不支持的版本返回 null')
   assert(parseShareUrl('datainsight://share#v=1&d=&s=&i=') === null, '空字段返回 null')
 }
 

@@ -45,6 +45,7 @@ async function bundle(entry, format, outfile) {
 let pass = 0
 let fail = 0
 const failed = []
+const skipped = []
 
 for (const src of fs.readdirSync(path.join(ROOT, 'tests', 'suites')).sort()) {
   if (!src.endsWith('-entry.ts')) continue
@@ -78,8 +79,10 @@ for (const src of fs.readdirSync(path.join(ROOT, 'tests', 'suites')).sort()) {
 
   const run = spawnSync(process.execPath, [outfile], { encoding: 'utf8', timeout: 10 * 60 * 1000 })
   const result = `${run.stdout ?? ''}${run.stderr ?? ''}`
-  // 输出里出现 ✗ 或 FAIL: 也算失败——那是套件内的行内报告标记
-  if (run.status !== 0 || /✗|FAIL:/.test(result)) {
+  // 外部夹具缺席的套件会在第一行打「跳过：…」并 exit 0；单独计入 skipped，不冒充通过。
+  if (run.status === 0 && /^跳过：/m.test(result)) {
+    skipped.push(name)
+  } else if (run.status !== 0 || /✗|FAIL:/.test(result)) {
     fail += 1
     failed.push(name)
     console.log(`❌ ${name} (exit ${run.status ?? 'timeout'})`)
@@ -90,7 +93,8 @@ for (const src of fs.readdirSync(path.join(ROOT, 'tests', 'suites')).sort()) {
 }
 
 console.log('')
-console.log(`======== 通过 ${pass}，失败 ${fail} ========`)
+console.log(`======== 通过 ${pass}，失败 ${fail}，跳过 ${skipped.length} ========`)
 if (failed.length) console.log(`失败：${failed.join(' ')}`)
+if (skipped.length) console.log(`跳过（外部夹具不在交接包内）：${skipped.join(' ')}`)
 fs.rmSync(OUT, { recursive: true, force: true })
 process.exit(fail === 0 ? 0 : 1)

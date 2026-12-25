@@ -6,7 +6,6 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
 
@@ -75,7 +74,7 @@ internal object LocalMaterialZip {
                 }
             }
         }
-        SAXParserFactory.newInstance().newSAXParser().parse(ByteArrayInputStream(xml), handler)
+        SafeXml.newSaxParser().parse(ByteArrayInputStream(xml), handler)
         return rows
     }
 
@@ -96,7 +95,7 @@ internal object LocalMaterialZip {
                 }
             }
         }
-        SAXParserFactory.newInstance().newSAXParser().parse(ByteArrayInputStream(xml), handler)
+        SafeXml.newSaxParser().parse(ByteArrayInputStream(xml), handler)
         return out.toString().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }
 

@@ -109,7 +109,7 @@ internal fun EncryptedShareDialog(
                         scope.launch {
                             try {
                                 val payload = withContext(Dispatchers.Default) {
-                                    ShareCrypto.encrypt(markdown, passphrase)
+                                    ShareCrypto.encrypt(markdown, passphrase, title)
                                 }
                                 shareUrl = ShareCrypto.buildShareUrl(payload, title)
                             } catch (e: Exception) {

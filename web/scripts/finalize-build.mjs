@@ -262,6 +262,16 @@ if (!existsSync(appEntry)) {
     fail('dist/client/web/index.html 里没有原生桥接 SDK（/sdk/capsule.js）——本应由构建期注入，'
       + '检查 vite.config.ts 的 capsuleSdkInjectPlugin 是否还在 plugins 里')
   }
+  if (!/<meta\b[^>]*\bhttp-equiv\s*=\s*["']Content-Security-Policy["']/i.test(html)) {
+    fail('dist/client/web/index.html 缺少 Content-Security-Policy meta——检查 vite.config.ts 的 cspInjectPlugin 是否还在')
+  }
+  // 2026-12-25 P0：生产包不得夹带 dev 自动登录口令/标记（若 NODE_ENV/DEV 未静态剔除，这里必须拦住）。
+  for (const js of listFiles(path.join(CLIENT_DIR, 'web'), ['.js'])) {
+    const text = readFileSync(js, 'utf8')
+    for (const marker of ['ai-builder-dev-', '__sb_dev_login_', '__sb_dev_admin_ensured_']) {
+      if (text.includes(marker)) fail(`生产产物夹带 dev 登录标记「${marker}」：${path.relative(ROOT, js)}`)
+    }
+  }
 }
 
 // Admin 是按需能力（spec 2026-09-30）：工程根没有 admin.html = 无后台项目，

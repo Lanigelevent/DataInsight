@@ -1,7 +1,6 @@
 package zcx.datainsight.platform.dataset
 
-import java.io.ByteArrayInputStream
-import java.util.zip.ZipInputStream
+import zcx.datainsight.vendor.stragent.ZipBudget
 
 data class DocxImageEntry(val name: String, val bytes: ByteArray)
 
@@ -17,8 +16,11 @@ object DocxImages {
     private val RASTER_EXT = setOf("png", "jpg", "jpeg")
 
     fun referenced(bytes: ByteArray): DocxImageSet {
-        val document = entry(bytes, "word/document.xml")?.toString(Charsets.UTF_8) ?: return DocxImageSet(emptyList(), 0)
-        val rels = entry(bytes, "word/_rels/document.xml.rels")?.toString(Charsets.UTF_8) ?: return DocxImageSet(emptyList(), 0)
+        val budget = ZipBudget()
+        val document = SafeZip.entry(bytes, "word/document.xml", budget)?.toString(Charsets.UTF_8)
+            ?: return DocxImageSet(emptyList(), 0)
+        val rels = SafeZip.entry(bytes, "word/_rels/document.xml.rels", budget)?.toString(Charsets.UTF_8)
+            ?: return DocxImageSet(emptyList(), 0)
         val targets = RELATIONSHIP_TAG.findAll(rels).mapNotNull { tag ->
             val id = ID_ATTR.find(tag.value)?.groupValues?.get(1) ?: return@mapNotNull null
             val target = TARGET_ATTR.find(tag.value)?.groupValues?.get(1) ?: return@mapNotNull null
@@ -33,7 +35,7 @@ object DocxImages {
             val name = resolve("word", target)
             val ext = name.substringAfterLast('.', "").lowercase()
             if (ext in RASTER_EXT) {
-                val payload = entry(bytes, name)
+                val payload = SafeZip.entry(bytes, name, budget)
                 if (payload != null && payload.isNotEmpty()) images.add(DocxImageEntry(name, payload))
             } else {
                 unsupported += 1
@@ -54,15 +56,5 @@ object DocxImages {
             }
         }
         return out.joinToString("/")
-    }
-
-    private fun entry(bytes: ByteArray, name: String): ByteArray? {
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val item = zip.nextEntry ?: return null
-                if (item.name == name) return zip.readBytes()
-                zip.closeEntry()
-            }
-        }
     }
 }

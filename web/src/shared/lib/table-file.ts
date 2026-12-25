@@ -123,6 +123,9 @@ export function unsupportedHint(fileName: string): string {
   }
 }
 
+/** 与 Android Inbox 同口径：单文件 25MB 上限，避免不可信大文件拖垮主线程/内存。 */
+export const MAX_TABLE_FILE_BYTES = 25 * 1024 * 1024
+
 /**
  * 解析导入的文件。
  * @param buffer 文件二进制（ArrayBuffer）
@@ -133,6 +136,9 @@ export async function parseTableFile(
   fileName: string,
   onProgress?: (done: number, total: number, current: string) => void,
 ): Promise<ParsedFile> {
+  if (buffer.byteLength > MAX_TABLE_FILE_BYTES) {
+    throw new Error(`文件超过 ${MAX_TABLE_FILE_BYTES / 1024 / 1024}MB 上限，请先在原工具里裁剪后再导入`)
+  }
   const format = detectFileFormat(fileName)
   /** 每个分支统一走它：先算全量统计，再 limitRows。顺序不能反。 */
   const finish = (table: ParsedTable, origin?: string): ParsedFile => ({

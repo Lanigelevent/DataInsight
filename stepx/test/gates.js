@@ -68,7 +68,7 @@ const pluginBin = argValue('--plugin-bin')
 const realModelOn = process.env.DI_REAL_MODEL === '1'
 
 console.log('== DataInsight 宿主契约闸门 ==')
-console.log(`· 十七道门禁：契约校验 / 能力口径 / 宿主运行时端到端 / 能力面体检 / 控制台契约 / 数据集落盘 / 智能体链路 / 回环鉴权与审计 / 模型驱动循环 / 模型通道 / Studio 应用内登录 / 运行指标与诊断包 / 多格式输入输出 / 平台件判据 / 加密分享 / 流式帧契约 / 模型接入自证`)
+console.log(`· 十八道门禁：契约校验 / 能力口径 / 宿主运行时端到端 / 能力面体检 / 控制台契约 / 数据集落盘 / 智能体链路 / 回环鉴权与审计 / 模型驱动循环 / 模型通道 / Studio 应用内登录 / 运行指标与诊断包 / 多格式输入输出 / 平台件判据 / 加密分享 / 流式帧契约 / 模型接入自证 / AI 护栏红队`)
 console.log(`· 跨仓检查：${pluginRepo ? '契约漂移 ✓ 已启用' : '契约漂移（未提供 --plugin，跳过）'}`)
 console.log(`· 真实插件：${pluginBin ? '端到端 ✓ 已启用' : '端到端（未提供 --plugin-bin，跳过）'}`)
 console.log(`· 真模型：${realModelOn ? '真跑档 ✓ 已启用（DI_REAL_MODEL=1，走真服务商，缺口一律记不作数）' : '真跑档（未提供 DI_REAL_MODEL=1，跳过 ⇒ 这一道本轮没采证，不算绿）'}`)
@@ -90,6 +90,7 @@ run('平台件判据 infra-check.js', 'infra-check.js')
 run('加密分享 share-crypto-check.js', 'share-crypto-check.js')
 run('流式帧契约 stream-check.js', 'stream-check.js')
 run('模型接入自证 model-verify-check.js', 'model-verify-check.js')
+run('AI 护栏红队 ai-redteam-check.js', 'ai-redteam-check.js')
 
 if (realModelOn) run('真模型端到端 real-model-check.js', 'real-model-check.js')
 

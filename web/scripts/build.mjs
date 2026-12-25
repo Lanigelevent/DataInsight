@@ -66,9 +66,10 @@ const ADMIN_OUT = path.join(ROOT, 'dist', 'admin')
 const CLIENT_ONLY = process.argv.includes('--client')
 /** 只构建 Admin UI（`npm run build:admin`）：跳过 App 那次 vite，也不碰 dist/client/。 */
 const ADMIN_ONLY = process.argv.includes('--admin')
-/** 本机 bin 直连，不绕 npx：npx 每次多一次包解析，发布构建里这是白付的钱。 */
-const bin = (name) => path.join(ROOT, 'node_modules', '.bin',
-  process.platform === 'win32' ? `${name}.cmd` : name)
+/** 本机 bin 直连，不绕 npx：npx 每次多一次包解析，发布构建里这是白付的钱。
+ *  vite 直接用 node 跑 JS 入口：Windows 下 Node >=20.12 禁止无 shell 启动 .cmd/.bat（EINVAL），
+ *  走 node + vite.js 在 Windows / POSIX 是同一条命令。 */
+const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
 
 /** Admin UI 入口与构建配置：两者齐备才构建（按需能力，见 vite.config.admin.ts 头注释）。 */
 const ADMIN_ENTRY = 'admin.html'
@@ -118,7 +119,7 @@ process.on('SIGTERM', () => forwardSignal('SIGTERM'))
 async function run(jobs, { parallel = true } = {}) {
   const start = (job) => new Promise((resolve) => {
     const child = spawn(job.cmd, job.args, {
-      cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: process.env,
+      cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: job.env ?? process.env,
     })
     children.add(child)
     child.stdout.on('data', (chunk) => emit(job.name, chunk))
@@ -176,7 +177,7 @@ if (deps.length) {
 //    --client / --admin 时只留一项（见文件头 行为差异 3 / 4）。
 const jobs = []
 if (!ADMIN_ONLY) {
-  jobs.push({ name: 'vite:app', cmd: bin('vite'), args: ['build'] })
+  jobs.push({ name: 'vite:app', cmd: process.execPath, args: [VITE_BIN, 'build'], env: { ...process.env, NODE_ENV: 'production' } })
 }
 
 const hasAdmin = existsSync(path.join(ROOT, ADMIN_ENTRY)) && existsSync(path.join(ROOT, ADMIN_CONFIG))
@@ -187,7 +188,7 @@ if (ADMIN_ONLY) {
       + '没有后台的工程不需要它；只交付 APK 请用 npm run build:client')
     bail(1)
   }
-  jobs.push({ name: 'vite:admin', cmd: bin('vite'), args: ['build', '--config', ADMIN_CONFIG] })
+  jobs.push({ name: 'vite:admin', cmd: process.execPath, args: [VITE_BIN, 'build', '--config', ADMIN_CONFIG], env: { ...process.env, NODE_ENV: 'production' } })
 } else if (CLIENT_ONLY) {
   if (hasAdmin) {
     console.log('[vite:admin] --client：本次只构建 App UI，跳过 Admin（dist/admin/ 保持原样）')
@@ -198,7 +199,7 @@ if (ADMIN_ONLY) {
       + '若这次要发布静态站点，先删掉它或改跑 npm run build')
   }
 } else if (hasAdmin) {
-  jobs.push({ name: 'vite:admin', cmd: bin('vite'), args: ['build', '--config', ADMIN_CONFIG] })
+  jobs.push({ name: 'vite:admin', cmd: process.execPath, args: [VITE_BIN, 'build', '--config', ADMIN_CONFIG], env: { ...process.env, NODE_ENV: 'production' } })
 } else if (existsSync(ADMIN_OUT)) {
   // 后台被删掉（三件套不齐）时，上一轮构建留下的 dist/admin/ 是过期产物：
   // 不清掉它会跟着 dist/ 一起被打包 / 部署，等于把已经删掉的后台又交付出去。

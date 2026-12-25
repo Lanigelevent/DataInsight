@@ -17,6 +17,8 @@ import javax.crypto.spec.SecretKeySpec
  *   - PBKDF2-HMAC-SHA256 密钥派生，100_000 次迭代
  *   - 盐 16 字节、IV 12 字节、认证标签 128 bit（16 字节）
  *   - 密文 = 加密结果 + 认证标签（与 JS 的 `Buffer.concat([enc, final, tag])` 同形）
+ *   - v=2 起把标题（URL 编码后的 `t` 字段）作为 GCM 附加认证数据（AAD）绑定进密文：
+ *     篡改链接里的标题会让认证标签校验失败；v=1 旧链接仍可解密（无 AAD，兼容旧版本）
  *
  * 两端独立实现、同一套输入必须产出可互操作的解密结果——判据在
  * `ShareCryptoTest` 里用 JS 产出的固定矢量对账。
@@ -41,6 +43,8 @@ object ShareCrypto {
     private const val SCHEME = "datainsight"
     private const val HOST = "share"
     private const val LINK_PREFIX = "$SCHEME://$HOST"
+    private const val SHARE_VERSION = 2
+    private const val AAD_PREFIX = "datainsight-share:v2|"
 
     private val random = SecureRandom()
 
@@ -52,7 +56,7 @@ object ShareCrypto {
      * @return [SharePayload] 包含 base64url 编码的密文、盐、IV
      * @throws ShareCryptoException 平台不支持 AES-GCM / 口令派生失败
      */
-    fun encrypt(plaintext: String, passphrase: String): SharePayload {
+    fun encrypt(plaintext: String, passphrase: String, title: String = ""): SharePayload {
         require(plaintext.isNotEmpty()) { "plaintext 不能为空" }
         require(passphrase.isNotEmpty()) { "passphrase 不能为空" }
 
@@ -62,12 +66,14 @@ object ShareCrypto {
             val key = deriveKey(passphrase, salt)
             val cipher = Cipher.getInstance(ALGORITHM)
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_LEN, iv))
+            cipher.updateAAD(aadFor(title))
             // GCM 模式下 doFinal 的输出 = 密文 + 认证标签（拼在一起，与 JS 同形）
             val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
             return SharePayload(
                 ciphertext = Base64Url.encode(ciphertext),
                 salt = Base64Url.encode(salt),
                 iv = Base64Url.encode(iv),
+                version = SHARE_VERSION,
             )
         } catch (e: GeneralSecurityException) {
             fail("加密失败：当前设备不支持 AES-GCM（${e.message}）", e)
@@ -79,13 +85,15 @@ object ShareCrypto {
      *
      * @param payload 加密产出
      * @param passphrase 口令
+     * @param title v=2 载荷的原始标题（用于重建 AAD；v=1 忽略）
      * @return 解密后的明文
      * @throws ShareCryptoException 口令错误 / 密文被篡改 / 格式不对——一律抛错，不返回空串冒充成功
      */
-    fun decrypt(payload: SharePayload, passphrase: String): String {
+    fun decrypt(payload: SharePayload, passphrase: String, title: String = ""): String {
         require(passphrase.isNotEmpty()) { "passphrase 不能为空" }
 
         return try {
+            require(payload.version == 1 || payload.version == 2) { "不支持的链接版本 ${payload.version}" }
             val blob = Base64Url.decode(payload.ciphertext)
             val salt = Base64Url.decode(payload.salt)
             val iv = Base64Url.decode(payload.iv)
@@ -95,6 +103,7 @@ object ShareCrypto {
 
             val cipher = Cipher.getInstance(ALGORITHM)
             cipher.init(Cipher.DECRYPT_MODE, deriveKey(passphrase, salt), GCMParameterSpec(TAG_LEN, iv))
+            if (payload.version == 2) cipher.updateAAD(aadFor(title))
             String(cipher.doFinal(blob), Charsets.UTF_8)
         } catch (e: IllegalArgumentException) {
             // base64url 非法字符 / 长度不对（链接被截断或粘贴走样）。
@@ -109,6 +118,9 @@ object ShareCrypto {
     private fun fail(message: String, cause: Throwable?): Nothing =
         throw ShareCryptoException(message, cause)
 
+    /** AAD 绑定 URL 编码后的标题原文，与 JS 侧 `AAD_PREFIX + encodeURIComponent(title)` 逐字节一致。 */
+    private fun aadFor(title: String): ByteArray = (AAD_PREFIX + LinkCodec.encode(title)).toByteArray(Charsets.UTF_8)
+
     /** PBKDF2-HMAC-SHA256 密钥派生。 */
     private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, KEY_LEN)
@@ -122,13 +134,14 @@ object ShareCrypto {
     /**
      * 把加密产出拼成分享链接。
      *
-     * 格式：`datainsight://share#v=1&d=<密文>&s=<盐>&i=<IV>&t=<标题>`
+     * 格式：`datainsight://share#v=2&d=<密文>&s=<盐>&i=<IV>&t=<标题>`
      * 标题明文放进链接（方便接收方预览），不含敏感内容；按 `encodeURIComponent`
-     * 同一字符集转义，JS 侧 `URLSearchParams` 读回来是原样。
+     * 同一字符集转义，JS 侧 `URLSearchParams` 读回来是原样。v=2 的标题受 GCM AAD 认证，
+     * 改标题即解密失败；v=1 仅作旧链接兼容。
      */
     fun buildShareUrl(payload: SharePayload, title: String = ""): String {
         val hash = buildString {
-            append("v=1")
+            append("v=${payload.version}")
             append("&d=${payload.ciphertext}")
             append("&s=${payload.salt}")
             append("&i=${payload.iv}")
@@ -148,13 +161,13 @@ object ShareCrypto {
         if (url.substring(0, hashIdx) != LINK_PREFIX) return null
         val pairs = LinkCodec.parseFragment(url.substring(hashIdx + 1))
         val version = pairs["v"]?.toIntOrNull() ?: return null
-        if (version != 1) return null
+        if (version != 1 && version != 2) return null
         val ciphertext = pairs["d"].orEmpty()
         val salt = pairs["s"].orEmpty()
         val iv = pairs["i"].orEmpty()
         if (ciphertext.isEmpty() || salt.isEmpty() || iv.isEmpty()) return null
         return ShareLinkData(
-            payload = SharePayload(ciphertext, salt, iv),
+            payload = SharePayload(ciphertext, salt, iv, version = version),
             title = LinkCodec.decode(pairs["t"].orEmpty()),
         )
     }
@@ -165,6 +178,7 @@ data class SharePayload(
     val ciphertext: String,
     val salt: String,
     val iv: String,
+    val version: Int = 1,
 )
 
 /** 从分享链接解析出的完整数据（载荷 + 标题）。 */

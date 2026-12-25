@@ -4891,6 +4891,7 @@ const CHECKS = [
       const src = ctx.read('build-fingerprint.mjs')
       const dc = stripComments(ctx.read('device-check.mjs'))
       const au = stripComments(ctx.read('audit-apk.mjs'))
+      const emuBuild = stripComments(ctx.read('emulator/build-emu.mjs'))
       const bad = []
       /* ① "哪份证据配得上这枚包"只准有一个答案（M3-C-036）。审计与回归脚本都问同一个解析器，
        *    就不许再各自比一次包字节、各自拼一次 sidecar 落位——两处各改一次就是两套答案，
@@ -4899,6 +4900,17 @@ const CHECKS = [
         if (!text.includes('evidenceForApk(')) bad.push(`${label} 不经过 evidenceForApk（包与证据的配对又退回各答各的）`)
         if (/apk\??\.sha256\s*[!=]==/.test(text)) bad.push(`${label} 自己比了一次包字节摘要（配对规则住两处）`)
         if (/join\([^)]*\.build-info\.json/.test(text)) bad.push(`${label} 自己拼了 sidecar 落位（改名那天起证据永远"没写"）`)
+      }
+      /* ①b 模拟器回归包是 debuggable + 公开 debug.keystore（run-as 需要），交付包必须非 debug——
+       *     审计必须严格分层：build-emu 显式带 --emulator，且该旗标只对 -emu.apk 生效。 */
+      if (!emuBuild.includes("'audit-apk.mjs'), '--emulator', dest")) {
+        bad.push('build-emu 调审计没带 --emulator：发布硬化层会把模拟器回归调试包误判红')
+      }
+      if (!au.includes('--emulator')) {
+        bad.push('audit-apk 不再支持 --emulator 分层：模拟器回归包会被发布硬化层误拒')
+      }
+      if (!au.includes('emulatorMode && !/-emu\\.apk$/i.test(path.basename(apk))')) {
+        bad.push('audit-apk 的 --emulator 未限定 -emu.apk 后缀：交付包可能借该旗标绕过发布硬化')
       }
       /* ② 身份只比内容。解析器不许偷看时间或大小——`touch` 一下旧包就"新鲜"，这正是 D-003 的
        *    mtime 判据只能当早期提示 + 兜底、不能当来源凭据的原因。 */
@@ -5007,7 +5019,7 @@ const CHECKS = [
        * 同名 APK 与同名 sidecar 被这一轮覆盖——三处全在 gitignore 里，没人提醒就等于证据没了。
        * 位置要求在"抢到锁之后、clean 之前"：并行两轮一起搬会把彼此搬走，搬晚了原件已经没了。 */
       const archive = at(ps, '--archive-previous', 'build-apk')
-      const clean = at(ps, 'clean assembleDebug', 'build-apk')
+      const clean = at(ps, 'clean assembleRelease', 'build-apk')
       order(acquire, archive, 'build-apk：保全旧证据没排在抢到锁之后（两轮出包并行会互相把对方的旧证据搬走）')
       order(archive, clean, 'build-apk：保全旧证据排在 gradle clean 之后（上一轮 C2 的 XML 早被删了才想起来保）')
       /* 每一处外部调用（`& ...` 起手的行）后面都要跟着一个退出码判定。
@@ -9483,6 +9495,7 @@ const CHECKS = [
       const transport = read('app/src/main/java/zcx/datainsight/platform/studio/StudioTransport.kt')
       const boundary = read('app/src/main/java/zcx/datainsight/platform/studio/StudioBoundary.kt')
       const store = read('app/src/main/java/zcx/datainsight/platform/studio/StudioSessionStore.kt')
+      const env = read('app/src/main/java/zcx/datainsight/platform/studio/StudioEnv.kt')
       const privateFiles = read('app/src/main/java/zcx/datainsight/platform/studio/StudioPrivateFiles.kt')
       const flow = read('app/src/main/java/zcx/datainsight/platform/studio/StudioFlow.kt')
       const client = read('app/src/main/java/zcx/datainsight/platform/studio/StudioClient.kt')
@@ -9653,7 +9666,9 @@ const CHECKS = [
       if (!localSvc.includes('internal val sessionRepository')) bad.push('LocalServices 没有本地会话权威入口')
       if (!localSvc.includes('SessionRepository(dir = File(it, "sessions")')) bad.push('会话目录没有指到 app 私有 sessions/')
       if (!localSvc.includes('legacyDir = File(it, "app/.data/sessions")')) bad.push('旧引擎目录迁移没有接线（历史会话会消失）')
-      if (!vm.includes('LocalServices(getApplication<Application>().filesDir)') && !ctx.read('app/src/main/java/zcx/datainsight/AppContainer.kt').includes('LocalServices(application.filesDir)')) bad.push('宿主没有把 files 根交给本地件')
+      const appContainer = ctx.read('app/src/main/java/zcx/datainsight/AppContainer.kt')
+      if (!appContainer.includes('LocalServices(application.filesDir, KeystoreStudioSecretCodec())')) bad.push('宿主没有把 files 根与 Studio 会话 Keystore 加封口一起交给本地件')
+      if (!ctx.read('app/src/main/java/zcx/datainsight/platform/studio/StudioSessionStore.kt').includes('cookieCipher') || !ctx.read('app/src/main/java/zcx/datainsight/platform/studio/StudioEnv.kt').includes('secretCodec')) bad.push('Studio 会话存储不再支持 Keystore 加密写 cookie（P0-4 加封口被摘）')
       for (const action of ['create', 'get', 'addMessage', 'setReport', 'rename', 'archive', 'delete', 'status']) {
         if (!route.includes(`"${action}" ->`)) bad.push(`SessionRoute 少了动作「${action}」`)
       }
@@ -9852,7 +9867,7 @@ const CHECKS = [
        * 每个调 gradle 的入口都要带这支 init 脚本；脚本只在"被 DataInsight include"时生效（对方单独构建不受影响）。 */
       const init = ctx.read('gradle/str-agent-out.init.gradle')
       if (!/parent\.rootProject\.name != 'DataInsight'/.test(init) || !/build\/str-agent/.test(init)) bad.push('str-agent-out.init.gradle 不再只作用于被 DataInsight include 的构建，或不再改到本仓 build/str-agent')
-      if (!ctx.read('build-apk.ps1').includes('str-agent-out.init.gradle" clean assembleDebug')) bad.push('build-apk.ps1 出包不带 str-agent-out 初始化脚本 ⇒ 又去写对方的 build/，与对方并发构建互踩增量缓存（ac-chain-1/2 的形状）')
+      if (!ctx.read('build-apk.ps1').includes('str-agent-out.init.gradle" clean assembleRelease')) bad.push('build-apk.ps1 出包不带 str-agent-out 初始化脚本 ⇒ 又去写对方的 build/，与对方并发构建互踩增量缓存（ac-chain-1/2 的形状）')
       const gate = ctx.read('di-gate.cmd')
       const buildEmu = ctx.read('emulator/build-emu.mjs')
       const gateHits = (gate.match(/str-agent-out\.init\.gradle/g) ?? []).length
@@ -18276,8 +18291,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       expect: 'report-archive',
       stillGreen: ['judgment-ids', 'role-confirm'],
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/presentation/archives/ArchivesController.kt',
-        'ReportArchive.forget(stateFlow.value.reportHistory, id)',
-        'stateFlow.value.reportHistory.filter { it.id != id } // 变异体：不走纯层'),
+        'ReportArchive.forget(it, id)',
+        'it.filter { item -> item.id != id } // 变异体：不走纯层'),
     },
     {
       name: '把「删除」那一类样本改名（行为还在，台账上这一类没人问过）',
@@ -18527,6 +18542,20 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       apply: (dir) => patch(dir, 'android/audit-apk.mjs',
         '  if (!fs.existsSync(sidecarPathFor(apkFile))) {',
         "  if (!fs.existsSync(path.join(REPO_ROOT, 'android/artifacts', id.name + '.build-info.json'))) {"),
+    },
+    {
+      name: '模拟器出包审计丢 --emulator（发布硬化层把模拟器调试包误判红）',
+      expect: 'apk-identity',
+      apply: (dir) => patch(dir, 'android/emulator/build-emu.mjs',
+        "'audit-apk.mjs'), '--emulator', dest",
+        "'audit-apk.mjs'), dest"),
+    },
+    {
+      name: '--emulator 不再限定 -emu.apk 后缀（交付包借旗标绕过发布硬化）',
+      expect: 'apk-identity',
+      apply: (dir) => patch(dir, 'android/audit-apk.mjs',
+        'if (emulatorMode && !/-emu\\.apk$/i.test(path.basename(apk))) {',
+        'if (false) {'),
     },
     {
       /* T-BCRED-1 ③（拍板 14）：守卫的牙在"旧 ⇒ 不作数"这一句上。常量 false 让它永远新鲜，
@@ -21602,8 +21631,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '出包摘掉 str-agent-out 初始化脚本（又写回对方的 build/）⇒ 组合构建接线红',
       expect: 'agent-core-wiring',
       apply: (dir) => patch(dir, 'android/build-apk.ps1',
-        'str-agent-out.init.gradle" clean assembleDebug',
-        'nothing.init.gradle" clean assembleDebug'),
+        'str-agent-out.init.gradle" clean assembleRelease',
+        'nothing.init.gradle" clean assembleRelease'),
     },
     {
       name: 'sidecar 丢掉随包上游身份 ⇒ 组合构建来源红',
@@ -23465,11 +23494,11 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
         'true'),
     },
     {
-      name: 'P3.4 某一处 CI 克隆写死回旧主机（换环境要改代码）⇒ 地址参数化红',
+      name: 'P3.4 CI 主地址写死回旧主机（换环境要改代码）⇒ 地址参数化红',
       expect: 'ci-address-parameterized',
       apply: (dir) => patch(dir, '.gitea/workflows/gates.yml',
-        '"http://${DI_GITEA_HOST}:${DI_GITEA_HTTP_PORT}/zcx/DataInsight.git"             "$GITHUB_WORKSPACE/repo"',
-        '"http://YOUR_GITEA_HOST:8888/zcx/DataInsight.git"             "$GITHUB_WORKSPACE/repo"'),
+        "  DI_GITEA_HOST: ${{ vars.DI_GITEA_HOST || 'YOUR_GITEA_HOST' }}",
+        "  DI_GITEA_HOST: 'YOUR_GITEA_HOST'"),
     },
     {
       name: 'P3.4 README 不再登记地址变量（换环境的人不知道改哪）⇒ 地址参数化红',

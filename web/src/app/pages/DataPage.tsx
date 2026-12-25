@@ -35,7 +35,8 @@ import {
   type ExtraSheetDigest,
   type FullDatasetStats,
 } from '@/shared/lib/dataset'
-import { parseTableFile, SUPPORTED_FORMATS, SUPPORTED_FORMATS_LABEL } from '@/shared/lib/table-file'
+import { SUPPORTED_FORMATS, SUPPORTED_FORMATS_LABEL } from '@/shared/lib/table-file'
+import { parseTableFileInWorker } from '@/shared/lib/table-worker'
 import { detectPasteKind, parsePasted, type PasteKind } from '@/shared/lib/table-text'
 import { createProject, deleteProjectsByDataset, findProjectByDataset, listProjects } from '@/shared/lib/project'
 import { Badge } from '@/shared/ui/Badge'
@@ -268,7 +269,7 @@ export function DataPage() {
       const response = await fetch(file.path)
       if (!response.ok) throw new Error('读取文件失败')
       const buffer = await response.arrayBuffer()
-      const parsed = await parseTableFile(buffer, file.name, (done, total, current) => {
+      const parsed = await parseTableFileInWorker(buffer, file.name, (done, total, current) => {
         // 只在多 sheet 时报告：单表文件这一步一瞬间就过，闪一下反而像卡了
         if (total > 1) setImportStage(`正在读取工作表 ${done}/${total}：${current}`)
       })

@@ -17,6 +17,9 @@ data class EgressPreview(
     val includesSampleRows: Boolean,
 )
 
+/** 待用户确认的一次外发：key 与预览内容一起带到界面；用户同意后按 [consentKey] 记忆。 */
+data class EgressPrompt(val preview: EgressPreview, val consentKey: String)
+
 object EgressConsent {
     fun key(preview: EgressPreview): String {
         val fields = listOf(preview.datasetId, preview.datasetDigest, preview.channel.slug, preview.destination,

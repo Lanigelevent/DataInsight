@@ -2,8 +2,6 @@ package zcx.datainsight.platform.dataset
 
 import com.stragent.core.dataset.TextContent
 import java.io.ByteArrayInputStream
-import java.util.zip.ZipInputStream
-import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
 import zcx.datainsight.platform.text.ProseSegments
@@ -128,17 +126,9 @@ object LocalTextImport {
                 if (inParagraph) paragraph.append(ch, start, length)
             }
         }
-        SAXParserFactory.newInstance().newSAXParser().parse(ByteArrayInputStream(xml), handler)
+        SafeXml.newSaxParser().parse(ByteArrayInputStream(xml), handler)
         return DocxExtraction(out.toString(), bodyParagraphs)
     }
 
-    private fun zipEntry(bytes: ByteArray, name: String): ByteArray? {
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: return null
-                if (entry.name == name) return zip.readBytes()
-                zip.closeEntry()
-            }
-        }
-    }
+    private fun zipEntry(bytes: ByteArray, name: String): ByteArray? = SafeZip.entry(bytes, name)
 }

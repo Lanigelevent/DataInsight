@@ -20,7 +20,7 @@
    node .test-build/analysis-contract.cjs dump # → tests/baseline/analysis-baseline.json
    ```
 
-5. 全量回归：`node tests/run.mjs`（或 `npm test`）。跑完汇总"通过 N，失败 0"。
+5. 全量回归：`node tests/run.mjs`（或 `npm test`）。跑完汇总"通过 N，失败 0，跳过 M"（外部夹具缺席的套件计入跳过，不冒充通过）。
 
 ## 新增一个页面
 

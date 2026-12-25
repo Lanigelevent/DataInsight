@@ -32,6 +32,11 @@ import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
 import zcx.datainsight.platform.agent.ChannelReadiness
 import zcx.datainsight.platform.agent.ChapterStream
+import zcx.datainsight.platform.agent.DatasetIdentity
+import zcx.datainsight.platform.agent.EgressConsent
+import zcx.datainsight.platform.agent.EgressPolicy
+import zcx.datainsight.platform.agent.EgressPreview
+import zcx.datainsight.platform.context.ContextEnvelope
 import zcx.datainsight.platform.agent.RunCallCounter
 import zcx.datainsight.platform.agent.RunTrace
 import zcx.datainsight.platform.agent.RunTraceStore
@@ -86,6 +91,9 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         ): InProcessRequest
         fun actionSha(text: String): String
         fun providerFailureText(plan: ChannelPlan, access: AccessSnapshot, reason: String): String
+
+        /** 外发同意闸：若该预览已同意返回 true；否则展示确认并挂起等待；拒绝/取消返回 false。 */
+        suspend fun ensureEgressConsent(preview: EgressPreview): Boolean
         fun beginFollowupRun(text: String)
         suspend fun readSession(sessionId: String): JSONObject?
         suspend fun stopFollowupIfCancelled(tag: RequestTag): Boolean
@@ -390,6 +398,49 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         val access = host.accessSnapshot()
         val readiness = host.readinessOf(access)
         val plan = host.plan(access)
+        val request = host.inProcessRequest(datasetId, datasetDigest, snapshot, access, readiness, plan)
+        EgressPolicy.egressChannel(plan)?.let { channel ->
+            val preview = try {
+                egressPreview(
+                    dataset = dataset,
+                    datasetId = datasetId,
+                    datasetDigest = datasetDigest,
+                    goal = request.ctx.goal,
+                    brief = request.ctx.brief,
+                    context = request.context,
+                    channel = channel,
+                    host = access.base.takeIf { it.isNotBlank() },
+                )
+            } catch (e: Exception) {
+                host.runIdentity.abandon(context.tag)
+                TaskCheckpoints.cancel("ANALYSIS:${context.tag.runId}", "prepare", "外发预览生成失败")
+                val failure = WorkflowErrors.report(
+                    workflow = "ANALYSIS",
+                    stage = "egress_preview",
+                    cause = e,
+                    userMessage = "外发预览生成失败：${e.message ?: e.javaClass.simpleName}",
+                    correlationId = datasetId,
+                    nextStep = "检查模型服务地址与数据是否可读后再试。",
+                )
+                host.state.update { it.copy(agentRunning = false, agentError = failure.userMessage, agentProgress = null) }
+                return null
+            }
+            if (!host.ensureEgressConsent(preview)) {
+                host.runIdentity.abandon(context.tag)
+                TaskCheckpoints.cancel("ANALYSIS:${context.tag.runId}", "prepare", "用户未同意外发")
+                host.state.update {
+                    it.copy(
+                        agentRunning = false,
+                        agentError = null,
+                        agentStopped = "未同意外发：这一轮没有发送任何数据。",
+                        agentProgress = null,
+                        agentStreamText = "",
+                        agentStreamDamaged = false,
+                    )
+                }
+                return null
+            }
+        }
         val modelAction = if (plan is ChannelPlan.Deterministic) null else host.beginModelAction(datasetId)
         if (plan !is ChannelPlan.Deterministic && modelAction == null) {
             host.runIdentity.abandon(context.tag)
@@ -407,28 +458,36 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             }
             return null
         }
-        val client = host.clientFor(plan, access)
-        /* T-AMOO-NARRATE-1（2026-12-05，用户拍板「沿用现有版式」）：只有 FactNarration(AMOO)
-         * 才把概览叙述交给屏幕通道；其它路径 narration 为 null，零行为差异。 */
-        val narration: ((String) -> String?)? =
-            if (plan is ChannelPlan.FactNarration && plan.channel == Channel.AMOO) {
-                { prompt -> client.chat("amoo", listOf("user" to prompt), 0.0, 0).text }
-            } else {
-                null
-            }
-        val request = host.inProcessRequest(datasetId, datasetDigest, snapshot, access, readiness, plan)
-        return PreparedAnalysis(
-            sessionId = sessionId,
-            dataset = dataset,
-            datasetDigest = datasetDigest,
-            access = access,
-            readiness = readiness,
-            plan = plan,
-            modelAction = modelAction,
-            client = client,
-            narration = narration,
-            request = request,
-        )
+        return try {
+            val client = host.clientFor(plan, access)
+            /* T-AMOO-NARRATE-1（2026-12-05，用户拍板「沿用现有版式」）：只有 FactNarration(AMOO)
+             * 才把概览叙述交给屏幕通道；其它路径 narration 为 null，零行为差异。 */
+            val narration: ((String) -> String?)? =
+                if (plan is ChannelPlan.FactNarration && plan.channel == Channel.AMOO) {
+                    { prompt -> client.chat("amoo", listOf("user" to prompt), 0.0, 0).text }
+                } else {
+                    null
+                }
+            PreparedAnalysis(
+                sessionId = sessionId,
+                dataset = dataset,
+                datasetDigest = datasetDigest,
+                access = access,
+                readiness = readiness,
+                plan = plan,
+                modelAction = modelAction,
+                client = client,
+                narration = narration,
+                request = request,
+            )
+        } catch (e: CancellationException) {
+            modelAction?.let { host.failModelAction(it, e) }
+            throw e
+        } catch (e: Exception) {
+            // beginModelAction 之后若准备阶段抛错，STARTED 回执会占住目标直到重启，先收口再上抛。
+            modelAction?.let { host.failModelAction(it, e) }
+            throw e
+        }
     }
 
     private data class PreparedFollowup(
@@ -451,78 +510,166 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         val access = host.accessSnapshot()
         val readiness = host.readinessOf(access)
         val plan = host.plan(access)
-        val modelAction = if (plan is ChannelPlan.Deterministic) null else host.beginModelAction(report.datasetId)
-        if (plan !is ChannelPlan.Deterministic && modelAction == null) {
-            host.runIdentity.abandon(context.tag)
-            val failure = WorkflowErrors.report(
-                workflow = "FOLLOWUP",
-                stage = "preflight",
-                cause = null,
-                userMessage = "模型动作没有通过执行前重验",
-                correlationId = report.datasetId,
-                code = "PREFLIGHT_DENIED",
-                nextStep = "查看数据动作回执或重新选择模型后再试。",
-            )
-            host.state.update {
-                it.copy(followupRunning = false, followupError = failure.userMessage)
-            }
-            return null
-        }
         // 取消位单独起名：不重复既有锚文本，也不与报告那一路共用同一个形状去改状态
         val followupCancelFlag: () -> Boolean = { host.inProcessCanceled }
-        /* 只包追问这一路：分析那一路已有 bodyListener → ChapterStream，再包会双写同一格。
-         * 增量按到达序追加（进程内回调是有序的，不像引擎 SSE 那样带 offset 需要重组），
-         * 落地时清空 ⇒ 拼接与最终值若有差也不会在屏上留下假账。 */
-        val streamed = StringBuilder()
-        val followupLlm = StreamingFollowupClient(host.clientFor(plan, access)) { token ->
-            streamed.append(token)
-            val soFar = streamed.toString()
-            host.state.update { it.copy(followupStreamText = soFar) }
-        }
-        /* 长会话历史（A7）：从会话文件读回完整消息；读不到就退回原来那两条，
-         * 近 6 轮全文、更早的确定性折成「已做/结论/待办」。 */
-        val session = snapshot.currentSessionId?.let { host.readSession(it) }
-        val historyTurns = FollowupHistory.ofSessionMessages(session).ifEmpty {
-            listOf(
-                ChatTurn("user", report.goal.ifBlank { "请解读这份数据" }),
-                ChatTurn("assistant", report.report),
-            )
-        }
-        val datasetDigest = host.contentDigest(report.datasetId).orEmpty()
-        val history = FollowupHistory.compress(historyTurns).turns
-        val request = InProcessFollowupRequest(
-            datasetId = report.datasetId,
-            datasetDigest = datasetDigest,
-            sourceReportId = "${report.datasetId}:${report.generatedAt}",
-            sourceReportMarkdown = report.report,
-            history = history,
-            question = text,
-            model = access.model,
-            chosen = access.chosen,
-            readiness = readiness,
-            agentName = report.agentName,
-            context = ProductionContextBuilder.followup(
-                FollowupContextInput(
-                    datasetId = report.datasetId,
-                    datasetDigest = datasetDigest,
-                    sourceReportId = "${report.datasetId}:${report.generatedAt}",
-                    sourceReportMarkdown = report.report,
-                    question = text,
-                    history = history,
-                    channel = access.chosen,
-                    model = access.model,
+        var modelAction: ActionExecutionStart.Approved? = null
+        return try {
+            /* 长会话历史（A7）：从会话文件读回完整消息；读不到就退回原来那两条，
+             * 近 6 轮全文、更早的确定性折成「已做/结论/待办」。 */
+            val session = snapshot.currentSessionId?.let { host.readSession(it) }
+            val historyTurns = FollowupHistory.ofSessionMessages(session).ifEmpty {
+                listOf(
+                    ChatTurn("user", report.goal.ifBlank { "请解读这份数据" }),
+                    ChatTurn("assistant", report.report),
+                )
+            }
+            val datasetDigest = host.contentDigest(report.datasetId).orEmpty()
+            val history = FollowupHistory.compress(historyTurns).turns
+            val request = InProcessFollowupRequest(
+                datasetId = report.datasetId,
+                datasetDigest = datasetDigest,
+                sourceReportId = "${report.datasetId}:${report.generatedAt}",
+                sourceReportMarkdown = report.report,
+                history = history,
+                question = text,
+                model = access.model,
+                chosen = access.chosen,
+                readiness = readiness,
+                agentName = report.agentName,
+                context = ProductionContextBuilder.followup(
+                    FollowupContextInput(
+                        datasetId = report.datasetId,
+                        datasetDigest = datasetDigest,
+                        sourceReportId = "${report.datasetId}:${report.generatedAt}",
+                        sourceReportMarkdown = report.report,
+                        question = text,
+                        history = history,
+                        channel = access.chosen,
+                        model = access.model,
+                    ),
                 ),
-            ),
-            cancel = followupCancelFlag,
-        )
-        val dataset = summary?.takeIf { it.datasetId == request.datasetId }?.let { host.loadAnalysisDataset(it.datasetId) }
-        return PreparedFollowup(
-            access = access,
-            plan = plan,
-            modelAction = modelAction,
-            followupLlm = followupLlm,
-            request = request,
-            dataset = dataset,
+                cancel = followupCancelFlag,
+            )
+            val dataset = summary?.takeIf { it.datasetId == request.datasetId }?.let { host.loadAnalysisDataset(it.datasetId) }
+            EgressPolicy.egressChannel(plan)?.let { channel ->
+                val preview = try {
+                    egressPreview(
+                        dataset = dataset,
+                        datasetId = report.datasetId,
+                        datasetDigest = datasetDigest,
+                        goal = report.goal,
+                        brief = report.brief,
+                        context = request.context,
+                        channel = channel,
+                        host = access.base.takeIf { it.isNotBlank() },
+                        extraText = "追问：$text\n报告节选：${report.report.take(300)}",
+                    )
+                } catch (e: Exception) {
+                    host.runIdentity.abandon(context.tag)
+                    TaskCheckpoints.cancel("FOLLOWUP:${context.tag.runId}", "prepare", "外发预览生成失败")
+                    val failure = WorkflowErrors.report(
+                        workflow = "FOLLOWUP",
+                        stage = "egress_preview",
+                        cause = e,
+                        userMessage = "外发预览生成失败：${e.message ?: e.javaClass.simpleName}",
+                        correlationId = report.datasetId,
+                        nextStep = "检查模型服务地址与数据是否可读后再试。",
+                    )
+                    host.state.update {
+                        it.copy(followupRunning = false, followupError = failure.userMessage, followupStreamText = "")
+                    }
+                    return null
+                }
+                if (!host.ensureEgressConsent(preview)) {
+                    host.runIdentity.abandon(context.tag)
+                    TaskCheckpoints.cancel("FOLLOWUP:${context.tag.runId}", "prepare", "用户未同意外发")
+                    host.state.update {
+                        it.copy(
+                            followupRunning = false,
+                            followupError = "未同意外发：这次追问没有发送任何数据。",
+                            followupStreamText = "",
+                        )
+                    }
+                    return null
+                }
+            }
+            modelAction = if (plan is ChannelPlan.Deterministic) null else host.beginModelAction(report.datasetId)
+            if (plan !is ChannelPlan.Deterministic && modelAction == null) {
+                host.runIdentity.abandon(context.tag)
+                val failure = WorkflowErrors.report(
+                    workflow = "FOLLOWUP",
+                    stage = "preflight",
+                    cause = null,
+                    userMessage = "模型动作没有通过执行前重验",
+                    correlationId = report.datasetId,
+                    code = "PREFLIGHT_DENIED",
+                    nextStep = "查看数据动作回执或重新选择模型后再试。",
+                )
+                host.state.update {
+                    it.copy(followupRunning = false, followupError = failure.userMessage)
+                }
+                return null
+            }
+            /* 只包追问这一路：分析那一路已有 bodyListener → ChapterStream，再包会双写同一格。
+             * 增量按到达序追加（进程内回调是有序的，不像引擎 SSE 那样带 offset 需要重组），
+             * 落地时清空 ⇒ 拼接与最终值若有差也不会在屏上留下假账。 */
+            val streamed = StringBuilder()
+            val followupLlm = StreamingFollowupClient(host.clientFor(plan, access)) { token ->
+                streamed.append(token)
+                val soFar = streamed.toString()
+                host.state.update { it.copy(followupStreamText = soFar) }
+            }
+            PreparedFollowup(
+                access = access,
+                plan = plan,
+                modelAction = modelAction,
+                followupLlm = followupLlm,
+                request = request,
+                dataset = dataset,
+            )
+        } catch (e: CancellationException) {
+            modelAction?.let { host.failModelAction(it, e) }
+            host.runIdentity.abandon(context.tag)
+            host.state.update { it.copy(followupRunning = false, followupStreamText = "") }
+            throw e
+        } catch (e: Exception) {
+            modelAction?.let { host.failModelAction(it, e) }
+            throw e
+        }
+    }
+
+    /** 构造脱敏前的载荷节选：用户看到的是打过码的预览，同意键绑到内容摘要。 */
+    private fun egressPreview(
+        dataset: Dataset?,
+        datasetId: String,
+        datasetDigest: String,
+        goal: String,
+        brief: Map<String, String>,
+        context: ContextEnvelope?,
+        channel: Channel,
+        host: String?,
+        extraText: String = "",
+    ): EgressPreview {
+        val payload = buildString {
+            appendLine("分析目标：$goal")
+            if (brief.isNotEmpty()) appendLine("分析设定：" + brief.entries.joinToString("；") { "${it.key}=${it.value}" })
+            if (extraText.isNotBlank()) appendLine(extraText)
+            if (dataset != null) {
+                if (dataset.rows.isNotEmpty()) {
+                    appendLine("表格列：" + dataset.columns.joinToString(" | "))
+                    appendLine("数据节选（前 ${minOf(5, dataset.rows.size)} 行）：")
+                    dataset.rows.take(5).forEach { appendLine(it.joinToString(" | ")) }
+                }
+                if (dataset.text != null) appendLine("含正文材料")
+            }
+            context?.blocks?.take(6)?.forEach { appendLine("上下文 ${it.id}：${it.content.take(300)}") }
+        }
+        return EgressConsent.preview(
+            dataset = DatasetIdentity(datasetId, datasetDigest),
+            channel = channel,
+            host = host,
+            payload = payload,
+            includesSampleRows = dataset?.rows?.isNotEmpty() == true,
         )
     }
 
@@ -567,6 +714,9 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 "question" to text,
             ),
         )
+        /* 取消位是分析与追问共用的：上一轮按过「停止」后会留着 true，
+         * 追问新开一轮必须在这里复位，否则这一轮会被误判成「用户已停止」而丢掉回答。 */
+        host.inProcessCanceled = false
         host.scope.launch {
             host.beginFollowupRun(text)
             /* 两本账（T-MODEL-HEADER-SCOPE-2）：追问是一个独立回合，从这一格起算入口计数与窗。 */

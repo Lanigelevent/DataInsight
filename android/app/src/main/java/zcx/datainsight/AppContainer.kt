@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.io.File
 import zcx.datainsight.cap.device.KeystoreProtector
+import zcx.datainsight.cap.device.KeystoreStudioSecretCodec
 import zcx.datainsight.platform.LocalServices
 import zcx.datainsight.platform.agent.CredentialStore
 import zcx.datainsight.platform.agent.FilePrefsStore
@@ -23,7 +24,9 @@ import zcx.datainsight.platform.domain.usecase.export.RenderReportExportUseCase
  * 测试可继承本类覆写任一 `open` 成员注入替身，再用 `AppViewModel(container)` 构造。
  */
 open class AppContainer(val application: Application) {
-    open val localServices: LocalServices by lazy { LocalServices(application.filesDir) }
+    open val localServices: LocalServices by lazy {
+        LocalServices(application.filesDir, KeystoreStudioSecretCodec())
+    }
 
     open val prefs: SharedPreferences by lazy {
         application.getSharedPreferences("datainsight.ui", Context.MODE_PRIVATE)

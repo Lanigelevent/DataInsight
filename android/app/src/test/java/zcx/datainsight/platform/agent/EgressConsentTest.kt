@@ -39,6 +39,15 @@ class EgressConsentTest {
     }
 
     @Test
+    fun `外发同意闸只拦远端通道 本机与确定性不出站`() {
+        org.junit.Assert.assertNull(EgressPolicy.egressChannel(ChannelPlan.Deterministic(null)))
+        org.junit.Assert.assertNull(EgressPolicy.egressChannel(ChannelPlan.Classic(Channel.LOCAL)))
+        assertEquals(Channel.OPENAI, EgressPolicy.egressChannel(ChannelPlan.Classic(Channel.OPENAI)))
+        assertEquals(Channel.STUDIO, EgressPolicy.egressChannel(ChannelPlan.Classic(Channel.STUDIO)))
+        assertEquals(Channel.AMOO, EgressPolicy.egressChannel(ChannelPlan.FactNarration(Channel.AMOO)))
+    }
+
+    @Test
     fun `选定通道不就绪不换通道AMOO明确走事实叙述`() {
         assertEquals(ChannelPlan.Deterministic(null), ModelChannels.plan(null, ready))
         val missing = ModelChannels.plan(Channel.OPENAI, ready.copy(keyConfigured = false, openAiReady = false)) as ChannelPlan.Deterministic

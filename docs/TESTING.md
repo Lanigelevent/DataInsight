@@ -14,17 +14,17 @@
 
 | 层 | 命令 | 取证面 | 进默认 CI |
 |---|---|---|---|
-| Node 契约闸门（自足） | `node stepx/test/gates.js` | 十七道，离线零依赖 | 是 |
+| Node 契约闸门（自足） | `node stepx/test/gates.js` | 十八道，离线零依赖 | 是 |
 | 条件 / 跨仓 | `--plugin` / `--plugin-bin`；`DI_REAL_MODEL=1` | 契约漂移、真实插件、真模型 | 否（跳过可见） |
 | 安卓静态 | `node android/ci-probe.mjs`、`crlf-probe.mjs`、`parse-check.mjs`、`doc-criteria.mjs` | 工程形状、版本钉版、无 WebView、行尾、装载解析、文档结构 | 部分（ci-probe --no-mutations + gates） |
-| 安卓离线动态 | `gradle -p android :app:detekt :app:testQaUnitTest --no-daemon --offline --rerun-tasks` | detekt（platform + UI）+ JVM 单测 | 是（`android-build` 班） |
-| 安卓设备 | `android\di-gate.cmd <SERIAL>`、`node android/device-check.mjs` | 六步闸门 / 16 步真机回归 | 否 |
+| 安卓离线动态 | `gradle -p android :app:detekt :app:testQaUnitTest --no-daemon --offline --rerun-tasks` | detekt（platform + UI）+ JVM 单测；加 `:app:qaCoverageReport` 出离线 JaCoCo 报告 | 是（`android-build` 班） |
+| 安卓设备 | `android\di-gate.cmd <SERIAL>`、`node android/device-check.mjs` | 六步闸门 / 17 步真机回归 | 否 |
 | 模拟器 | `node android/emulator/run-check.mjs` | 日常回归替身 | 否 |
-| 出包审计 | `android/build-apk.ps1` 内置；`node android/audit-apk.mjs <apk>` | 必带/禁带资产、ABI 面 | 否 |
+| 出包审计 | `android/build-apk.ps1` 内置；`node android/audit-apk.mjs <apk>`；模拟器调试包用 `--emulator <*-emu.apk>` 跳过发布硬化层 | 必带/禁带资产、ABI 面、发布硬化分层 | 否 |
 | 包同源 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 全四组指纹 `current` | 否 |
-| 冻结 `web/` | `cd web && npm test` | 参考实现独立基线 | 否（本仓不验不改） |
+| `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖交接包外 xlsx 夹具缺席时显式记跳过）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 否（改动时必跑） |
 
-## 2. Node 契约闸门（十七道）
+## 2. Node 契约闸门（十八道）
 
 | # | 门禁 | 证明什么 |
 |---|---|---|
@@ -42,9 +42,10 @@
 | 12 | `test/diag-check.js` | `/health` 指标随调用变化、七项白名单、脱敏黑名单 + 正向对照、保留 10 份 |
 | 13 | `test/format-check.js` | 多格式输入输出：11 种输入同表、7 种输出落真文件可回读、上限负例 |
 | 14 | `test/infra-check.js` | 会话存储 CRUD/LRU/坏件、插件配置 CRUD/穿越、流式修复幂等、三级风险闸门 |
-| 15 | `test/share-crypto-check.js` | AES-256-GCM + PBKDF2 往返、口令错/篡改抛错、链接编解码、与 Kotlin 共用固定矢量 |
+| 15 | `test/share-crypto-check.js` | AES-256-GCM + PBKDF2 往返、口令错/篡改/标题 AAD 篡改抛错、v1 旧链接兼容、链接编解码、与 Kotlin 共用固定矢量 |
 | 16 | `test/stream-check.js` | 流式帧契约：chunk 拼接逐字等于 `done.result`、preview 只对累计原文修复、失败帧带 code |
 | 17 | `test/model-verify-check.js` | 模型接入自证：三档声明唯一、只有主回落、候选上限 3、三态互斥、Key 形态不回显 |
+| 18 | `test/ai-redteam-check.js` | AI 护栏红队（离线）：提示注入边界/工具结果转义、诊断与鉴权脱敏、HTML/CSV/分享输出处理、确认闸门、无证据数字与步数预算 |
 
 **条件门禁**：`DI_REAL_MODEL=1` 追加 `real-model-check.js`（真服务商；凭据只从 `STEPX_REAL_MODEL_*` 读；缺 Key 在发请求前 fail-closed 退 2）。`--plugin` / `--plugin-bin` 追加 `contract-drift.js` / `real-plugin-check.js`。
 
@@ -59,7 +60,7 @@
 
 ## 4. 安卓动态与设备
 
-- **C2**（离线）：detekt 扫 `platform/` + `ui/screens/` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测。判据层零 Android 依赖，生命周期分支不需要真机。
+- **C2**（离线）：detekt 扫 `platform/` + `ui/screens/` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测。判据层零 Android 依赖，生命周期分支不需要真机。覆盖率用 `:app:qaCoverageReport`（JaCoCo 0.8.12，本机缓存已有；报告在 `android/app/build/reports/jacoco/qaCoverageReport/`），随后 `node android/coverage-check.mjs` 检查 LINE ≥40% / BRANCH ≥25%；Kover/Roborazzi/Paparazzi 依赖未缓存，离线不接。
 - **六步闸门** `android\di-gate.cmd <SERIAL>`：装载解析 → 文档判据 → detekt/lint → JVM 单测 → `assembleDebug` → 真机回归。只认登记序列号，非本序列号退出 2；`--serial X` 与裸 `X` 都收。
 - **真机回归** `node android/device-check.mjs --serial <SERIAL>`：17 步 + 截图留证；装包前先判包体新鲜度；含界面走查、图片 OCR 端到端、空态一键动线。身份闸要求 `--serial` ↔ `adb devices -l` ↔ `adb emu avd name` ↔ `dedicated-avds.json` 四方对齐，不过退出 2 且零写入。`--allow-wipe` 只在专用模拟器生效；`--allow-model` 才允许真模型；`--apk` 要给绝对路径（按 `android/` 解析）。
 - **模拟器回归** `node android/emulator/run-check.mjs`：先核目标身份，再复用/启动 AVD，装 `-emu.apk`，推 4 份合成样本，跑 `device-check --emulator`，`finally` 只删本轮推出、推前不在场的文件。
@@ -92,7 +93,7 @@
 
 ## 7. 未覆盖与不覆盖
 
-默认入口**不覆盖**：真机 / 生产 ABI 行为；模拟器回归；Gradle 构建 / detekt / JVM 单测；跨仓契约漂移与真实插件端到端；真模型端到端（`DI_REAL_MODEL=1`）；出包审计；冻结 `web/`；浏览器实测帧对比度（需本机浏览器，`browser-check.js` 无浏览器判红退出 1）；首页写法约定（`doc-criteria.mjs`）。
+默认入口**不覆盖**：真机 / 生产 ABI 行为；模拟器回归；Gradle 构建 / detekt / JVM 单测；跨仓契约漂移与真实插件端到端；真模型端到端（`DI_REAL_MODEL=1`）；出包审计；`web/` 改动回归（改动时必跑）；浏览器实测帧对比度（需本机浏览器，`browser-check.js` 无浏览器判红退出 1）；首页写法约定（`doc-criteria.mjs`）。
 
 其他边界：模拟器不替代生产 ABI 与 OEM 行为；规则替身不替代真模型；静态探针不替代 UI 实测；`-emu.apk` 不分发；真机 wipe / prefs / 真模型 / 签名分发均需单独授权（见 `records/authorization-pack-2026-11-29.md`）。
 

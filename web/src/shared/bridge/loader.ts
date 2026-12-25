@@ -10,7 +10,6 @@
  * `window.capsule`。这里只做探测与回落，不注入、不改写 SDK。
  * ========================================================================== */
 
-import { createMockSdk } from './mock'
 import type { BridgeMode, CapsuleSdk } from './types'
 
 const PROBE_TIMEOUT = 1500
@@ -52,9 +51,17 @@ async function probeNative(sdk: CapsuleSdk): Promise<boolean> {
 }
 
 function forcedMode(): BridgeMode | undefined {
+  // 生产包不允许用 ?bridge=mock 把真机壳切进模拟态；只给 dev/预览保留这个调试口。
+  if (!import.meta.env.DEV) return undefined
   const param = new URLSearchParams(window.location.search).get('bridge')
   if (param === 'mock' || param === 'native') return param
   return undefined
+}
+
+async function mockHandle(): Promise<BridgeHandle> {
+  // 动态加载：mock SDK 不进首屏主 chunk，生产里只在确实没有壳 SDK 的浏览器预览路径按需加载。
+  const { createMockSdk } = await import('./mock')
+  return { mode: 'mock', sdk: createMockSdk() }
 }
 
 let cached: Promise<BridgeHandle> | undefined
@@ -65,16 +72,16 @@ export function loadBridge(): Promise<BridgeHandle> {
 
   cached = (async (): Promise<BridgeHandle> => {
     const forced = forcedMode()
-    if (forced === 'mock') return { mode: 'mock', sdk: createMockSdk() }
+    if (forced === 'mock') return await mockHandle()
 
     const sdk = window.capsule
     if (!sdk || typeof sdk.invoke !== 'function') {
-      // 壳没注入 SDK = 不在壳里（浏览器预览 / 平台预览），走 mock
-      return { mode: 'mock', sdk: createMockSdk() }
+      // 壳没注入 SDK = 不在壳里（浏览器预览 / 平台预览），按需回落 mock
+      return await mockHandle()
     }
 
     const isNative = forced === 'native' ? true : await probeNative(sdk)
-    return isNative ? { mode: 'native', sdk } : { mode: 'mock', sdk: createMockSdk() }
+    return isNative ? { mode: 'native', sdk } : await mockHandle()
   })()
 
   return cached
