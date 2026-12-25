@@ -204,6 +204,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             val plan = prepared.plan
             val modelAction = prepared.modelAction
             val client = prepared.client
+            val activeSlot = prepared.activeSlot
             val narration = prepared.narration
             val request = prepared.request
             val runStartedAt = System.currentTimeMillis()
@@ -274,9 +275,9 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                     )
                 }
             } finally {
-                // 这一轮结束了，"停止"就没有该断的东西了：留着旧引用会让下一次按键掐掉别人的连接。
+                // 只清自己登记的那一枚：若并发的新轮已替换了指针，不能把别人的连接掐掉。
                 RunTraceStore.end()
-                host.activeClient.set(null)
+                if (activeSlot != null) host.activeClient.compareAndSet(activeSlot, null)
                 host.state.update { it.copy(agentProgress = null) }
                 host.endForegroundRun()
             }
@@ -359,6 +360,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         val plan: ChannelPlan,
         val modelAction: ActionExecutionStart.Approved?,
         val client: LlmClient,
+        val activeSlot: CancellableLlmClient?,
         val narration: ((String) -> String?)?,
         val request: InProcessRequest,
     )
@@ -477,6 +479,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 plan = plan,
                 modelAction = modelAction,
                 client = client,
+                activeSlot = client as? CancellableLlmClient,
                 narration = narration,
                 request = request,
             )
@@ -495,6 +498,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         val plan: ChannelPlan,
         val modelAction: ActionExecutionStart.Approved?,
         val followupLlm: LlmClient,
+        val activeSlot: CancellableLlmClient?,
         val request: InProcessFollowupRequest,
         val dataset: Dataset?,
     )
@@ -614,7 +618,8 @@ internal class AnalysisRunCoordinator(private val host: Host) {
              * 增量按到达序追加（进程内回调是有序的，不像引擎 SSE 那样带 offset 需要重组），
              * 落地时清空 ⇒ 拼接与最终值若有差也不会在屏上留下假账。 */
             val streamed = StringBuilder()
-            val followupLlm = StreamingFollowupClient(host.clientFor(plan, access)) { token ->
+            val rawClient = host.clientFor(plan, access)
+            val followupLlm = StreamingFollowupClient(rawClient) { token ->
                 streamed.append(token)
                 val soFar = streamed.toString()
                 host.state.update { it.copy(followupStreamText = soFar) }
@@ -624,6 +629,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 plan = plan,
                 modelAction = modelAction,
                 followupLlm = followupLlm,
+                activeSlot = rawClient as? CancellableLlmClient,
                 request = request,
                 dataset = dataset,
             )
@@ -816,7 +822,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             } finally {
                 followupTrace = RunTraceStore.snapshot()
                 RunTraceStore.end()
-                host.activeClient.set(null)
+                if (prepared.activeSlot != null) host.activeClient.compareAndSet(prepared.activeSlot, null)
                 host.endForegroundRun()
             }
             AppRuntimeLog.log(

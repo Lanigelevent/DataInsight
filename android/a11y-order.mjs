@@ -180,6 +180,16 @@ function tapTableCard(frame) {
     adb(['shell', 'input', 'tap', String(Math.round((b.l + b.r) / 2)), String(Math.round((b.t + b.b) / 2))])
     return label(title.t)
   }
+  /* 当前卡片标题不再保证带扩展名：退回按「交给智能体分析」按露出位置点第一颗。 */
+  const fallback = nodes(frame)
+    .filter((t) => label(t) === '交给智能体分析' && boundsOf(t))
+    .map((t) => boundsOf(t))
+    .filter((b) => b.t > 300)
+    .sort((a, b) => a.t - b.t)[0]
+  if (fallback) {
+    adb(['shell', 'input', 'tap', String(Math.round((fallback.l + fallback.r) / 2)), String(Math.round((fallback.t + fallback.b) / 2))])
+    return '交给智能体分析'
+  }
   return ''
 }
 
@@ -232,9 +242,9 @@ try {
   tapBottom(f, '分析')
   sleep(1600)
   f = dump()
-  if (!f.includes('导入一份表格')) {
+  if (!f.includes('导入数据或文字')) {
     /* 可能恢复了上次的阅读页/聊天：按返回回列表（只在不是列表时按） */
-    for (let i = 0; i < 2 && !f.includes('导入一份表格'); i++) {
+    for (let i = 0; i < 2 && !f.includes('导入数据或文字'); i++) {
       sh('input keyevent 4'); sleep(1000); f = dump()
     }
   }
@@ -262,7 +272,7 @@ try {
     sh('input keyevent 4'); sleep(1600)
   }
   f = dump()
-  if (!f.includes('报告历史（') && !f.includes('导入一份表格')) {
+  if (!f.includes('报告历史（') && !f.includes('导入数据或文字')) {
     tapBottom(f, '分析'); sleep(1500); f = dump()
   }
   tapBottom(f, '设置'); sleep(1800)

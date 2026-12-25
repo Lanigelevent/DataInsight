@@ -412,7 +412,7 @@ fun runTextSummary(datasetId: String) {
         } finally {
             textTrace = RunTraceStore.snapshot()
             RunTraceStore.end()
-            host.activeClient.set(null)
+            (client as? CancellableLlmClient)?.let { host.activeClient.compareAndSet(it, null) }
             stateFlow.update { it.copy(textSummaryStage = "") }
             AnalysisForegroundLease.end(app)
             AppRuntimeLog.log(
@@ -719,7 +719,7 @@ fun runTextFollowup(datasetId: String, question: String) {
         } finally {
             followupTrace = RunTraceStore.snapshot()
             RunTraceStore.end()
-            host.activeClient.set(null)
+            (client as? CancellableLlmClient)?.let { host.activeClient.compareAndSet(it, null) }
             AnalysisForegroundLease.end(app)
             AppRuntimeLog.log(
                 "text_followup_finished",

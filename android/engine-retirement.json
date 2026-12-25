@@ -296,7 +296,7 @@
       },
       "consumer": {
         "file": "app/src/main/java/zcx/datainsight/AnalysisRunCoordinator.kt",
-        "needle": "StreamingFollowupClient(host.clientFor(",
+        "needle": "StreamingFollowupClient(rawClient)",
         "min": 1
       },
       "reason": "批 CT-1-d 先把**可达**那一半接进进程内那一路（AgentHost.followup → core askFollowup，原料走沙箱）。批 CT-1-f 前置段再把**逐字流式**那一半补齐，且现读推翻了 CT-1-d 写下的前提：core 的 chatStep 本来就走 client.streamChat(..., onToken)，只是追问那一路（Followup.kt:193/:751）调它时没传回调 ⇒ 缺的不是上游出口，而是本机这一侧谁来接 token。于是装一枚本机装饰器 StreamingFollowupClient 把增量接进 followupStreamText（先调上游回调再调本机 sink，不吞别人的消费方；chat/chatTools/取消原样委托 ⇒ token 账与停机语义零差异），只包追问那一路（分析那一路已有 bodyListener → ChapterStream，再包会双写）。落地仍以 ChatResult.text 为权威并清空流式正文。通道真不支持增量时上游默认实现把整段当一个 token 交出 ⇒ 界面一次亮完，那是实况不是缺陷。尺子 followup-stream-local + 四支变异各红自己那一处；JVM StreamingFollowupClientTest 5 条。🔴 不改上游一字节、不砍功能。设备读数（逐字亮 / 一次亮完的实况）归统一设备轮。"

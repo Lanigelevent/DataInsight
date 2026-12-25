@@ -8512,7 +8512,7 @@ const CHECKS = [
       }
       // ⑤「停止」的第二半：真客户端要能被掐断，且用完就清
       if (!/activeClient\.getAndSet\(null\)\?\.cancelActive\(\)/.test(vm)) bad.push('stopAgentRun 不再掐在途模型调用：按了停止还要等服务自己写完（core 的取消位只管计算，管不到 HTTP 流）')
-      if (!/activeClient\.set\(null\)/.test(vm)) bad.push('跑完没清掉在途客户端：下一次「停止」会掐到别人的连接')
+      if (!/activeClient\.compareAndSet\([^)]*,\s*null\)/.test(vm) && !/activeClient\.set\(null\)/.test(vm)) bad.push('跑完没清掉在途客户端：下一次「停止」会掐到别人的连接')
       // ⑥ 模型异常不许逃出协程（逃出去的症状是"界面从此点不动"）
       if (!/catch \(e: Exception\) \{[\s\S]{0,900}?InProcessOutcome\.Unavailable\(failure\.userMessage\)/.test(vm)
         || !/这一轮模型调用没成功：\$\{e\.message \?: e\.javaClass\.simpleName\}；数据没动，可以再跑一次。/.test(vm)) {
@@ -9431,7 +9431,7 @@ const CHECKS = [
       if (!fuRun || !fuPrep) bad.push('读不到 runInProcessFollowup / prepareFollowup：这一格的前提没了，不折成通过')
       else {
         const fu = fuRun[0] + fuPrep[0]
-        if (!/StreamingFollowupClient\(host\.clientFor\(plan, access\)\)/.test(fu)) bad.push('追问那一路没包装饰器：又回到整段回答，退役账那格关不掉')
+        if (!/StreamingFollowupClient\((?:host\.clientFor\(plan, access\)|rawClient)\)/.test(fu)) bad.push('追问那一路没包装饰器：又回到整段回答，退役账那格关不掉')
         if (!/followupStreamText = soFar/.test(fu)) bad.push('增量只攒不上屏（sink 没写 followupStreamText）：界面永远看不到逐字')
         if (!/followupStreamText = ""/.test(fu)) bad.push('落地/失败时不清空流式正文：屏上一份、库里另一份就是假账')
       }
@@ -19509,8 +19509,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'CT-1-f 前置：追问那一路不包装饰器（又回到整段回答）',
       expect: 'followup-stream-local',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/AnalysisRunCoordinator.kt',
-        'val followupLlm = StreamingFollowupClient(host.clientFor(plan, access)) { token ->',
-        'val followupLlm = host.clientFor(plan, access); val unusedSink = { token: String ->'),
+        'val followupLlm = StreamingFollowupClient(rawClient) { token ->',
+        'val followupLlm = rawClient; val unusedSink = { token: String ->'),
     },
     {
       name: 'CT-1-f 前置：装饰器吞掉上游传来的 onToken',
