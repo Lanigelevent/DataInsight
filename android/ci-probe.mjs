@@ -23507,9 +23507,9 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
         '| `DI_GITEA_HOST` |', '| `GITEA_HOST` |'),
     },
     {
-      /* 2026-12-21：平台层分母增至 130、宽泛 17（13.1%）后，两条退回只到 14.4% <15%，
-       * 已不构成"越过阈值"的回归；按当前分母改为同时退回三条（20/133≈15.0% >15%）。 */
-      name: 'P3.1 平台层把三条具体 catch 退回宽泛（棘轮逆转）⇒ exception-breadth 红',
+      /* 2026-12-26：平台层分母增至 139、宽泛 17（12.2%）后，退回三条只到 20/139≈14.4% <15%，
+       * 仍不构成"越过阈值"的回归；按当前分母改为同时退回四条（21/139≈15.1% >15%）。 */
+      name: 'P3.1 平台层把四条具体 catch 退回宽泛（棘轮逆转）⇒ exception-breadth 红',
       expect: 'exception-breadth',
       apply: (dir) => {
         patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/studio/StudioPrivateFiles.kt',
@@ -23518,6 +23518,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
           '} catch (_: java.io.IOException) {', '} catch (_: Exception) {')
         patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/studio/StudioPrivateFiles.kt',
           '} catch (_: AtomicMoveNotSupportedException) {', '} catch (_: Exception) {')
+        patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/studio/StudioPrivateFiles.kt',
+          '    } catch (_: UnsupportedOperationException) {', '    } catch (_: Exception) {')
       },
     },
     {
