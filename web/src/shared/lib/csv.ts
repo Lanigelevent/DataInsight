@@ -170,7 +170,8 @@ export function inferTypes(rows: string[][], columnCount: number): ColumnType[] 
 export const MAX_ROWS = 10000
 
 export function parseDelimited(text: string): ParsedTable {
-  const withoutBom = text.replace(/^﻿/, '')
+  // 先统一换行：CRLF/CR 源文件在引号内多行字段不能把 \r 带进单元格（Windows 检出/桌面软件导出常见）。
+  const withoutBom = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n')
   const lines = splitLogicalLines(withoutBom).filter((line) => line.trim() !== '')
   if (lines.length === 0) {
     throw new Error('没有解析到任何数据行')

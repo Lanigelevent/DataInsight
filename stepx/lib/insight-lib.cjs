@@ -149,7 +149,7 @@ function inferType(values) {
 }
 var MAX_ROWS = 1e4;
 function parseDelimited(text) {
-  const withoutBom = text.replace(/^﻿/, "");
+  const withoutBom = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
   const lines = splitLogicalLines(withoutBom).filter((line) => line.trim() !== "");
   if (lines.length === 0) {
     throw new Error("\u6CA1\u6709\u89E3\u6790\u5230\u4EFB\u4F55\u6570\u636E\u884C");
