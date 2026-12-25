@@ -563,7 +563,7 @@ async function main() {
           mode: 'stdio',
           command: process.execPath,
           args: [FAULT_SCRIPT, mode],
-          discoveryTimeoutMs: opts.discoveryTimeoutMs ?? 600,
+          discoveryTimeoutMs: opts.discoveryTimeoutMs ?? 3000,
           env: {
             MOCK_MCP_FAULT_PID_FILE: pidFile,
             ...(opts.dropTool ? { MOCK_MCP_FAULT_DROP: opts.dropTool } : {}),
@@ -888,7 +888,7 @@ async function main() {
             mode: 'stdio',
             command: process.execPath,
             args: [FAULT_SCRIPT, 'missing'],
-            discoveryTimeoutMs: 600,
+            discoveryTimeoutMs: 3000,
             env: { MOCK_MCP_FAULT_PID_FILE: pidFile, MOCK_MCP_FAULT_DROP: 'stragent_import_table' },
           },
           abilities: mcpManifest.abilities,

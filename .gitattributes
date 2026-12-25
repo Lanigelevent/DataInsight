@@ -33,3 +33,5 @@ android/app/src/test/resources/model-verify-baseline/** -text
 android/app/src/test/resources/diagnostics-baseline/** -text
 # context-v1 pin 的 git-am 补丁：行尾/空白逐字参与补丁应用与提交 SHA 复现。
 android/patches/str-agent-context-v1.patch -text
+# 中文 120 例评测集：离线结构与摘要冻结测试按字节核对，不做行尾转换。
+android/app/src/androidTest/assets/** -text

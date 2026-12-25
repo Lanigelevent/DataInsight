@@ -3,10 +3,13 @@ package zcx.datainsight.cap.amoo
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import zcx.datainsight.platform.amoo.AmooUiNode
@@ -88,12 +91,32 @@ class AmooAccessService : AccessibilityService() {
         return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    /** SET_TEXT 不生效时的粘贴兜底（只读输入法场景）。 */
+    /**
+     * SET_TEXT 不生效时的粘贴兜底（只读输入法场景）。
+     * 提示词只在本调用内临时写入剪贴板：Android 13+ 标记为敏感内容隐藏预览，
+     * 无论粘贴是否成功都在 finally 清空；服务从不读取剪贴板正文。
+     */
     fun paste(value: String): Boolean {
         val cm = getSystemService(ClipboardManager::class.java) ?: return false
-        cm.setPrimaryClip(ClipData.newPlainText("datainsight", value))
         val target = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        return target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        val clip = ClipData.newPlainText("datainsight", value)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        cm.setPrimaryClip(clip)
+        return try {
+            target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        } finally {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    cm.clearPrimaryClip()
+                } else {
+                    cm.setPrimaryClip(ClipData.newPlainText("datainsight", ""))
+                }
+            }
+        }
     }
 
     /** 当前活动窗口包名（读不到给 null，不猜）。 */

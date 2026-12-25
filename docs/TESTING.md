@@ -24,6 +24,7 @@
 | 包同源 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 全四组指纹 `current` | 否 |
 | `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖交接包外 xlsx 夹具缺席时显式记跳过）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 否（改动时必跑） |
 | Web CWV 探针 | `node android/web-cwv-probe.mjs`（先构建 client；需本机 Edge） | 无头 Edge 本机回环测 LCP/CLS/FCP/TBT 与一次点击导航 event duration；仅趋势，不替代真实网络/真机字段 CWV | 否 |
+| 中文 120 例评测集形状 | `:app:testQaUnitTest`（`LocalModelBenchmarkSuiteTest`） | 校验 120 例 / 12 维 / 82 tune + 38 holdout / 判据字段 / 字节摘要冻结；不跑模型，不等于模型质量验收 | 否（随单测） |
 
 ## 2. Node 契约闸门（十八道）
 
@@ -61,7 +62,7 @@
 
 ## 4. 安卓动态与设备
 
-- **C2**（离线）：detekt 扫 `platform/` + `ui/screens/` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测。判据层零 Android 依赖，生命周期分支不需要真机。覆盖率用 `:app:qaCoverageReport`（JaCoCo 0.8.12，本机缓存已有；报告在 `android/app/build/reports/jacoco/qaCoverageReport/`），随后 `node android/coverage-check.mjs` 检查 LINE ≥40% / BRANCH ≥25%；Kover/Roborazzi/Paparazzi 依赖未缓存，离线不接。
+- **C2**（离线）：detekt 扫 `platform/` + `ui/screens/` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测。判据层零 Android 依赖，生命周期分支不需要真机。覆盖率用 `:app:qaCoverageReport`（JaCoCo 0.8.12，本机缓存已有；报告在 `android/app/build/reports/jacoco/qaCoverageReport/`），随后 `node android/coverage-check.mjs` 检查 LINE ≥46% / BRANCH ≥29%；Kover/Roborazzi/Paparazzi 依赖未缓存，离线不接。
 - **六步闸门** `android\di-gate.cmd <SERIAL>`：装载解析 → 文档判据 → detekt/lint → JVM 单测 → `assembleDebug` → 真机回归。只认登记序列号，非本序列号退出 2；`--serial X` 与裸 `X` 都收。
 - **真机回归** `node android/device-check.mjs --serial <SERIAL>`：17 步 + 截图留证；装包前先判包体新鲜度；含界面走查、图片 OCR 端到端、空态一键动线。身份闸要求 `--serial` ↔ `adb devices -l` ↔ `adb emu avd name` ↔ `dedicated-avds.json` 四方对齐，不过退出 2 且零写入。`--allow-wipe` 只在专用模拟器生效；`--allow-model` 才允许真模型；`--apk` 要给绝对路径（按 `android/` 解析）。
 - **模拟器回归** `node android/emulator/run-check.mjs`：先核目标身份，再复用/启动 AVD，装 `-emu.apk`，推 4 份合成样本，跑 `device-check --emulator`，`finally` 只删本轮推出、推前不在场的文件。

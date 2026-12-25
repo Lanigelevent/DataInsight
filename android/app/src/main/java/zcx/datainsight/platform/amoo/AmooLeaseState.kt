@@ -25,6 +25,12 @@ object AmooLeaseState {
         lease
     }
 
+    /** 长驱动轮询时续约；未持有时不凭空造出一条租约。 */
+    fun renewIfHeld(now: Long): Lease = synchronized(lock) {
+        if (lease.holder.isNotEmpty()) lease = AmooLease.renew(lease, now)
+        lease
+    }
+
     fun release() = synchronized(lock) {
         lease = AmooLease.released()
     }

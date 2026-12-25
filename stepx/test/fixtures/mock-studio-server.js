@@ -184,6 +184,9 @@ async function createMockStudio(options = {}) {
     res.writeHead(status, {
       'content-type': 'application/json; charset=utf-8',
       'content-length': Buffer.byteLength(text),
+      /* 每个 mock 都是独立端口的短命服务：不让客户端 keep-alive 复用连接，
+       * 否则端口被操作系统复用时 undici 可能拿旧池里的死连接报 "fetch failed"。 */
+      connection: 'close',
       ...extraHeaders,
     });
     res.end(text);

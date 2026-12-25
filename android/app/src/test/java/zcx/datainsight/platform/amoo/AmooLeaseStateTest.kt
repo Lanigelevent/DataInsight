@@ -43,6 +43,19 @@ class AmooLeaseStateTest {
     }
 
     @Test
+    fun `renewIfHeld 不凭空造租约，持有时延长 TTL 且身份不变`() {
+        val idle = AmooLeaseState.renewIfHeld(now = 1_000L)
+        assertEquals("", idle.holder)
+        assertFalse(idle.heldAt(1_000L))
+        val first = AmooLeaseState.acquire(now = 1_000L, turnId = "t-2")
+        val renewed = AmooLeaseState.renewIfHeld(now = 120_000L)
+        assertEquals(AmooLeaseState.HOLDER, renewed.holder)
+        assertEquals(first.since, renewed.since)
+        assertEquals(first.turnId, renewed.turnId)
+        assertEquals(120_000L + AmooLease.TTL_MS, renewed.expiresAt)
+    }
+
+    @Test
     fun `release 后快照回到未持有，且 TTL 过期即视为不持有`() {
         val held = AmooLeaseState.acquire(now = 1_000L)
         assertTrue(held.heldAt(1_000L))

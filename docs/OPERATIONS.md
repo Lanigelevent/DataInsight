@@ -66,7 +66,7 @@ gradle -p android "-PstrAgentDir=$pin" -I "$init" :app:testQaUnitTest :app:qaCov
 
 `-I` 在 `-p android` 下按 `android/` 解析，写相对路径 `android/gradle/...` 会变成 `android/android/gradle/...` 报错（2026-12-25 实测）；`DI_STR_AGENT_DIR` 与 `-PstrAgentDir` 要给同一个 clean pin 路径，`ANDROID_HOME` 也要就位。
 
-detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥40%、BRANCH ≥25%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
+detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥46%、BRANCH ≥29%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
 
 ### 2.5 控制台浏览器验收与降级场景
 
@@ -234,7 +234,7 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 
 - **gates 班**：push（master / main）与 PR 触发；`android/ci-probe.mjs --no-mutations` + `node stepx/test/gates.js`；跨仓两项在未配置变量时跳过。
 - **web 班**：push / PR / 手动触发；`web/` 依赖自愈 → `tsc --noEmit` → `node tests/run.mjs`（打包失败/夹具跳过分开计数）→ `node scripts/build.mjs --client`（含 CSP/dev 标记门禁）→ `node android/supply-chain-audit.mjs`（SBOM + 已知漏洞版本拒绝）；PR checkout 按 `GITHUB_SHA` 优先 fetch（兼容 `N/merge`），失败回退 HEAD_REF/REF_NAME。
-- **android-build 班**：push / PR / 手动触发；拉取 str-agent base、离线重建 v4 pin、编译 Kotlin、跑 JVM 单测（只读本轮新 XML）、生成 JaCoCo 覆盖率报告并执行 `coverage-check.mjs` 下限门禁（LINE ≥40% / BRANCH ≥25%）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红。
+- **android-build 班**：push / PR / 手动触发；拉取 str-agent base、离线重建 v4 pin、编译 Kotlin、跑 JVM 单测（只读本轮新 XML）、生成 JaCoCo 覆盖率报告并执行 `coverage-check.mjs` 下限门禁（LINE ≥46% / BRANCH ≥29%）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红。
 - **eval-baseline 班**：手动 / 定时触发；拉取 pin 分支并跑评测基线测试。
 - **mutations 班**：定时（每日 18:00 UTC）或 `workflow_dispatch`；10 片并行，每片 `DI_PROBE_MUTATION_SHARD=$i DI_PROBE_MUTATION_SHARDS=10 node android/ci-probe.mjs`，写 `SHARD_<i>_EXIT=<code>`，随后 `node android/ci-probe-union.mjs android/build/logs/ci-shards/shard-*.log`。
 - 并集器 fail-closed：缺退出标记 / 片退出码非零 / 汇总非全绿 / 变异名重复 / 唯一数 ≠ 合计 ⇒ `exit 1`；不许加 `|| true`。

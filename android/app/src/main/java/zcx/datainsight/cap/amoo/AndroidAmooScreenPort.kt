@@ -8,6 +8,7 @@ import zcx.datainsight.platform.agent.AmooScreenPort
 import zcx.datainsight.platform.agent.LlmTransportException
 import zcx.datainsight.platform.amoo.AmooChatUi
 import zcx.datainsight.platform.amoo.AmooError
+import zcx.datainsight.platform.amoo.AmooLeaseState
 import zcx.datainsight.platform.amoo.AmooUiNode
 import zcx.datainsight.platform.amoo.AmooUiTree
 import zcx.datainsight.platform.amoo.FallbackSignals
@@ -95,6 +96,7 @@ class AndroidAmooScreenPort(private val ctx: Context) : AmooScreenPort {
             val raw = AmooUiTree.extractAnswerText(nodes, marker)
             if (raw.isNotEmpty()) best = raw
             val now = System.currentTimeMillis()
+            AmooLeaseState.renewIfHeld(now)
             stableSince = AmooUiTree.trackStability(raw, last, stableSince, now)
             last = raw
             if (AmooUiTree.isSettled(raw, stableSince, now)) {

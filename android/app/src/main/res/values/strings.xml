@@ -3,6 +3,6 @@
     <string name="app_name">DataInsight</string>
     <string name="amoo_a11y_label">DataInsight 读屏（AMOO 桥接）</string>
     <string name="amoo_driver_a11y_label">DataInsight 驱动 AMOO（实验）</string>
-    <string name="amoo_driver_a11y_description">在用户显式选择 AMOO 并点下分析后，代你打开 AMOO、写入提示词并读回回答；不做截图、不监听触摸。</string>
+    <string name="amoo_driver_a11y_description">在用户显式选择 AMOO 并点下分析后，代你打开 AMOO、写入提示词并读回回答（粘贴兜底时临时写入剪贴板并用后清空）；不做截图、不监听触摸。</string>
     <string name="amoo_a11y_description">只读前台应用与输入框草稿，用于判断 AMOO 是否正被别的应用驱动；不点击、不注入、不改设置。</string>
 </resources>

@@ -2,7 +2,7 @@
 /**
  * 离线覆盖率门禁：读取 JaCoCo XML 并检查 LINE / BRANCH 覆盖率下限。
  *
- * 用法：node android/coverage-check.mjs [--report <xml>] [--min-line 40] [--min-branch 25]
+ * 用法：node android/coverage-check.mjs [--report <xml>] [--min-line 46] [--min-branch 29]
  * 退出码：0 达标；1 低于下限或读数/报告缺失；2 用法错误。
  * 报告由 `:app:qaCoverageReport` 生成（android/app/build/reports/jacoco/qaCoverageReport/qaCoverageReport.xml）。
  */
@@ -19,10 +19,10 @@ function valueOf(flag, fallback) {
 }
 
 const reportPath = valueOf('--report', DEFAULT_REPORT)
-const minLine = Number(valueOf('--min-line', '40'))
-const minBranch = Number(valueOf('--min-branch', '25'))
+const minLine = Number(valueOf('--min-line', '46'))
+const minBranch = Number(valueOf('--min-branch', '29'))
 if (!Number.isFinite(minLine) || !Number.isFinite(minBranch) || minLine < 0 || minBranch < 0) {
-  console.error('用法：node android/coverage-check.mjs [--report <xml>] [--min-line 40] [--min-branch 25]')
+  console.error('用法：node android/coverage-check.mjs [--report <xml>] [--min-line 46] [--min-branch 29]')
   process.exit(2)
 }
 if (!fs.existsSync(reportPath)) {
