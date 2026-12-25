@@ -14,9 +14,15 @@ android {
         minSdk 26
         targetSdk 34
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        // 基线只在登记过的模拟器上取（debug 包）：EMULATOR/DEBUGGABLE 是两类已知警告，
-        // macrobenchmark 默认把它们当错误拒跑。压掉的是"环境类别"这一层，不是任何读数。
-        testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR,DEBUGGABLE"
+        // 模拟器上的环境类警告可显式压制；被测目标用非 debuggable 的 benchmark 构建型。
+        testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR"
+    }
+    buildTypes {
+        benchmark {
+            debuggable true
+            signingConfig signingConfigs.getByName("debug")
+            matchingFallbacks = ['release']
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }

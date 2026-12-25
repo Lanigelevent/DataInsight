@@ -109,6 +109,13 @@ android {
             shrinkResources false
             signingConfig signingConfigs.getByName("debug")
         }
+        /* macrobenchmark 目标型：非 debuggable（release 口径）但用 debug 签名便于台架安装，不进交付包。 */
+        benchmark {
+            initWith release
+            matchingFallbacks = ['release']
+            signingConfig signingConfigs.getByName("debug")
+            debuggable false
+        }
     }
     testBuildType "qa"
     packagingOptions { resources.excludes += ['META-INF/*'] }
