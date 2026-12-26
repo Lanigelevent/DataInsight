@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import com.stragent.core.dataset.Dataset
 import com.stragent.core.dataset.summarize
 import com.stragent.core.report.ReportLib
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,7 +13,7 @@ import zcx.datainsight.AppUiState
 import zcx.datainsight.AppViewModel
 import zcx.datainsight.platform.Admission
 import zcx.datainsight.platform.AnalysisOption
-import zcx.datainsight.platform.agent.CancellableLlmClient
+import zcx.datainsight.platform.agent.ActiveClients
 import zcx.datainsight.platform.agent.FilePrefsStore
 import zcx.datainsight.platform.agent.ReportMaterialPolicy
 import zcx.datainsight.platform.ColumnProfiles
@@ -31,7 +30,7 @@ interface SelectionHost {
     val prefs: SharedPreferences
     val accessPrefs: FilePrefsStore
     val runIdentity: RunIdentityCoordinator
-    val activeClient: AtomicReference<CancellableLlmClient?>
+    val activeClients: ActiveClients
     var inProcessCanceled: Boolean
     var roleMemory: Map<String, Map<String, String>>
     suspend fun loadRoleDataset(datasetId: String): Dataset?
@@ -45,7 +44,6 @@ internal class SelectionController(private val host: SelectionHost) {
     private val prefs get() = host.prefs
     private val accessPrefs get() = host.accessPrefs
     private val runIdentity get() = host.runIdentity
-    private val activeClient get() = host.activeClient
     private var inProcessCanceled
         get() = host.inProcessCanceled
         set(value) { host.inProcessCanceled = value }
@@ -60,7 +58,8 @@ internal class SelectionController(private val host: SelectionHost) {
     fun stopAgentRun() {
         /* 进程内那路有两半：协作式取消位掐计算，真客户端掐在途传输/原生生成。
          * 只有真接了模型通道时后者才有东西可断；确定性那一档这里拿到的是 null，什么都不做。 */
-        activeClient.getAndSet(null)?.cancelActive()
+        host.activeClients.cancel(ActiveClients.Slot.ANALYSIS)
+        host.activeClients.cancel(ActiveClients.Slot.FOLLOWUP)
         inProcessCanceled = true
     }
 

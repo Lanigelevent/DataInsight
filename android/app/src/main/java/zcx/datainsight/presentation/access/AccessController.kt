@@ -18,7 +18,6 @@ import zcx.datainsight.platform.LocalModelStore
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.LocalServices
 import zcx.datainsight.platform.agent.AmooScreenLlmClient
-import zcx.datainsight.platform.agent.CancellableLlmClient
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ConnectionInput
 import zcx.datainsight.platform.agent.ConnectionOutcome
@@ -80,7 +79,6 @@ internal interface AccessHost {
     val modelAccessUseCase: ModelAccessUseCase
     val modelChannelUseCase: ModelChannelUseCase
     val credentialSlots: MutableMap<String, CredentialStore>
-    val activeClient: java.util.concurrent.atomic.AtomicReference<CancellableLlmClient?>
     val localServices: LocalServices
     val sandbox: DatasetSandbox
 }
@@ -453,8 +451,8 @@ internal class AccessController(private val host: AccessHost) {
      *    就绪度是真读数：有没有一枚可用的会话 cookie；
      * ③ AMOO 的通道是屏幕（5.3）不是 HTTP：旗标开才造屏幕客户端，关着仍是大声失败的占位；
      *    它不出站请求，所以后面不包脱敏。
-     * ④ `register = false` 给接入自证用：自证造端口只为问一次「通不通」，**不该把「停止」那一键的
-     *    目标从分析客户端换成自己**（`activeClient` 是那个目标的唯一指针）。
+     * ④ `register = false` 给接入自证用：自证造端口只为问一次「通不通」，**不该把自证的脱敏命中
+     *    计进用户分析回合的窗口**；停止槽位由协调器/文本控制器在拿到客户端后按工作流登记。
      */
     fun clientFor(plan: ChannelPlan, access: AccessSnapshot, register: Boolean = true): LlmClient = when (plan) {
         is ChannelPlan.Deterministic -> UnprovisionedLlmClient()
@@ -534,9 +532,7 @@ internal class AccessController(private val host: AccessHost) {
         }
         /* 两本账（T-MODEL-HEADER-SCOPE-2）：入口计数与盘上台账是不同来源的同一件事；
          * 只计数不改行为，取消键仍指向被包装的真实客户端。 */
-        val counted = CountingLlmClient(client)
-        if (register) host.activeClient.set(counted)
-        return counted
+        return CountingLlmClient(client)
     }
 
     /** 四个就绪度生产者的汇合（任务 #27）。每个读数都要有出处，读不到由 `notReady` 点名。 */

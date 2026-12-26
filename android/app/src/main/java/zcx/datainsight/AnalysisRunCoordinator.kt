@@ -8,7 +8,6 @@ import com.stragent.core.ai.ChatTurn
 import com.stragent.core.dataset.Dataset
 import com.stragent.core.ports.LlmClient
 import java.io.File
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +26,7 @@ import zcx.datainsight.platform.RunIdentityCoordinator
 import zcx.datainsight.platform.Settled
 import zcx.datainsight.platform.action.ActionExecutionStart
 import zcx.datainsight.platform.agent.AgentProgress
+import zcx.datainsight.platform.agent.ActiveClients
 import zcx.datainsight.platform.agent.CancellableLlmClient
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
@@ -64,7 +64,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         val scope: CoroutineScope
         var inProcessCanceled: Boolean
         val runIdentity: RunIdentityCoordinator
-        val activeClient: AtomicReference<CancellableLlmClient?>
+        val activeClients: ActiveClients
         val analysisRunPort: AnalysisRunPort
         val reportPublisher: ReportPublisher
         val agentDir: File
@@ -277,7 +277,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             } finally {
                 // 只清自己登记的那一枚：若并发的新轮已替换了指针，不能把别人的连接掐掉。
                 RunTraceStore.end()
-                if (activeSlot != null) host.activeClient.compareAndSet(activeSlot, null)
+                if (activeSlot != null) host.activeClients.clear(ActiveClients.Slot.ANALYSIS, activeSlot)
                 host.state.update { it.copy(agentProgress = null) }
                 host.endForegroundRun()
             }
@@ -462,6 +462,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         }
         return try {
             val client = host.clientFor(plan, access)
+            host.activeClients.register(ActiveClients.Slot.ANALYSIS, client as? CancellableLlmClient)
             /* T-AMOO-NARRATE-1（2026-12-05，用户拍板「沿用现有版式」）：只有 FactNarration(AMOO)
              * 才把概览叙述交给屏幕通道；其它路径 narration 为 null，零行为差异。 */
             val narration: ((String) -> String?)? =
@@ -619,6 +620,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
              * 落地时清空 ⇒ 拼接与最终值若有差也不会在屏上留下假账。 */
             val streamed = StringBuilder()
             val rawClient = host.clientFor(plan, access)
+            host.activeClients.register(ActiveClients.Slot.FOLLOWUP, rawClient as? CancellableLlmClient)
             val followupLlm = StreamingFollowupClient(rawClient) { token ->
                 streamed.append(token)
                 val soFar = streamed.toString()
@@ -822,7 +824,7 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             } finally {
                 followupTrace = RunTraceStore.snapshot()
                 RunTraceStore.end()
-                if (prepared.activeSlot != null) host.activeClient.compareAndSet(prepared.activeSlot, null)
+                if (prepared.activeSlot != null) host.activeClients.clear(ActiveClients.Slot.FOLLOWUP, prepared.activeSlot)
                 host.endForegroundRun()
             }
             AppRuntimeLog.log(

@@ -2,6 +2,11 @@ package zcx.datainsight
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewTreeObserver
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,10 +26,37 @@ class MainActivity : ComponentActivity() {
         val shareUri = extractShareUri(intent)
         val shareText = extractShareText(intent)
         setContent {
-            DataInsightTheme {
-                AppRoot(incomingShareLink = shareLink, incomingShareUri = shareUri, incomingShareText = shareText)
+            val vm: AppViewModel = viewModel()
+            val themeMode by vm.themeMode.collectAsState()
+            DataInsightTheme(themeMode = themeMode) {
+                AppRoot(
+                    viewModel = vm,
+                    incomingShareLink = shareLink,
+                    incomingShareUri = shareUri,
+                    incomingShareText = shareText,
+                )
             }
         }
+        markFirstFrameFullyDrawn()
+    }
+
+    /** 首帧 pre-draw 完成后向系统上报 fully drawn：Macrobenchmark 的 TTFD 指标需要这一上报（每进程一次）。 */
+    private fun markFirstFrameFullyDrawn() {
+        window.decorView.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
+                    window.decorView.post {
+                        if (firstFrameMarked.compareAndSet(false, true)) reportFullyDrawn()
+                    }
+                    return true
+                }
+            },
+        )
+    }
+
+    private companion object {
+        val firstFrameMarked = AtomicBoolean(false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -36,8 +68,11 @@ class MainActivity : ComponentActivity() {
         if (shareLink != null || shareUri != null || shareText != null) {
             if (shareLink != null) shareLinkVersion += 1
             setContent {
-                DataInsightTheme {
+                val vm: AppViewModel = viewModel()
+                val themeMode by vm.themeMode.collectAsState()
+                DataInsightTheme(themeMode = themeMode) {
                     AppRoot(
+                        viewModel = vm,
                         incomingShareLink = shareLink,
                         incomingShareLinkVersion = shareLinkVersion,
                         incomingShareUri = shareUri,

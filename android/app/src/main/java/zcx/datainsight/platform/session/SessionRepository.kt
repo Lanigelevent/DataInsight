@@ -19,6 +19,7 @@ import zcx.datainsight.platform.SessionMessageExtras
  * 三条沿用引擎的口径：一个会话一个 json、超过上限丢最久未更新（归档不参与）、
  * 损坏件跳过并记住原因（命中该 id 时点名），文件保留未动。
  */
+@Suppress("TooManyFunctions")
 class SessionRepository(
     dir: File,
     legacyDir: File? = null,
@@ -160,6 +161,33 @@ class SessionRepository(
     }
 
 
+
+    data class ImportOutcome(val added: Int, val skipped: Int)
+
+    /** 从备份恢复会话：只新增缺失 id，不覆盖已有；非法/损坏/重复项计入 skipped。 */
+    fun importSnapshot(sessions: org.json.JSONArray): ImportOutcome {
+        storage.loadOnce()
+        var added = 0
+        var skipped = 0
+        for (i in 0 until sessions.length()) {
+            if (importOne(sessions.optJSONObject(i))) added++ else skipped++
+        }
+        storage.evict(maxEntries)
+        return ImportOutcome(added, skipped)
+    }
+
+    private fun importOne(raw: JSONObject?): Boolean {
+        if (raw == null) return false
+        val id = raw.optString("id", "")
+        if (!SessionFiles.isSessionId(id)) return false
+        if (storage.cache.containsKey(id) || storage.corrupt.containsKey(id)) return false
+        val parsed = runCatching { SessionFiles.parse(raw.toString()) }.getOrNull() ?: return false
+        val stamp = parsed.optLong("updatedAt", 0L).takeIf { it > 0 } ?: now()
+        storage.cache[id] = parsed
+        storage.updatedAt[id] = stamp
+        storage.write(id, parsed)
+        return true
+    }
 
     /** 统计信息（与引擎同口径，供排障与门禁用）。 */
     fun status(): JSONObject {

@@ -7,18 +7,16 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /** 任务断点的文件存储：一条任务一个 JSON，原子替换写入，启动时把遗留 RUNNING 收成 INTERRUPTED。 */
 @Suppress("TooManyFunctions")
 internal class TaskCheckpointStore(
     val dir: File,
-    private val maxRetained: Int = 200,
+    private val maxRetained: Int = TaskCheckpointOps.DEFAULT_MAX_RETAINED,
 ) {
     private val lock = Any()
-
-    init {
-        dir.mkdirs()
-    }
 
     fun load(taskId: String): TaskCheckpoint? = synchronized(lock) { readFile(fileOf(taskId)) }
 
@@ -37,26 +35,8 @@ internal class TaskCheckpointStore(
         resumable: Boolean = true,
     ): TaskCheckpoint = synchronized(lock) {
         val now = System.currentTimeMillis()
-        val spec = TaskCatalog.spec(workflow)
-        val previous = readFile(fileOf(taskId))
-        val checkpoint = TaskCheckpoint(
-            taskId = taskId,
-            workflow = workflow,
-            correlationId = correlationId,
-            title = title.ifBlank { spec.title },
-            stage = stage.ifBlank { spec.stages.firstOrNull().orEmpty() },
-            status = TaskCheckpoint.STATUS_RUNNING,
-            resumable = resumable,
-            resumeMode = spec.resumeMode.name,
-            attempt = (previous?.attempt ?: 0) + 1,
-            done = 0,
-            total = 0,
-            errorCode = null,
-            retryable = false,
-            errorMessage = null,
-            createdAt = previous?.createdAt ?: now,
-            updatedAt = now,
-            metadata = metadata,
+        val checkpoint = TaskCheckpointOps.begin(
+            readFile(fileOf(taskId)), taskId, workflow, correlationId, title, stage, metadata, resumable, now,
         )
         write(checkpoint)
         checkpoint
@@ -71,31 +51,17 @@ internal class TaskCheckpointStore(
         title: String,
         metadata: Map<String, String>?,
     ): TaskCheckpoint? = synchronized(lock) {
-        val current = readFile(fileOf(taskId)) ?: return null
-        val next = current.copy(
-            stage = stage.ifBlank { current.stage },
-            done = done,
-            total = total,
-            title = title.ifBlank { current.title },
-            updatedAt = System.currentTimeMillis(),
-            metadata = if (metadata == null) current.metadata else current.metadata + metadata,
-        )
-        write(next)
+        val next = TaskCheckpointOps.stage(readFile(fileOf(taskId)), stage, done, total, title, metadata, System.currentTimeMillis())
+        if (next != null) write(next)
         next
     }
 
     fun complete(taskId: String, metadata: Map<String, String>?): TaskCheckpoint? = synchronized(lock) {
-        val current = readFile(fileOf(taskId)) ?: return null
-        val next = current.copy(
-            status = TaskCheckpoint.STATUS_COMPLETED,
-            errorCode = null,
-            retryable = false,
-            errorMessage = null,
-            updatedAt = System.currentTimeMillis(),
-            metadata = if (metadata == null) current.metadata else current.metadata + metadata,
-        )
-        write(next)
-        pruneLocked()
+        val next = TaskCheckpointOps.complete(readFile(fileOf(taskId)), metadata, System.currentTimeMillis())
+        if (next != null) {
+            write(next)
+            pruneLocked()
+        }
         next
     }
 
@@ -108,60 +74,33 @@ internal class TaskCheckpointStore(
         stage: String,
         metadata: Map<String, String>?,
     ): TaskCheckpoint? = synchronized(lock) {
-        val current = readFile(fileOf(taskId)) ?: return null
-        if (current.status == TaskCheckpoint.STATUS_COMPLETED) return current
-        val next = current.copy(
-            status = TaskCheckpoint.STATUS_FAILED,
-            stage = stage.ifBlank { current.stage },
-            errorCode = code,
-            retryable = retryable,
-            errorMessage = message.take(400),
-            updatedAt = System.currentTimeMillis(),
-            metadata = if (metadata == null) current.metadata else current.metadata + metadata,
-        )
-        write(next)
-        pruneLocked()
+        val current = readFile(fileOf(taskId))
+        val next = TaskCheckpointOps.fail(current, code, retryable, message, stage, metadata, System.currentTimeMillis())
+        if (next != null) {
+            if (next !== current) write(next)
+            if (next.status != current?.status) pruneLocked()
+        }
         next
     }
 
     fun cancel(taskId: String, stage: String, reason: String): TaskCheckpoint? = synchronized(lock) {
-        val current = readFile(fileOf(taskId)) ?: return null
-        if (current.status == TaskCheckpoint.STATUS_COMPLETED) return current
-        val next = current.copy(
-            status = TaskCheckpoint.STATUS_CANCELLED,
-            stage = stage.ifBlank { current.stage },
-            errorCode = "CANCELLED",
-            retryable = false,
-            errorMessage = reason.take(400),
-            updatedAt = System.currentTimeMillis(),
-        )
-        write(next)
-        pruneLocked()
+        val current = readFile(fileOf(taskId))
+        val next = TaskCheckpointOps.cancel(current, stage, reason, System.currentTimeMillis())
+        if (next != null) {
+            if (next !== current) write(next)
+            if (next.status != current?.status) pruneLocked()
+        }
         next
     }
 
     fun resume(taskId: String): TaskCheckpoint? = synchronized(lock) {
-        val current = readFile(fileOf(taskId)) ?: return null
-        if (!current.canResume) return null
-        val next = current.copy(
-            status = TaskCheckpoint.STATUS_RUNNING,
-            attempt = current.attempt + 1,
-            errorCode = null,
-            retryable = false,
-            errorMessage = null,
-            updatedAt = System.currentTimeMillis(),
-        )
-        write(next)
+        val next = TaskCheckpointOps.resume(readFile(fileOf(taskId)), System.currentTimeMillis())
+        if (next != null) write(next)
         next
     }
 
     fun findActive(workflow: String, correlationId: String?): TaskCheckpoint? = synchronized(lock) {
-        val running = list().filter {
-            it.status == TaskCheckpoint.STATUS_RUNNING &&
-                it.workflow == workflow &&
-                (correlationId == null || it.correlationId == correlationId)
-        }
-        if (correlationId == null) running.singleOrNull() else running.firstOrNull()
+        TaskCheckpointOps.findActive(list(), workflow, correlationId)
     }
 
     fun recoverInterrupted(): List<TaskCheckpoint> = synchronized(lock) {
@@ -170,13 +109,7 @@ internal class TaskCheckpointStore(
         for (file in files()) {
             val current = readFile(file) ?: continue
             if (current.status == TaskCheckpoint.STATUS_RUNNING) {
-                val next = current.copy(
-                    status = TaskCheckpoint.STATUS_INTERRUPTED,
-                    errorCode = "INTERRUPTED",
-                    retryable = true,
-                    errorMessage = "进程在任务完成前退出，可从断点续跑",
-                    updatedAt = now,
-                )
+                val next = TaskCheckpointOps.interrupted(current, now)
                 write(next)
                 recovered.add(next)
             }
@@ -236,30 +169,65 @@ internal class TaskCheckpointStore(
 
 /**
  * 应用级任务生命周期入口：所有工作流的断点落盘、阶段日志、失败码与续跑都走这里。
- * 运行日志只写元数据（taskId/workflow/stage/errorCode/attempt），不写正文与凭据；
- * 恢复所需的输入/问题等私有元数据只留在应用私有检查点文件里。
+ *
+ * 生产运行期（[initialize]）使用内存快照 + 单线程 IO executor 异步落盘：调用点（主线程）只做
+ * 内存状态变换与结构化日志，不在主线程碰文件。测试用 [installForTest] 保持同步直写以便现有
+ * 断点生命周期断言不受异步调度影响。
  */
 @Suppress("TooManyFunctions")
 internal object TaskCheckpoints {
     private const val TAG = "task"
+    private val lock = Any()
     @Volatile private var store: TaskCheckpointStore? = null
+    @Volatile private var executor: ExecutorService? = null
+    private val cache = LinkedHashMap<String, TaskCheckpoint>()
+    private val dirty = HashSet<String>()
 
     fun initialize(context: Context) {
         val created = TaskCheckpointStore(File(context.filesDir, "task-checkpoints"))
-        store = created
-        val recovered = safe { created.recoverInterrupted() }.orEmpty()
-        AppRuntimeLog.log(
-            "task_recovery_scan",
-            tag = TAG,
-            fields = mapOf("interrupted" to recovered.size, "total" to created.list().size),
-        )
-        for (checkpoint in recovered) {
-            AppRuntimeLog.log("task_interrupted", level = "WARN", tag = TAG, fields = fieldsOf(checkpoint))
+        val exec = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "task-checkpoints-io").apply { isDaemon = true }
+        }
+        synchronized(lock) {
+            executor?.shutdownNow()
+            store = created
+            executor = exec
+            cache.clear()
+            dirty.clear()
+        }
+        exec.submit {
+            val recovered = safe { created.recoverInterrupted() }.orEmpty()
+            val all = safe { created.list() }.orEmpty()
+            synchronized(lock) {
+                for (checkpoint in all) {
+                    if (checkpoint.taskId !in dirty) cache[checkpoint.taskId] = checkpoint
+                }
+            }
+            AppRuntimeLog.log(
+                "task_recovery_scan",
+                tag = TAG,
+                fields = mapOf("interrupted" to recovered.size, "total" to all.size),
+            )
+            for (checkpoint in recovered) {
+                AppRuntimeLog.log("task_interrupted", level = "WARN", tag = TAG, fields = fieldsOf(checkpoint))
+            }
         }
     }
 
     internal fun installForTest(testStore: TaskCheckpointStore?) {
-        store = testStore
+        synchronized(lock) {
+            executor?.shutdownNow()
+            executor = null
+            store = testStore
+            cache.clear()
+            dirty.clear()
+        }
+    }
+
+    /** 测试等待异步初始化/落盘队列清空。 */
+    internal fun awaitIdleForTest() {
+        val exec = executor ?: return
+        runCatching { exec.submit {}.get() }
     }
 
     @Suppress("LongParameterList")
@@ -272,16 +240,32 @@ internal object TaskCheckpoints {
         title: String = "",
     ): TaskCheckpoint? {
         val current = store ?: return null
-        val previous = current.load(taskId)
-        val checkpoint = safe {
-            current.begin(taskId, workflow, correlationId, title, stage, metadata)
-        } ?: return null
+        val exec = executor
+        if (exec == null) {
+            val previous = current.load(taskId)
+            val checkpoint = safe { current.begin(taskId, workflow, correlationId, title, stage, metadata) } ?: return null
+            logStarted(checkpoint, previous)
+            return checkpoint
+        }
+        val now = System.currentTimeMillis()
+        val (previous, checkpoint) = synchronized(lock) {
+            val prev = cache[taskId]
+            val next = TaskCheckpointOps.begin(prev, taskId, workflow, correlationId, title, stage, metadata, true, now)
+            cache[taskId] = next
+            dirty.add(taskId)
+            prev to next
+        }
+        logStarted(checkpoint, previous)
+        exec.submit { safe { current.begin(taskId, workflow, correlationId, title, stage, metadata) } }
+        return checkpoint
+    }
+
+    private fun logStarted(checkpoint: TaskCheckpoint, previous: TaskCheckpoint?) {
         AppRuntimeLog.log(
             "task_started",
             tag = TAG,
             fields = fieldsOf(checkpoint, mapOf("previousStatus" to previous?.status)),
         )
-        return checkpoint
     }
 
     @Suppress("LongParameterList")
@@ -294,15 +278,41 @@ internal object TaskCheckpoints {
         metadata: Map<String, String>? = null,
     ): TaskCheckpoint? {
         val current = store ?: return null
-        val checkpoint = safe { current.stage(taskId, stage, done, total, title, metadata) } ?: return null
+        val exec = executor
+        if (exec == null) {
+            val checkpoint = safe { current.stage(taskId, stage, done, total, title, metadata) } ?: return null
+            AppRuntimeLog.log("task_stage", tag = TAG, fields = fieldsOf(checkpoint))
+            return checkpoint
+        }
+        val now = System.currentTimeMillis()
+        val checkpoint = synchronized(lock) {
+            val next = TaskCheckpointOps.stage(cache[taskId], stage, done, total, title, metadata, now) ?: return null
+            cache[taskId] = next
+            dirty.add(taskId)
+            next
+        }
         AppRuntimeLog.log("task_stage", tag = TAG, fields = fieldsOf(checkpoint))
+        exec.submit { safe { current.stage(taskId, stage, done, total, title, metadata) } }
         return checkpoint
     }
 
     fun complete(taskId: String, metadata: Map<String, String>? = null): TaskCheckpoint? {
         val current = store ?: return null
-        val checkpoint = safe { current.complete(taskId, metadata) } ?: return null
+        val exec = executor
+        if (exec == null) {
+            val checkpoint = safe { current.complete(taskId, metadata) } ?: return null
+            AppRuntimeLog.log("task_completed", tag = TAG, fields = fieldsOf(checkpoint))
+            return checkpoint
+        }
+        val checkpoint = synchronized(lock) {
+            val next = TaskCheckpointOps.complete(cache[taskId], metadata, System.currentTimeMillis()) ?: return null
+            cache[taskId] = next
+            dirty.add(taskId)
+            pruneCacheLocked()
+            next
+        }
         AppRuntimeLog.log("task_completed", tag = TAG, fields = fieldsOf(checkpoint))
+        exec.submit { safe { current.complete(taskId, metadata) } }
         return checkpoint
     }
 
@@ -316,22 +326,73 @@ internal object TaskCheckpoints {
         metadata: Map<String, String>? = null,
     ): TaskCheckpoint? {
         val current = store ?: return null
-        val checkpoint = safe { current.fail(taskId, code, retryable, message, stage, metadata) } ?: return null
+        val exec = executor
+        if (exec == null) {
+            val checkpoint = safe { current.fail(taskId, code, retryable, message, stage, metadata) } ?: return null
+            AppRuntimeLog.log("task_failed", level = "ERROR", tag = TAG, fields = fieldsOf(checkpoint))
+            return checkpoint
+        }
+        val checkpoint = synchronized(lock) {
+            val prev = cache[taskId]
+            val next = TaskCheckpointOps.fail(prev, code, retryable, message, stage, metadata, System.currentTimeMillis())
+            if (next == null) return null
+            if (next !== prev) cache[taskId] = next
+            dirty.add(taskId)
+            if (next.status != prev?.status) pruneCacheLocked()
+            next
+        }
         AppRuntimeLog.log("task_failed", level = "ERROR", tag = TAG, fields = fieldsOf(checkpoint))
+        exec.submit { safe { current.fail(taskId, code, retryable, message, stage, metadata) } }
         return checkpoint
     }
 
     fun cancel(taskId: String, stage: String = "", reason: String = ""): TaskCheckpoint? {
         val current = store ?: return null
-        val checkpoint = safe { current.cancel(taskId, stage, reason) } ?: return null
+        val exec = executor
+        if (exec == null) {
+            val checkpoint = safe { current.cancel(taskId, stage, reason) } ?: return null
+            AppRuntimeLog.log("task_cancelled", tag = TAG, fields = fieldsOf(checkpoint))
+            return checkpoint
+        }
+        val checkpoint = synchronized(lock) {
+            val prev = cache[taskId]
+            val next = TaskCheckpointOps.cancel(prev, stage, reason, System.currentTimeMillis())
+            if (next == null) return null
+            if (next !== prev) cache[taskId] = next
+            dirty.add(taskId)
+            if (next.status != prev?.status) pruneCacheLocked()
+            next
+        }
         AppRuntimeLog.log("task_cancelled", tag = TAG, fields = fieldsOf(checkpoint))
+        exec.submit { safe { current.cancel(taskId, stage, reason) } }
         return checkpoint
     }
 
     fun resume(taskId: String): TaskCheckpoint? {
         val current = store ?: return null
-        val before = current.load(taskId)
-        val checkpoint = safe { current.resume(taskId) }
+        val exec = executor
+        if (exec == null) {
+            val before = current.load(taskId)
+            val checkpoint = safe { current.resume(taskId) }
+            logResume(taskId, checkpoint, before)
+            return checkpoint
+        }
+        val now = System.currentTimeMillis()
+        val (before, checkpoint) = synchronized(lock) {
+            val prev = cache[taskId]
+            val next = TaskCheckpointOps.resume(prev, now)
+            if (next != null) {
+                cache[taskId] = next
+                dirty.add(taskId)
+            }
+            prev to next
+        }
+        logResume(taskId, checkpoint, before)
+        if (checkpoint != null) exec.submit { safe { current.resume(taskId) } }
+        return checkpoint
+    }
+
+    private fun logResume(taskId: String, checkpoint: TaskCheckpoint?, before: TaskCheckpoint?) {
         if (checkpoint == null) {
             AppRuntimeLog.log(
                 "task_resume_rejected",
@@ -345,14 +406,13 @@ internal object TaskCheckpoints {
                     "resumable" to before?.canResume,
                 ),
             )
-            return null
+            return
         }
         AppRuntimeLog.log(
             "task_resumed",
             tag = TAG,
             fields = fieldsOf(checkpoint, mapOf("previousStatus" to before?.status)),
         )
-        return checkpoint
     }
 
     @Suppress("LongParameterList")
@@ -364,19 +424,13 @@ internal object TaskCheckpoints {
         message: String,
         stage: String,
     ): TaskCheckpoint? {
-        val current = store ?: return null
-        val active = current.findActive(workflow, correlationId) ?: return null
-        val checkpoint = safe { current.fail(active.taskId, code, retryable, message, stage, null) } ?: return null
-        AppRuntimeLog.log("task_failed", level = "ERROR", tag = TAG, fields = fieldsOf(checkpoint))
-        return checkpoint
+        val active = activeTask(workflow, correlationId) ?: return null
+        return fail(active.taskId, code, retryable, message, stage, null)
     }
 
     fun cancelActive(workflow: String, correlationId: String?, stage: String, reason: String): TaskCheckpoint? {
-        val current = store ?: return null
-        val active = current.findActive(workflow, correlationId) ?: return null
-        val checkpoint = safe { current.cancel(active.taskId, stage, reason) } ?: return null
-        AppRuntimeLog.log("task_cancelled", tag = TAG, fields = fieldsOf(checkpoint))
-        return checkpoint
+        val active = activeTask(workflow, correlationId) ?: return null
+        return cancel(active.taskId, stage, reason)
     }
 
     /** 没有显式 begin 的短任务失败时补一条幂等重放检查点，保证所有失败任务都能被续跑入口找到。 */
@@ -392,35 +446,74 @@ internal object TaskCheckpoints {
         val current = store ?: return null
         if (TaskCatalog.spec(workflow).resumeMode != TaskResumeMode.IDEMPOTENT_REPLAY) return null
         val taskId = "$workflow:${correlationId ?: "general"}:replay"
-        safe {
-            current.begin(
-                taskId,
-                workflow,
-                correlationId,
-                "",
-                stage,
-                mapOf("replay" to "true", "failedStage" to stage),
+        val meta = mapOf("replay" to "true", "failedStage" to stage)
+        val exec = executor
+        if (exec == null) {
+            safe { current.begin(taskId, workflow, correlationId, "", stage, meta) } ?: return null
+            val failed = safe { current.fail(taskId, code, retryable, message, stage, null) } ?: return null
+            AppRuntimeLog.log("task_failed", level = "ERROR", tag = TAG, fields = fieldsOf(failed, mapOf("synthetic" to true)))
+            return failed
+        }
+        val failed = synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val previous = cache[taskId]
+            val started = TaskCheckpointOps.begin(
+                previous, taskId, workflow, correlationId, "", stage, meta, true, now,
             )
-        } ?: return null
-        val failed = safe { current.fail(taskId, code, retryable, message, stage, null) } ?: return null
+            val next = TaskCheckpointOps.fail(started, code, retryable, message, stage, null, now) ?: return null
+            cache[taskId] = next
+            dirty.add(taskId)
+            next
+        }
         AppRuntimeLog.log("task_failed", level = "ERROR", tag = TAG, fields = fieldsOf(failed, mapOf("synthetic" to true)))
+        exec.submit {
+            safe {
+                current.begin(taskId, workflow, correlationId, "", stage, meta)
+                current.fail(taskId, code, retryable, message, stage, null)
+            }
+        }
         return failed
     }
 
     fun activeTaskId(workflow: String, correlationId: String?): String? =
-        store?.findActive(workflow, correlationId)?.taskId
+        activeTask(workflow, correlationId)?.taskId
 
-    fun find(taskId: String): TaskCheckpoint? = store?.load(taskId)
+    private fun activeTask(workflow: String, correlationId: String?): TaskCheckpoint? {
+        val current = store ?: return null
+        if (executor == null) return current.findActive(workflow, correlationId)
+        return synchronized(lock) { TaskCheckpointOps.findActive(cache.values.toList(), workflow, correlationId) }
+    }
 
-    fun interrupted(workflow: String? = null): List<TaskCheckpoint> =
-        store?.list().orEmpty().filter {
-            it.status == TaskCheckpoint.STATUS_INTERRUPTED && (workflow == null || it.workflow == workflow)
-        }
+    fun find(taskId: String): TaskCheckpoint? {
+        val current = store ?: return null
+        if (executor == null) return current.load(taskId)
+        return synchronized(lock) { cache[taskId] }
+    }
+
+    fun interrupted(workflow: String? = null): List<TaskCheckpoint> = list().filter {
+        it.status == TaskCheckpoint.STATUS_INTERRUPTED && (workflow == null || it.workflow == workflow)
+    }
 
     fun resumable(workflow: String? = null): List<TaskCheckpoint> =
-        store?.list().orEmpty().filter { it.canResume && (workflow == null || it.workflow == workflow) }
+        list().filter { it.canResume && (workflow == null || it.workflow == workflow) }
 
-    fun list(): List<TaskCheckpoint> = store?.list().orEmpty()
+    fun list(): List<TaskCheckpoint> {
+        val current = store ?: return emptyList()
+        if (executor == null) return current.list()
+        return synchronized(lock) { cache.values.sortedByDescending { it.updatedAt } }
+    }
+
+    private fun pruneCacheLocked() {
+        val terminal = cache.values.filter {
+            it.status == TaskCheckpoint.STATUS_COMPLETED ||
+                it.status == TaskCheckpoint.STATUS_FAILED ||
+                it.status == TaskCheckpoint.STATUS_CANCELLED
+        }
+        if (terminal.size <= TaskCheckpointOps.DEFAULT_MAX_RETAINED) return
+        terminal.sortedByDescending { it.updatedAt }
+            .drop(TaskCheckpointOps.DEFAULT_MAX_RETAINED)
+            .forEach { cache.remove(it.taskId) }
+    }
 
     private fun fieldsOf(checkpoint: TaskCheckpoint, extra: Map<String, Any?> = emptyMap()): Map<String, Any?> =
         linkedMapOf<String, Any?>(

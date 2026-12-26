@@ -1,0 +1,11 @@
+description: DataInsight promptfoo 接线冒烟（mock 模式，不连真实模型）
+prompts:
+  - "{{prompt}}"
+providers:
+  - id: "exec:node provider.mjs"
+tests:
+  - vars:
+      prompt: "ping"
+    assert:
+      - type: equals
+        value: pong

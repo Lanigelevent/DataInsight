@@ -19,6 +19,7 @@
 | CameraX（core/camera2/lifecycle/view） | https://developer.android.com/media/camera/camerax | 直接依赖 | 拍纸面表格 → OCR 预览链 | 原生应用 | Apache-2.0 | libs.versions.toml |
 | OkHttp + mockwebserver3 | https://github.com/square/okhttp | 直接依赖 | HTTP/SSE/WebSocket；mock 仅测试 | 网络层 | Apache-2.0 | libs.versions.toml |
 | JUnit4 / JSON-java / Robolectric / androidx.test / benchmark / Compose UI Test | https://github.com/junit-team/junit4 | 直接依赖（测试） | JVM 单测、渲染测试、设备测试、宏基准 | 测试（不进 APK） | EPL-1.0 / JSON License / Apache-2.0 | libs.versions.toml；build.gradle |
+| Roborazzi 1.84.0 | https://github.com/takahirom/roborazzi | 直接依赖（测试） | 设置页截图基线录制/校验（Robolectric 原生图形） | 测试（不进 APK） | Apache-2.0 | libs.versions.toml；SettingsScreenshotTest |
 | detekt | https://github.com/detekt/detekt | 直接依赖 | Kotlin 静态检查 | 门禁 | Apache-2.0 | libs.versions.toml |
 | React / React DOM / React Router | https://github.com/facebook/react | 直接依赖 | Web 的 UI 与路由 | `web/` | MIT | web/package.json |
 | Supabase JS | https://github.com/supabase/supabase-js | 直接依赖 | 平台后端数据读写 | `web/src/shared/track.ts` | MIT | web/package.json |
@@ -47,6 +48,7 @@
 - shudu（冻结 Web 前身）：仅作历史参考，代码未接入。
 - Plutrol / AMOO（`com.stepos.ailauncher`）：仅参考版本口径与系统无障碍通道，代码未接入。
 - MNN-LLM / ExecuTorch / llama.cpp：仅在“候选运行时”评估表中出现，未接入。
+- 外部评测可选工具（不入 APK、不是运行时依赖）：promptfoo 0.128.0（MIT，https://github.com/promptfoo/promptfoo，`evals/promptfoo/` 接线；真实模型需外部 Base URL/Key/Model）；garak 0.18.0（依赖/安装边界见 `records/decision-round-2026-12-26.md`，真实扫描需外部模型端点）。
 
 ## 4. ⚠ 待确认
 

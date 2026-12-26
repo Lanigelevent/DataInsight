@@ -10,6 +10,8 @@ coreKtx = "1.20.0"
 junit = "4.13.2"
 orgJson = "20260814"
 detekt = "1.23.8"
+# 外部截图回归：Roborazzi（Robolectric 原生图形）；失败可整组回退，不影响线上构建。
+roborazzi = "1.84.0"
 # 批 N（D3-D-056）：图片 OCR 用 ML Kit **捆绑**模型（拉丁 + 中文），不走 Play Services 按需下载
 # ——我们的包不经 Play 分发，"识别前先联网下模型"在内网/首启场景直接不可用。
 # 这两枚是**本机缓存里没有的坐标**：加了它们，上面那句"缓存直接命中、构建不依赖临时下载"
@@ -77,6 +79,8 @@ androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version
 # 步 5.5：macrobenchmark 只在 benchmark 模块里跑；runner 给 app 的 androidTest 用（都不进 APK）。
 benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmark" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -84,3 +88,4 @@ android-test = { id = "com.android.test", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

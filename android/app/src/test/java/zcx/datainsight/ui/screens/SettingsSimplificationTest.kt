@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.StudioStatus
+import zcx.datainsight.platform.ThemeMode
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.KeyProfile
 import zcx.datainsight.platform.agent.ModelOption
@@ -87,6 +88,24 @@ class SettingsSimplificationTest {
         compose.onNodeWithText("打开模型与接入").assertIsDisplayed()
         compose.onNodeWithText("动作效果核对").assertDoesNotExist()
         compose.onNodeWithText("模型通道").assertDoesNotExist()
+    }
+
+    @Test
+    fun 外观三档在设置页可选并回调目标模式() {
+        val picked = mutableListOf<ThemeMode>()
+        compose.setContent {
+            DataInsightTheme {
+                SettingsScreen(
+                    state = AppUiState(),
+                    actions = SettingsActions(onSetThemeMode = { picked += it }),
+                    themeMode = ThemeMode.DARK,
+                )
+            }
+        }
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("浅色"))
+        compose.onNodeWithText("外观").assertIsDisplayed()
+        compose.onNodeWithText("浅色").performClick()
+        assertEquals(listOf(ThemeMode.LIGHT), picked)
     }
 
     @Test

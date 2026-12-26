@@ -4,12 +4,20 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './layout/AppShell'
 import { DataPage } from './pages/DataPage'
 import { Spinner } from '@/shared/ui/Feedback'
+import { useIdlePrefetch } from '@/shared/hooks/useIdlePrefetch'
 import { migrateLegacyDataset } from '@/shared/lib/dataset'
 
 // 路由懒加载：数据分析/项目详情/设置三页按需加载，降低首屏主 chunk；首屏数据页保持同步。
 const AnalysisPage = lazy(() => import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
 const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+/** 路由 chunk 预取清单：首次真实交互后的空闲时段逐个加载，不与首屏渲染/数据争抢主线程。 */
+const ROUTE_PREFETCHERS: ReadonlyArray<() => Promise<unknown>> = [
+  () => import('./pages/AnalysisPage'),
+  () => import('./pages/ProjectDetailPage'),
+  () => import('./pages/SettingsPage'),
+]
 
 function PageLoading() {
   return (
@@ -28,6 +36,7 @@ function lazyElement(node: React.ReactNode) {
  * 新增页面：在 pages/ 下建文件 → 在这里挂一条 Route（不要在组件里内联定义页面）。
  */
 export function App() {
+  useIdlePrefetch(ROUTE_PREFETCHERS)
   // 旧版（单数据集）迁到文档库结构：一次性，迁完即删旧键
   useEffect(() => {
     void migrateLegacyDataset()

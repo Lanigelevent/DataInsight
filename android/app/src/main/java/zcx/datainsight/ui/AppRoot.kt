@@ -78,6 +78,7 @@ import zcx.datainsight.ui.screens.ReportHistoryActions
 import zcx.datainsight.ui.screens.SessionsScreen
 import zcx.datainsight.ui.screens.SessionHistoryActions
 import zcx.datainsight.ui.screens.SettingsScreen
+import zcx.datainsight.ui.screens.UsageScreen
 import zcx.datainsight.ui.screens.SettingsActions
 import zcx.datainsight.ui.screens.ModelsScreen
 import zcx.datainsight.ui.screens.PendingChatOpen
@@ -179,6 +180,7 @@ private val PAGES = mapOf(
     "studio" to PageMeta("模型与接入", "Step Studio 登录、开关与模型"),
     "reports" to PageMeta("报告历史", "本机归档的报告：预览、复制、分享、删除"),
     "sessions" to PageMeta("会话历史", "本机会话：打开、重命名、归档、删除"),
+    "usage" to PageMeta("模型用量", "只读本机台账：近 7 / 30 天调用、Token 与耗时"),
 )
 
 @Composable
@@ -220,7 +222,7 @@ fun AppRoot(
     }
     /* 二级页面（只剩模型后端）：保留返回箭头、收掉底部导航——
      * 底部导航代表"三个一级目的地"，二级页挂着它会让"当前在哪个 tab"说不清。 */
-    val isSecondary = route == "studio" || route == "models" || route == "reports" || route == "sessions"
+    val isSecondary = route == "studio" || route == "models" || route == "reports" || route == "sessions" || route == "usage"
     /* 引导页：全屏体验，不显示顶栏和底部导航。 */
     val isOnboarding = route == "onboarding"
     val meta = PAGES[route] ?: PAGES.getValue("home")
@@ -319,6 +321,15 @@ fun AppRoot(
             }
             composable("sessions") {
                 SessionsRoute(viewModel, state, nav)
+            }
+            composable("usage") {
+                val usage by viewModel.usage.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.loadUsage(usage.periodDays) }
+                UsageScreen(
+                    usage = usage,
+                    onSelectPeriod = { viewModel.loadUsage(it) },
+                    onRetry = { viewModel.loadUsage(usage.periodDays) },
+                )
             }
                 }
             }
@@ -536,15 +547,22 @@ private fun buildSettingsActions(viewModel: AppViewModel, onOpenStudio: () -> Un
     onSelectLocalModel = viewModel::selectLocalModel,
     onReleaseLocalModel = viewModel::releaseLocalModel,
     onOpenAccess = viewModel::refreshAccessForm,
+    onSetThemeMode = viewModel::setThemeMode,
+    onBuildBackup = viewModel::buildBackup,
+    onRestoreBackup = viewModel::restoreBackup,
 )
 
 /** SettingsRoute 路由：接线整块搬出 AppRoot（行为逐字未变；判据按文件取串，不受影响）。 */
 @Composable
 private fun SettingsRoute(viewModel: AppViewModel, state: AppUiState, nav: NavHostController) {
         val actions = remember(viewModel, nav) {
-            buildSettingsActions(viewModel) { nav.navigate("studio") }.copy(onOpenModels = { nav.navigate("models") })
+            buildSettingsActions(viewModel) { nav.navigate("studio") }.copy(
+                onOpenModels = { nav.navigate("models") },
+                onOpenUsage = { nav.navigate("usage") },
+            )
         }
-        SettingsScreen(state = state, actions = actions)
+        val themeMode by viewModel.themeMode.collectAsState()
+        SettingsScreen(state = state, actions = actions, themeMode = themeMode)
 }
 
 /** P6.3：模型配置的唯一二级页（接入 / Step Studio 两个签页）；旧 studio 路由也落到这里。 */

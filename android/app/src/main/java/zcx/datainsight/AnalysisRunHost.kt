@@ -214,7 +214,7 @@ internal class AnalysisRunHost(private val vm: AppViewModel) : AnalysisRunCoordi
         get() = vm.inProcessCanceled
         set(value) { vm.inProcessCanceled = value }
     override val runIdentity get() = vm.runIdentity
-    override val activeClient get() = vm.activeClient
+    override val activeClients get() = vm.activeClients
     override val analysisRunPort get() = vm.analysisRunPort
     override val reportPublisher get() = vm.reportPublisher
     override val agentDir: File get() = File(vm.getApplication<Application>().filesDir, "agent")

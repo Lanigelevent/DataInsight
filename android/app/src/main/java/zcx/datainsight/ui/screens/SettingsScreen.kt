@@ -1,9 +1,12 @@
+@file:Suppress("TooManyFunctions")
+
 package zcx.datainsight.ui.screens
 
 import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +36,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,22 +53,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import zcx.datainsight.AppUiState
 import zcx.datainsight.BuildConfig
 import zcx.datainsight.platform.InProcessCatalog
 import zcx.datainsight.platform.DestructiveWording
 import zcx.datainsight.platform.DiagnosticsReport
 import zcx.datainsight.platform.StorageRows
+import zcx.datainsight.platform.ThemeMode
 import zcx.datainsight.platform.OcrImages
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.KeyProfile
@@ -125,6 +139,14 @@ data class SettingsActions(
     val onOpenAccess: () -> Unit = {},
     /** P6.3：设置页唯一的模型入口——模型与接入二级页。 */
     val onOpenModels: () -> Unit = {},
+    /** 外观模式（跟随系统/浅色/深色）。 */
+    val onSetThemeMode: (ThemeMode) -> Unit = {},
+    /** 模型用量统计页。 */
+    val onOpenUsage: () -> Unit = {},
+    /** 生成备份文本（第二个回调：成功内容/失败原因）。 */
+    val onBuildBackup: (String, (String?, String?) -> Unit) -> Unit = { _, done -> done(null, "备份功能未接线") },
+    /** 从备份文本恢复（报告历史 + 本机会话）。 */
+    val onRestoreBackup: (String, String, (String?, String?) -> Unit) -> Unit = { _, _, done -> done(null, "恢复功能未接线") },
 )
 
 /** API Key 那一栏的六件动作（与 [SettingsActions] 同名同签名，便于原样转发）。 */
@@ -142,6 +164,7 @@ data class ApiKeyActions(
 fun SettingsScreen(
     state: AppUiState,
     actions: SettingsActions = SettingsActions(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
 ) {
     /* 13 个回调按"这一页能做的事"收成一件；四张卡各自只取自己要的那几件（批 S5-19 段搬件）。
      * 不写成一整行解构：规则对"单条解构条目 >5"另有一条，逐条取不会把一条债换成另一条。 */
@@ -153,6 +176,8 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { StorageCard(state) }
+        item { AppearanceCard(themeMode, actions) }
+        item { BackupCard(actions) }
         item { NotificationPermissionCard() }
         item { ModelsEntryCard(actions) }
         item { DiagnosticsCard(state, actions) }
@@ -165,6 +190,153 @@ fun SettingsScreen(
 
 
 @Composable
+private fun AppearanceCard(themeMode: ThemeMode, actions: SettingsActions) {
+    SectionCard(
+        SectionUi(
+            title = "外观",
+            tone = SectionTone.SYSTEM,
+            subtitle = "选择浅色、深色或跟随系统；立即生效并记住",
+        ),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (mode in ThemeMode.entries) {
+                FilterChip(
+                    selected = themeMode == mode,
+                    onClick = { actions.onSetThemeMode(mode) },
+                    label = { Text(mode.label) },
+                    colors = FilterChipDefaults.filterChipColors(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupCard(actions: SettingsActions) {
+    var passphrase by rememberSaveable { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val onResult: (String?, String?) -> Unit = { message, err ->
+        notice = message.orEmpty()
+        error = err.orEmpty()
+    }
+    SectionCard(
+        SectionUi(
+            title = "备份与恢复",
+            tone = SectionTone.DATA,
+            subtitle = "报告历史与本机会话；可选口令加密，不包含模型凭据",
+        ),
+    ) {
+        OutlinedTextField(
+            value = passphrase,
+            onValueChange = { passphrase = it },
+            label = { Text("备份口令（可选）") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "留空导出明文备份；填写口令后使用 PBKDF2-HMAC-SHA256 + AES-256-GCM 加密，恢复时需要同一口令。导入只新增缺失项，不覆盖已有记录。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackupExportButton(actions, passphrase, onResult, Modifier.weight(1f))
+            BackupRestoreButton(actions, passphrase, onResult, Modifier.weight(1f))
+        }
+        if (notice.isNotBlank()) Text(notice, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun BackupExportButton(
+    actions: SettingsActions,
+    passphrase: String,
+    onResult: (String?, String?) -> Unit,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingText by remember { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val text = pendingText
+        pendingText = null
+        if (uri != null && text != null) {
+            scope.launch {
+                val saved = writeBackupFile(context, uri, text)
+                if (saved) onResult("备份已保存（${text.length} 字节）", null)
+                else onResult(null, "写入备份文件失败，请换一个保存位置重试")
+            }
+        }
+    }
+    OutlinedButton(
+        onClick = {
+            onResult("", null)
+            actions.onBuildBackup(passphrase) { content, err ->
+                if (content != null && err == null) {
+                    pendingText = content
+                    launcher.launch("datainsight-backup-${backupStamp()}.json")
+                } else {
+                    onResult(null, err ?: "备份生成失败")
+                }
+            }
+        },
+        modifier = modifier,
+    ) { Text("导出备份") }
+}
+
+@Composable
+private fun BackupRestoreButton(
+    actions: SettingsActions,
+    passphrase: String,
+    onResult: (String?, String?) -> Unit,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = readBackupFile(context, uri)
+            if (text == null) {
+                onResult(null, "读取备份文件失败")
+            } else {
+                actions.onRestoreBackup(text, passphrase) { message, err ->
+                    onResult(if (err == null) message ?: "备份已恢复" else null, err)
+                }
+            }
+        }
+    }
+    OutlinedButton(
+        onClick = {
+            onResult("", null)
+            launcher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        },
+        modifier = modifier,
+    ) { Text("从备份恢复") }
+}
+
+private suspend fun writeBackupFile(context: Context, uri: Uri, text: String): Boolean =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                ?: error("无法打开输出文件")
+        }.isSuccess
+    }
+
+private suspend fun readBackupFile(context: Context, uri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: error("无法读取备份文件")
+        }.getOrNull()
+    }
+
+private fun backupStamp(): String = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
+
+@Composable
 private fun ModelsEntryCard(actions: SettingsActions) {
     SectionCard(
         SectionUi(
@@ -175,6 +347,12 @@ private fun ModelsEntryCard(actions: SettingsActions) {
     ) {
         OutlinedButton(onClick = actions.onOpenModels, modifier = Modifier.fillMaxWidth()) {
             Text("打开模型与接入")
+        }
+        OutlinedButton(
+            onClick = actions.onOpenUsage,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            Text("查看模型用量")
         }
     }
 }

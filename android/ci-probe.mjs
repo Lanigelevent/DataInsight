@@ -2936,7 +2936,7 @@ const CHECKS = [
       }
       /* 批 CT-1-f：钉回环 HTTP 客户端那半（读超时默认 0 / 流式 readTimeout=0 / hello+heartbeat 消费）
        * 随那两件运输层真删而退役——取代者＝无：进程内那一路没有 HTTP 连接，
-       * "永不超时"这件事由 core 自己的取消信号与本机 activeClient 承担（下面 stopAgentRun 那两格仍钉）。
+       * "永不超时"这件事由 core 自己的取消信号与本机 activeClients 分槽登记承担（下面 stopAgentRun 那两格仍钉）。
        * 上面那份全树扫描（应用侧不许有工作预算常量）一字未动，它才是这条决策的主体。 */
       if (!/fun (?:AppViewModel\.)?stopAgentRun\s*\(/.test(stripComments(ctx.read('app/src/main/java/zcx/datainsight/AppViewModel.kt') + ctx.read('app/src/main/java/zcx/datainsight/presentation/selection/SelectionController.kt')))) {
         bad.push('没有 stopAgentRun：取消路径不存在，"永不超时"就没有出口（D3-D-058 完成判据④）')
@@ -2968,7 +2968,7 @@ const CHECKS = [
           : ['应用侧工作预算常量：0 处（仅运输层单次调用硬上限 15 分钟，读超时默认 0 靠取消/心跳）',
             `活性/启动等待名单：${allowed.size} 个名字各自点名（建连 / 探活 / 启动 / 看门狗 / 重启间隔 / 停机两档）`,
             `文件限定例外：${allowedInFile.size} 处 / ${[...allowedInFile.values()].reduce((n, s) => n + s.size, 0)} 个名字（本地平台等待、用户确认期限——只在那一个文件里合法，换文件仍红）`,
-            '取消与断供各有出口：stopAgentRun ＋聊天「停止」（进程内那一路由取消位与 activeClient 承担）',
+            '取消与断供各有出口：stopAgentRun ＋聊天「停止」（进程内那一路由取消位与本机停止槽位承担）',
             '声明权威在 agent 清单，PC 侧契约夹具的 /health 与 startHeartbeat 两处照发（设备内运行面已退役）',
             '四格监控：agent 轨迹步数/停因 + 本机耗时；预算上限未自报时不编（报告卡念「未自报」）'],
       }
@@ -8510,9 +8510,18 @@ const CHECKS = [
       if (/AgentHost\(File\([^,]*\.filesDir,\s*"[^"]*"\), UnprovisionedLlmClient\(\)/.test(vm)) {
         bad.push('AgentHost 又被写死成占位端口：绕过了 clientFor 的分支，plan 与实跑的客户端不再同源')
       }
-      // ⑤「停止」的第二半：真客户端要能被掐断，且用完就清
-      if (!/activeClient\.getAndSet\(null\)\?\.cancelActive\(\)/.test(vm)) bad.push('stopAgentRun 不再掐在途模型调用：按了停止还要等服务自己写完（core 的取消位只管计算，管不到 HTTP 流）')
-      if (!/activeClient\.compareAndSet\([^)]*,\s*null\)/.test(vm) && !/activeClient\.set\(null\)/.test(vm)) bad.push('跑完没清掉在途客户端：下一次「停止」会掐到别人的连接')
+      // ⑤「停止」的第二半：按工作流分槽登记，停止只取消自己的槽位，用完只清自己那一枚
+      if (!/activeClients\.cancel\(ActiveClients\.Slot\.ANALYSIS\)/.test(vm) || !/activeClients\.cancel\(ActiveClients\.Slot\.FOLLOWUP\)/.test(vm)) {
+        bad.push('stopAgentRun 不再按槽掐在途模型调用：按了停止还要等服务自己写完（core 的取消位只管计算，管不到 HTTP 流）')
+      }
+      if (
+        !/activeClients\.clear\(ActiveClients\.Slot\.ANALYSIS,/.test(vm) ||
+        !/activeClients\.clear\(ActiveClients\.Slot\.FOLLOWUP,/.test(vm) ||
+        !/activeClients\.clear\(ActiveClients\.Slot\.TEXT_SUMMARY,/.test(vm) ||
+        !/activeClients\.clear\(ActiveClients\.Slot\.TEXT_FOLLOWUP,/.test(vm)
+      ) {
+        bad.push('跑完没清掉自己槽位的在途客户端：下一次「停止」会掐到别人的连接')
+      }
       // ⑥ 模型异常不许逃出协程（逃出去的症状是"界面从此点不动"）
       if (!/catch \(e: Exception\) \{[\s\S]{0,900}?InProcessOutcome\.Unavailable\(failure\.userMessage\)/.test(vm)
         || !/这一轮模型调用没成功：\$\{e\.message \?: e\.javaClass\.simpleName\}；数据没动，可以再跑一次。/.test(vm)) {
@@ -9036,7 +9045,7 @@ const CHECKS = [
       }
       if (!/ModelVerifyCore\.verifyAccess\(/.test(vm)) bad.push('本机判定核没人调用：金标对得再齐，屏幕上那一格仍是引擎的回执')
       if (!/ModelVerifyLocal\.reportOf\(/.test(vm)) bad.push('自证报告没经装配层映射：字段会在这里丢一格（消费者读的是 ModelVerifyReport）')
-      if (!/register = false/.test(vm)) bad.push('自证造端口时仍抢「停止」那一键的目标（activeClient）：点停止会去掐自证而不是在跑的分析')
+      if (!/register = false/.test(vm)) bad.push('自证造端口时仍把自证脱敏命中计进用户分析回合（register=false 不再生效）')
       for (const f of ['app/src/test/java/zcx/datainsight/platform/ModelVerifyParityTest.kt', 'app/src/test/java/zcx/datainsight/platform/ModelVerifyLocalTest.kt']) {
         if (!existsSync(join(ctx.android, f))) bad.push(`JVM 对账件不在场：${f}`)
       }
@@ -22249,8 +22258,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '停止不再掐在途模型调用（只留协作式取消位）⇒ 停止第二半红',
       expect: 'in-process-interim-honesty',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/presentation/selection/SelectionController.kt',
-        'activeClient.getAndSet(null)?.cancelActive()',
-        'activeClient.set(null)'),
+        'host.activeClients.cancel(ActiveClients.Slot.ANALYSIS)',
+        'host.activeClients.current(ActiveClients.Slot.ANALYSIS)'),
     },
     {
       name: '模型异常不接住直接上抛（协程一崩 agentRunning 永远是真的）⇒ 界面静默挂起那一形红',

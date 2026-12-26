@@ -25,6 +25,8 @@
 | `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖交接包外 xlsx 夹具缺席时显式记跳过）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 否（改动时必跑） |
 | Web CWV 探针 | `node android/web-cwv-probe.mjs`（先构建 client；需本机 Edge） | 无头 Edge 本机回环测 LCP/CLS/FCP/TBT 与一次点击导航 event duration；仅趋势，不替代真实网络/真机字段 CWV | 否 |
 | 中文 120 例评测集形状 | `:app:testQaUnitTest`（`LocalModelBenchmarkSuiteTest`） | 校验 120 例 / 12 维 / 82 tune + 38 holdout / 判据字段 / 字节摘要冻结；不跑模型，不等于模型质量验收 | 否（随单测） |
+| 截图回归 | `:app:verifyRoborazziQa`（基线 `android/app/src/test/screenshots/`；首次重录用 `:app:recordRoborazziQa`） | Roborazzi + Robolectric 原生图形对设置页空态做基线比对；截图异常先人工确认是设计变更再重录 | CI android-build 班 |
+| 外部评测工具（可选） | `evals/promptfoo/`（需外部模型地址/凭据） | promptfoo 红队/护栏题面接线；`DI_EVAL_MOCK=1` 仅验接线不判模型质量；garak 需外部 Python 环境与模型端点 | 否（外部窗口） |
 
 ## 2. Node 契约闸门（十八道）
 

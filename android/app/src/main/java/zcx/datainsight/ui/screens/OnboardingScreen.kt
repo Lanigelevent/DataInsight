@@ -1,6 +1,9 @@
 package zcx.datainsight.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import zcx.datainsight.ui.AppTheme
 import zcx.datainsight.ui.SectionTone
 import zcx.datainsight.ui.TintedCard
 
@@ -64,6 +68,7 @@ fun OnboardingScreen(
     onImportSample: () -> Unit,
 ) {
     var page by remember { mutableIntStateOf(0) }
+    val motion = AppTheme.motion
 
     Column(
         modifier = Modifier
@@ -77,7 +82,13 @@ fun OnboardingScreen(
     ) {
         AnimatedContent(
             targetState = page,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                if (motion.mediumMs == 0 || motion.fastMs == 0) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(tween(motion.mediumMs)) togetherWith fadeOut(tween(motion.fastMs))
+                }
+            },
             label = "onboarding-page",
         ) { targetPage ->
             when (targetPage) {

@@ -51,8 +51,9 @@ fun Reveal(
     content: @Composable () -> Unit,
 ) {
     val motion = AppTheme.motion
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    val reduced = motion.mediumMs == 0
+    var shown by remember(reduced) { mutableStateOf(reduced) }
+    LaunchedEffect(reduced) { if (!reduced) shown = true }
     val progress by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(

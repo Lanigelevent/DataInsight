@@ -129,25 +129,41 @@ internal fun DsChildPages(state: AppUiState, actions: DatasetsActions, ui: DsUi)
         }
         if (chatDataset != null) {
             LaunchedEffect(chatDataset.datasetId) { actions.onRefreshModels() }
-            ChatScreen(
-                state = state,
-                dataset = chatDataset,
-                session = ChatSession(sessionId = ui.chatSessionIdState.value, restored = state.restoredSession),
-                actions = ChatActions(
-                    onBack = { ui.chatTargetState.value = null; ui.chatSessionIdState.value = null },
-                    onSelectDataset = actions.onSelectDataset,
-                    onSelectAnalysisOption = actions.onSelectAnalysisOption,
-                    onSelectReportEngine = actions.onSelectReportEngine,
-                    onGoalChange = actions.onGoalChange,
-                    onRun = actions.onRunAgent,
-                    onStop = actions.onStopAgent,
-                    onAsk = actions.onAskFollowup,
-                    onSelectModel = actions.onSelectModel,
-                    onOpenSettings = actions.onOpenSettings,
-                    onExportReport = actions.onExportReport,
-                    onShareText = actions.onShareText,
-                ),
+            val chatActions = ChatActions(
+                onBack = { ui.chatTargetState.value = null; ui.chatSessionIdState.value = null },
+                onSelectDataset = actions.onSelectDataset,
+                onSelectAnalysisOption = actions.onSelectAnalysisOption,
+                onSelectReportEngine = actions.onSelectReportEngine,
+                onGoalChange = actions.onGoalChange,
+                onRun = actions.onRunAgent,
+                onStop = actions.onStopAgent,
+                onAsk = actions.onAskFollowup,
+                onSelectModel = actions.onSelectModel,
+                onOpenSettings = actions.onOpenSettings,
+                onExportReport = actions.onExportReport,
+                onShareText = actions.onShareText,
             )
+            val session = ChatSession(sessionId = ui.chatSessionIdState.value, restored = state.restoredSession)
+            if (wideChatEnabled(LocalConfiguration.current.screenWidthDp)) {
+                ChatWideLayout(
+                    state = state,
+                    dataset = chatDataset,
+                    session = session,
+                    actions = chatActions,
+                    onSwitchDataset = { id ->
+                        actions.onSelectDataset(id)
+                        ui.chatTargetState.value = id
+                        ui.chatSessionIdState.value = null
+                    },
+                )
+            } else {
+                ChatScreen(
+                    state = state,
+                    dataset = chatDataset,
+                    session = session,
+                    actions = chatActions,
+                )
+            }
         return true
         }
         return false

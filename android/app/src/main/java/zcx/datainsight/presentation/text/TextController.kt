@@ -5,7 +5,6 @@ import com.stragent.core.ports.LlmClient
 import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +23,7 @@ import zcx.datainsight.platform.ArchivedReport
 import zcx.datainsight.platform.LocalModelStore
 import zcx.datainsight.platform.agent.AgentFollowupRequest
 import zcx.datainsight.platform.agent.AgentHost
+import zcx.datainsight.platform.agent.ActiveClients
 import zcx.datainsight.platform.agent.CancellableLlmClient
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
@@ -55,7 +55,7 @@ internal interface TextHost {
     val scope: CoroutineScope
     fun app(): Application
     val sandbox: DatasetSandbox
-    val activeClient: AtomicReference<CancellableLlmClient?>
+    val activeClients: ActiveClients
     var textSummaryCanceled: Boolean
     var textFollowupCanceled: Boolean
     fun importDataset(name: String, csv: String)
@@ -76,7 +76,6 @@ internal class TextController(private val host: TextHost) {
     private val scope get() = host.scope
     private val app get() = host.app()
     private val sandbox get() = host.sandbox
-    private val activeClient get() = host.activeClient
     private var textSummaryCanceled
         get() = host.textSummaryCanceled
         set(value) { host.textSummaryCanceled = value }
@@ -295,6 +294,7 @@ fun runTextSummary(datasetId: String) {
             return@launch
         }
         val client = host.clientForRun(plan, access)
+        host.activeClients.register(ActiveClients.Slot.TEXT_SUMMARY, client as? CancellableLlmClient)
         val modelLabel = when (plan.channel) {
             Channel.LOCAL -> LocalModelStore.spec(app)?.id ?: "local"
             Channel.STUDIO -> access.model.ifBlank { "auto" }
@@ -412,7 +412,7 @@ fun runTextSummary(datasetId: String) {
         } finally {
             textTrace = RunTraceStore.snapshot()
             RunTraceStore.end()
-            (client as? CancellableLlmClient)?.let { host.activeClient.compareAndSet(it, null) }
+            host.activeClients.clear(ActiveClients.Slot.TEXT_SUMMARY, client as? CancellableLlmClient)
             stateFlow.update { it.copy(textSummaryStage = "") }
             AnalysisForegroundLease.end(app)
             AppRuntimeLog.log(
@@ -529,7 +529,7 @@ fun runTextSummary(datasetId: String) {
 /** T2：停止模型总结。协作式取消位掐计算；本机通道同时把停止键接到在途原生生成。 */
 fun stopTextSummary() {
     textSummaryCanceled = true
-    host.activeClient.get()?.cancelActive()
+    host.activeClients.cancel(ActiveClients.Slot.TEXT_SUMMARY)
 }
 
 /**
@@ -649,6 +649,7 @@ fun runTextFollowup(datasetId: String, question: String) {
             return@launch
         }
         val client = host.clientForRun(plan, access)
+        host.activeClients.register(ActiveClients.Slot.TEXT_FOLLOWUP, client as? CancellableLlmClient)
         val modelLabel = when (plan.channel) {
             Channel.LOCAL -> LocalModelStore.spec(app)?.id ?: "local"
             Channel.STUDIO -> access.model.ifBlank { "auto" }
@@ -719,7 +720,7 @@ fun runTextFollowup(datasetId: String, question: String) {
         } finally {
             followupTrace = RunTraceStore.snapshot()
             RunTraceStore.end()
-            (client as? CancellableLlmClient)?.let { host.activeClient.compareAndSet(it, null) }
+            host.activeClients.clear(ActiveClients.Slot.TEXT_FOLLOWUP, client as? CancellableLlmClient)
             AnalysisForegroundLease.end(app)
             AppRuntimeLog.log(
                 "text_followup_finished",
@@ -770,6 +771,6 @@ fun runTextFollowup(datasetId: String, question: String) {
 /** T3-a：停止文本追问。 */
 fun stopTextFollowup() {
     textFollowupCanceled = true
-    host.activeClient.get()?.cancelActive()
+    host.activeClients.cancel(ActiveClients.Slot.TEXT_FOLLOWUP)
 }
 }

@@ -23,6 +23,7 @@ import zcx.datainsight.presentation.ocr.OcrController
 import zcx.datainsight.presentation.archives.ArchivesController
 import zcx.datainsight.presentation.selection.SelectionController
 import zcx.datainsight.presentation.selection.SelectionHost
+import zcx.datainsight.presentation.usage.UsageUiState
 import zcx.datainsight.presentation.runsupport.RunSupportController
 import zcx.datainsight.presentation.runsupport.RunSupportHost
 import zcx.datainsight.presentation.studio.StudioController
@@ -65,9 +66,12 @@ import zcx.datainsight.platform.context.AnalysisContextInput
 import zcx.datainsight.platform.context.FollowupContextInput
 import zcx.datainsight.platform.context.ProductionContextBuilder
 
+import zcx.datainsight.platform.agent.ActiveClients
 import zcx.datainsight.platform.agent.AgentProgress
 import zcx.datainsight.platform.agent.AnalysisPaths
 import zcx.datainsight.platform.agent.ModelUsageLedger
+import zcx.datainsight.platform.agent.UsageReport
+import zcx.datainsight.platform.ReportBackup
 import com.stragent.core.dataset.summarize
 import zcx.datainsight.platform.agent.CancellableLlmClient
 import zcx.datainsight.platform.agent.CatalogOutcome
@@ -109,7 +113,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import zcx.datainsight.platform.data.toDomainReport
 import zcx.datainsight.platform.action.ActionExecutionStart
-import java.util.concurrent.atomic.AtomicReference
 import zcx.datainsight.platform.formatEngineTime
 import zcx.datainsight.platform.AnalysisOption
 import zcx.datainsight.platform.AnalysisOptions
@@ -259,6 +262,95 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
 
     /** 客户端自己的轻量存储：报告历史与列角色记忆（都不含凭据，令牌那条线见 HostToken）。 */
     override val prefs: android.content.SharedPreferences get() = container.prefs
+
+    /** 外观模式：设置页可切换，立即生效并持久化；不进 AppUiState 大对象（与主题一起独立订阅）。 */
+    val themeMode: MutableStateFlow<zcx.datainsight.platform.ThemeMode> =
+        MutableStateFlow(zcx.datainsight.platform.ThemeMode.parse(prefs.getString(KEY_THEME_MODE, null)))
+
+    fun setThemeMode(mode: zcx.datainsight.platform.ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
+        themeMode.value = mode
+    }
+
+    /**
+     * 生成备份文本（报告历史 + 本机会话）。passphrase 为空=明文，非空=PBKDF2-HMAC-SHA256 120k + AES-256-GCM。
+     * 回调在主线程；失败给可读原因，不把半截内容当成功返回。
+     */
+    fun buildBackup(passphrase: String, done: (String?, String?) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sessionArray = localServices.listSessions(includeArchived = true)
+                        ?: error("本机会话列表读不出，备份未生成")
+                    val sessions = (0 until sessionArray.length()).mapNotNull { sessionArray.optJSONObject(it) }
+                    ReportBackup.encode(stateFlow.value.reportHistory, sessions, passphrase)
+                }
+            }
+            result.fold(
+                onSuccess = { done(it, null) },
+                onFailure = { done(null, it.message ?: "备份生成失败") },
+            )
+        }
+    }
+
+    /** 从备份恢复：报告历史与会话都只新增缺失 id，不覆盖已有；回执带新增/跳过计数。 */
+    fun restoreBackup(text: String, passphrase: String, done: (String?, String?) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snapshot = ReportBackup.decode(text, passphrase)
+                    var reportAdded = 0
+                    var reportSkipped = 0
+                    val persisted = reportHistoryStore.mutate { current ->
+                        val pair = ReportBackup.mergeReports(current, snapshot.reports)
+                        reportAdded = pair.second.reportsAdded
+                        reportSkipped = pair.second.reportsSkipped
+                        pair.first
+                    }
+                    if (!persisted) error("报告历史写入失败，备份未恢复")
+                    val repo = localServices.sessionRepository ?: error("本机会话存储未接线，备份未恢复")
+                    val outcome = repo.importSnapshot(JSONArray().apply { snapshot.sessions.forEach { put(it) } })
+                    val refreshed = localServices.listSessions(includeArchived = true) ?: JSONArray()
+                    refreshSessionCache(refreshed)
+                    "已恢复：新增 $reportAdded 份报告、${outcome.added} 个会话（跳过已有/无效：报告 $reportSkipped、会话 ${outcome.skipped}）"
+                }
+            }
+            result.fold(
+                onSuccess = { done(it, null) },
+                onFailure = { done(null, it.message ?: "恢复失败") },
+            )
+        }
+    }
+
+    /** 模型用量页：只读本机 files/usage 台账，读取与聚合在 IO 线程；不联网、不含正文。 */
+    val usage = MutableStateFlow(UsageUiState())
+    private var usageRequest = 0
+
+    fun loadUsage(periodDays: Int = usage.value.periodDays) {
+        val days = periodDays.coerceIn(1, 30)
+        val request = ++usageRequest
+        usage.update { it.copy(periodDays = days, loading = true, error = null) }
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val result = withContext(Dispatchers.IO) {
+                val dir = java.io.File(getApplication<Application>().filesDir, "usage")
+                val from = UsageReport.windowStart(now, days)
+                val rows = UsageReport.read(dir, from, now)
+                if (rows == null) {
+                    Result.failure<zcx.datainsight.platform.agent.UsageSummary>(
+                        IllegalStateException("读不到用量台账（还没有模型调用记录，或本机目录不可读）"),
+                    )
+                } else {
+                    Result.success(UsageReport.summarize(rows, days, from, now))
+                }
+            }
+            if (request != usageRequest) return@launch
+            result.fold(
+                onSuccess = { summary -> usage.update { it.copy(loading = false, summary = summary, error = null) } },
+                onFailure = { error -> usage.update { it.copy(loading = false, error = error.message ?: "用量台账读取失败") } },
+            )
+        }
+    }
 
     /** 列角色记忆（数据集 → 角色 → 列名）；只在这一个类里改，落盘走 [RoleStore]。 */
     override var roleMemory: Map<String, Map<String, String>> = emptyMap()
@@ -624,8 +716,8 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
 
     override val actionExecutor: DataActionExecutor by lazy { actions.createActionExecutor() }
 
-    /** 在途的那条模型调用：CW-2 补上的"停止"第二半，只有真客户端会登记进来。 */
-    override val activeClient = AtomicReference<CancellableLlmClient?>()
+    /** 在途模型调用的分槽登记：分析/追问/文本总结/文本追问各占一槽，停止键只取消自己那一槽。 */
+    override val activeClients = ActiveClients()
 
     init {
         loadArchives()
@@ -714,6 +806,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
         const val KEY_ROLE_MEMORY = "role.memory"
         const val KEY_SESSION_CACHE = SessionStore.PrefsKey
         const val KEY_ONBOARDING = "onboarding.completed"
+        const val KEY_THEME_MODE = "appearance.theme.mode"
 
         const val SAMPLE_NAME = "样例 · 门店月度销售"
 

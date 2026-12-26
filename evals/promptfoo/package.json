@@ -1,0 +1,13 @@
+{
+  "name": "datainsight-promptfoo-eval",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Optional external promptfoo harness for DataInsight red-team / guard prompts",
+  "scripts": {
+    "smoke": "promptfoo eval -c smoke.yaml --no-cache",
+    "eval": "promptfoo eval -c promptfooconfig.yaml --no-cache"
+  },
+  "dependencies": {
+    "promptfoo": "0.128.0"
+  }
+}

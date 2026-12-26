@@ -34,6 +34,7 @@ import zcx.datainsight.platform.analysis.AnalysisRunCall
 import zcx.datainsight.platform.analysis.AnalysisRunPort
 import zcx.datainsight.platform.analysis.FollowupRunCall
 import zcx.datainsight.platform.agent.AnalysisPaths
+import zcx.datainsight.platform.agent.ActiveClients
 import zcx.datainsight.platform.agent.CancellableLlmClient
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
@@ -44,7 +45,6 @@ import zcx.datainsight.platform.agent.UnprovisionedLlmClient
 import zcx.datainsight.presentation.access.AccessSnapshot
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicReference
 
 /** 协调器状态机的 fake-host 直测：外发拒绝 / preflight 拒绝 / 缺数据 / 确定性成功发布。 */
 class AnalysisRunCoordinatorTest {
@@ -76,7 +76,7 @@ class AnalysisRunCoordinatorTest {
         override val scope = CoroutineScope(Dispatchers.Unconfined)
         override var inProcessCanceled: Boolean = true
         override val runIdentity = RunIdentityCoordinator()
-        override val activeClient = AtomicReference<CancellableLlmClient?>()
+        override val activeClients = ActiveClients()
         override val analysisRunPort = FakePort()
         var rememberCalls = 0
         var consentPreviews = mutableListOf<EgressPreview>()
@@ -206,7 +206,7 @@ class AnalysisRunCoordinatorTest {
         assertEquals("未同意外发：这一轮没有发送任何数据。", state.agentStopped)
         assertEquals("", state.agentStreamText)
         assertNull(host.runIdentity.openRun(RequestKind.Analysis))
-        assertNull(host.activeClient.get())
+        assertNull(host.activeClients.current(ActiveClients.Slot.ANALYSIS))
     }
 
     @Test
@@ -253,7 +253,7 @@ class AnalysisRunCoordinatorTest {
         assertTrue(state.agentStreamText.isEmpty())
         assertEquals(1, host.beginForegroundCalls)
         assertEquals(1, host.endForegroundCalls)
-        assertNull(host.activeClient.get())
+        assertNull(host.activeClients.current(ActiveClients.Slot.ANALYSIS))
     }
 
     @Test
@@ -274,11 +274,11 @@ class AnalysisRunCoordinatorTest {
         val host = FakeHost(MutableStateFlow(snapshot()), plan = ChannelPlan.Deterministic(null))
         host.analysisRunPort.outcome = InProcessOutcome.Narrated(report)
         val other = object : CancellableLlmClient { override fun cancelActive() {} }
-        host.activeClient.set(other)
+        host.activeClients.register(ActiveClients.Slot.ANALYSIS, other)
         val ctx = context(host)
         AnalysisRunCoordinator(host).runInProcessAnalysis("ds_1", host.state.value, ctx)
         withTimeout(3_000) { host.state.first { it.agentReport != null || it.agentError != null } }
-        assertTrue("确定性子任务没登记 activeClient，收尾不得清掉别人登记的停止指针", host.activeClient.get() === other)
+        assertTrue("确定性子任务没登记停止槽位，收尾不得清掉别人登记的停止目标", host.activeClients.current(ActiveClients.Slot.ANALYSIS) === other)
     }
 
     @Test

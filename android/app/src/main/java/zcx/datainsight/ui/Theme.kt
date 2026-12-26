@@ -1,5 +1,6 @@
 package zcx.datainsight.ui
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import zcx.datainsight.platform.ThemeMode
 
 // iOS 式系统蓝：主操作、链接与选中态共用一色；辅助色只用于状态与图表。
 private val Primary = Color(0xFF005BBB)
@@ -244,7 +246,19 @@ data class AppMotion(
     val mediumMs: Int = 240,
     val slowMs: Int = 420,
     val staggerMs: Int = 45,
-)
+) {
+    companion object {
+        /** 系统关闭动画（Animator duration scale = 0 或省电模式）时使用的零时长令牌。 */
+        val Reduced = AppMotion(fastMs = 0, mediumMs = 0, slowMs = 0, staggerMs = 0)
+    }
+}
+
+/** 动效降级策略：只读系统开关；读取失败按可用处理，不因探测异常卡死界面。 */
+internal object MotionPolicy {
+    fun animatorsEnabled(): Boolean = runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+
+    fun motionFor(enabled: Boolean): AppMotion = if (enabled) AppMotion() else AppMotion.Reduced
+}
 
 val LocalAppMotion = staticCompositionLocalOf { AppMotion() }
 
@@ -266,10 +280,18 @@ object AppTheme {
         @Composable get() = LocalAppMotion.current
 }
 
-/** 跟随系统明暗（Compose 原生能力）。 */
+/** 跟随系统明暗（Compose 原生能力），也支持设置页固定的浅色/深色模式。 */
 @Composable
-fun DataInsightTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun DataInsightTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    content: @Composable () -> Unit,
+) {
+    val dark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val motion = MotionPolicy.motionFor(MotionPolicy.animatorsEnabled())
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window
@@ -284,7 +306,7 @@ fun DataInsightTheme(content: @Composable () -> Unit) {
         LocalAppExtraColors provides if (dark) DarkExtraColors else LightExtraColors,
         LocalAppSpacing provides AppSpacing(),
         LocalAppChartPalette provides if (dark) DarkChartPalette else LightChartPalette,
-        LocalAppMotion provides AppMotion(),
+        LocalAppMotion provides motion,
     ) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,

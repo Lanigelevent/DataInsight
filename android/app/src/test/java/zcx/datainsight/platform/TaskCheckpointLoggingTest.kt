@@ -24,6 +24,7 @@ class TaskCheckpointLoggingTest {
         File(app.filesDir, "task-checkpoints").deleteRecursively()
         AppRuntimeLog.initialize(app)
         TaskCheckpoints.initialize(app)
+        TaskCheckpoints.awaitIdleForTest()
 
         TaskCheckpoints.begin("LOG:1", "LOCAL_MODEL", correlationId = "m1", stage = "download", metadata = mapOf("modelId" to "m1"))
         TaskCheckpoints.stage("LOG:1", "download", done = 5, total = 10, title = "weights.bin")
@@ -72,6 +73,7 @@ class TaskCheckpointLoggingTest {
         )
         AppRuntimeLog.initialize(app)
         TaskCheckpoints.initialize(app)
+        TaskCheckpoints.awaitIdleForTest()
 
         val log = AppRuntimeLog.tail(64 * 1024)
         assertTrue(log.contains("\"event\":\"task_recovery_scan\""))

@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -47,7 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import zcx.datainsight.AppUiState
@@ -412,6 +417,15 @@ private fun ChatComposer(
     onSend: (String) -> Unit,
 ) {
     var draft by remember(datasetId) { mutableStateOf("") }
+    val haptics = LocalHapticFeedback.current
+    val submit: () -> Unit = {
+        val q = draft.trim()
+        if (q.isNotEmpty() && !running) {
+            draft = ""
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSend(q)
+        }
+    }
     /* 批 U1：composer 压缩。判据（findFollowupEditor）要求「继续追问」标题、输入框、
      * 按钮**纵向严格有序**，所以三节点保留、只压高度与宽度：标题降为小标签、
      * 输入框 52dp 圆角、发送改右对齐 40dp pill（不再整宽横幅）。 */
@@ -438,6 +452,8 @@ private fun ChatComposer(
             shape = RoundedCornerShape(16.dp),
             placeholder = { Text("接着这份报告问一句…", style = MaterialTheme.typography.bodyMedium) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { submit() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -450,13 +466,7 @@ private fun ChatComposer(
                 OutlinedButton(onClick = onStop, modifier = Modifier.height(40.dp)) { Text("停止") }
             }
             Button(
-                onClick = {
-                    val q = draft.trim()
-                    if (q.isEmpty() || running) return@Button
-                    draft = ""
-                    
-                    onSend(q)
-                },
+                onClick = submit,
                 enabled = draft.isNotBlank() && !running,
                 modifier = Modifier.height(40.dp),
                 shape = RoundedCornerShape(20.dp),
@@ -826,6 +836,7 @@ private fun chatRoleAndOptions(
 
 @Composable
 private fun chatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (String) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         /* 由谁生成就在这一屏里换（旧工作台的「选模型」那一步）：
          * 挪去设置页再回来才算"设置好了"，等于把一步拆成三步。 */
@@ -843,7 +854,10 @@ private fun chatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (St
         state.agentError?.let { ErrorBanner(message = "上一次分析未完成：$it") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = actions.onRun,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    actions.onRun()
+                },
                 enabled = !state.agentRunning && !state.running && state.selectedDatasetId != null,
                 modifier = Modifier.weight(1f),
                 shape = MaterialTheme.shapes.medium,
