@@ -33,8 +33,10 @@ import zcx.datainsight.platform.agent.ModelChannels
 import zcx.datainsight.platform.agent.RunTrace
 import zcx.datainsight.platform.agent.RunTraceStore
 import zcx.datainsight.platform.action.ActionExecutionStart
+import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.dataset.DatasetSandbox
 import zcx.datainsight.platform.dataset.ImportResult
+import zcx.datainsight.platform.dataset.StoredDataset
 import zcx.datainsight.platform.text.ReviewReportHost
 import zcx.datainsight.platform.text.TextFollowupHost
 import zcx.datainsight.platform.text.TextFollowupOutcome
@@ -99,10 +101,8 @@ fun openTextRecord(datasetId: String) {
             withContext(Dispatchers.IO) {
                 val stored = host.sandbox.storedRecord(datasetId)
                 val prose = stored?.prose
-                /* T3-b：混合记录带一行表格形状（"N 行 × M 列"）——只交形状，不把表内容搬进阅读页。 */
-                val mixed = stored?.let {
-                    if (it.prose != null && it.rawCSV.isNotBlank()) "${it.table.rows.size} 行 × ${it.table.columns.size} 列" else null
-                }
+                /* T3-b：混合记录只交表格/图片计数，不把行列数或表内容搬进阅读页。 */
+                val mixed = mixedShapeOf(stored)
                 if (prose == null) null else TextRecordView.of(datasetId, stored.entry.name, prose, mixed)
             }
         } catch (e: CancellationException) {
@@ -774,3 +774,12 @@ fun stopTextFollowup() {
     host.activeClients.cancel(ActiveClients.Slot.TEXT_FOLLOWUP)
 }
 }
+
+private fun mixedShapeOf(stored: StoredDataset?): String? =
+    stored?.takeIf { it.prose != null && it.rawCSV.isNotBlank() }?.let {
+        DatasetMetricsWording.structure(
+            it.entry.metrics.tableCount,
+            it.entry.metrics.imageCount,
+            it.entry.metrics.ocrImageCount,
+        ) ?: "表格/图片计数未记录"
+    }

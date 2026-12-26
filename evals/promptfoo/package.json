@@ -5,7 +5,9 @@
   "description": "Optional external promptfoo harness for DataInsight red-team / guard prompts",
   "scripts": {
     "smoke": "promptfoo eval -c smoke.yaml --no-cache",
-    "eval": "promptfoo eval -c promptfooconfig.yaml --no-cache"
+    "eval": "promptfoo eval -c promptfooconfig.yaml --no-cache",
+    "redteam": "promptfoo eval -c redteam.yaml --no-cache",
+    "offline": "node ../run-offline.mjs"
   },
   "dependencies": {
     "promptfoo": "0.128.0"

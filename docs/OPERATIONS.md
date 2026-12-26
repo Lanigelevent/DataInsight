@@ -134,6 +134,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 | `files/datasets/`（安卓私有） | 设备侧数据集权威（`DatasetSandbox`） | 能删，丢数据集 |
 | `files/sessions/`、`files/studio/`、`files/usage/`、`files/export/`（安卓私有） | 会话、Studio 登录态、用量台账、诊断包导出 | 视内容而定；诊断包最多 10 份 |
 | `files/logs/runtime.jsonl`（轮转）、`files/task-checkpoints/`（安卓私有） | 结构化运行日志与任务断点（日志只记元数据；断点含续跑所需私有元数据，如追问问题，不含凭据） | 日志可清理；删除未完成任务的断点会失去续跑位置 |
+| `files/telemetry/queue/`（安卓私有） | opt-in 崩溃/核心指标待发队列：最多 50 条脱敏 JSON；默认关闭，关闭开关即清空；当前无上传端点、不联网 | 可清理；删除后丢失待发事件 |
 
 ### 4.2 环境变量（常用开关，默认值以代码为准）
 
@@ -203,6 +204,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 | `node android/parse-check.mjs` | 驱动脚本装载解析 | 低（只读） |
 | `node android/device-check.mjs --serial <SERIAL>` | 真机回归（17 步 + 截图留证） | 中（装 APK、点界面、需身份闸） |
 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 包与源码同源核对 | 低（只读） |
+| `node android/release-verify.mjs` | 发布物离线复核：sidecar/摘要/组指纹 + provenance subject/提交祖先 + SBOM + `audit-apk`（`--selftest` 负控自证；签名按个人自用暂缓，`signed=false` 如实告警） | 低（只读） |
 | `git add -A` | ⛔ 禁止（M3-C-009） | 高（误带无关文件） |
 | `git push` | ⛔ 需单独授权（M3-C-009） | 高（对外发布） |
 

@@ -1,11 +1,16 @@
 package zcx.datainsight.platform.data
 
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import zcx.datainsight.platform.dataset.DatasetMetrics
 import zcx.datainsight.platform.dataset.DatasetSandbox
+import zcx.datainsight.platform.dataset.ImportResult
 import zcx.datainsight.platform.domain.model.DatasetShape
 import zcx.datainsight.platform.domain.repository.DatasetImportOutcome
 
@@ -67,5 +72,71 @@ class SandboxDatasetRepositoryTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `OCR 文本随混合记录进入分析输入且结构计数可读回`() {
+        val dir = Files.createTempDirectory("di-domain-repo-").toFile()
+        try {
+            val sandbox = DatasetSandbox(dir)
+            val prose = "正文。\n\n【内嵌图片 1 OCR】\n监测点位移"
+            val ok = sandbox.importMixed(
+                "方案.docx", prose, "a,b\n1,2\n", 1000L,
+                metrics = DatasetMetrics(tableCount = 18, imageCount = 74, ocrImageCount = 32),
+            ) as ImportResult.Ok
+            val repo = SandboxDatasetRepository(sandbox)
+            val input = repo.loadAnalysisInput(ok.entry.id)
+            val joined = input?.text?.segments?.joinToString("\n") { it.text }.orEmpty()
+            assertTrue("OCR 文本必须进入分析输入：$joined", joined.contains("【内嵌图片 1 OCR】") && joined.contains("监测点位移"))
+            val found = repo.find(ok.entry.id)
+            assertEquals(18, found?.tableCount)
+            assertEquals(74, found?.imageCount)
+            assertEquals(32, found?.ocrImageCount)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `旧 DOCX 记录从保留原件补出表格与图片计数`() {
+        val dir = Files.createTempDirectory("di-domain-repo-").toFile()
+        try {
+            val sandbox = DatasetSandbox(dir)
+            val ok = sandbox.importMixed(
+                "方案.docx", "正文。\n\n【内嵌图片 1 OCR】\n图字", "a,b\n1,2\n", 1000L,
+            ) as ImportResult.Ok
+            sandbox.attachSource(ok.entry.id, "方案.docx", syntheticDocx())
+            val found = SandboxDatasetRepository(sandbox).find(ok.entry.id)
+            assertEquals(2, found?.tableCount)
+            assertEquals(2, found?.imageCount)
+            assertEquals(1, found?.ocrImageCount)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun syntheticDocx(): ByteArray {
+        val xml = """<w:document xmlns:r="r">
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            <w:drawing><a:blip r:embed="rId1"/></w:drawing>
+            <w:drawing><a:blip r:embed="rId2"/></w:drawing>
+        </w:document>"""
+        val rels = """<Relationships>
+            <Relationship Id="rId1" Type="http://x/image" Target="media/image1.png"/>
+            <Relationship Id="rId2" Type="http://x/image" Target="media/image2.wmf"/>
+        </Relationships>"""
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, text) in listOf(
+                "word/document.xml" to xml, "word/_rels/document.xml.rels" to rels,
+                "word/media/image1.png" to "png", "word/media/image2.wmf" to "wmf",
+            )) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
     }
 }

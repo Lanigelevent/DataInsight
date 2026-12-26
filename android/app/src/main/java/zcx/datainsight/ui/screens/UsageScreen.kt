@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
@@ -15,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.presentation.usage.UsageUiState
 import zcx.datainsight.platform.agent.UsageModelSummary
 import zcx.datainsight.ui.KeyValueList
@@ -70,6 +72,7 @@ fun UsageScreen(
                     SectionUi(
                         title = "概览",
                         tone = SectionTone.MODEL,
+                        icon = AppIcons.Insights,
                         subtitle = "统计窗口 ${summary.fromDay} 至 ${summary.toDay}（${summary.periodDays} 天）",
                     ),
                 ) {
@@ -92,10 +95,16 @@ fun UsageScreen(
             }
             item {
                 SectionCard(
-                    SectionUi(title = "按模型", tone = SectionTone.MODEL, subtitle = "按调用次数排序；同一模型的不同通道分开列"),
+                    SectionUi(title = "按模型", tone = SectionTone.MODEL, icon = AppIcons.QueryStats, subtitle = "按调用次数排序；同一模型的不同通道分开列"),
                 ) {
                     if (summary.models.isEmpty()) {
-                        Text("窗口内没有模型调用记录", style = MaterialTheme.typography.bodyMedium)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            zcx.datainsight.ui.DoodleIllustration(
+                                doodle = zcx.datainsight.ui.AppDoodle.Coffee,
+                                modifier = Modifier.fillMaxWidth().height(120.dp),
+                            )
+                            Text("窗口内没有模型调用记录", style = MaterialTheme.typography.bodyMedium)
+                        }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             for (row in summary.models) ModelUsageLine(row)
@@ -105,7 +114,7 @@ fun UsageScreen(
             }
             item {
                 SectionCard(
-                    SectionUi(title = "按天", tone = SectionTone.DATA, subtitle = "只列窗口内有调用的日期"),
+                    SectionUi(title = "按天", tone = SectionTone.DATA, icon = AppIcons.ShowChart, subtitle = "只列窗口内有调用的日期"),
                 ) {
                     val activeDays = summary.days.filter { it.calls > 0 }.reversed()
                     if (activeDays.isEmpty()) {

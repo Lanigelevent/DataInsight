@@ -124,6 +124,26 @@ class SettingsSimplificationTest {
     }
 
     @Test
+    fun 遥测开关默认关闭并回调目标状态() {
+        var picked: Boolean? = null
+        compose.setContent {
+            DataInsightTheme {
+                SettingsScreen(
+                    state = AppUiState(),
+                    actions = SettingsActions(onSetTelemetryOptIn = { picked = it }),
+                    telemetryOptIn = false,
+                )
+            }
+        }
+        val list = compose.onAllNodes(hasScrollAction()).onFirst()
+        list.performScrollToNode(hasText("允许收集匿名崩溃与核心指标"))
+        compose.onNodeWithText("崩溃与诊断上报").assertIsDisplayed()
+        compose.onNodeWithText("默认关闭：不记录上报事件").assertIsDisplayed()
+        compose.onNodeWithText("允许收集匿名崩溃与核心指标").assertIsOff().performClick()
+        assertEquals(true, picked)
+    }
+
+    @Test
     fun 通知设置入口指向本应用通知设置() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val intent = notificationSettingsIntent(context)

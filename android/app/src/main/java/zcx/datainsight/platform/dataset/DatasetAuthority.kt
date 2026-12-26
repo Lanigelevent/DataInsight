@@ -28,6 +28,9 @@ object DatasetAuthority {
         format = source?.format.orEmpty(),
         sourceName = source?.file.orEmpty(),
         proseChars = entry.proseChars,
+        tableCount = entry.metrics.tableCount,
+        imageCount = entry.metrics.imageCount,
+        ocrImageCount = entry.metrics.ocrImageCount,
     )
 
     /** 名称筛选：不区分大小写的包含匹配，与引擎 `insight_list_datasets` 的 nameContains 同口径。 */

@@ -40,8 +40,24 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 16
-        versionName "1.2.13"
+        versionCode 22
+        versionName "1.2.19"
+        // 1.2.19（2026-12-27）：所有上传材料只展示表格张数/图片张数与 OCR 覆盖，不再展示行列数；
+        // 端上 Canvas 渲染 WMF/EMF 矢量图（MathType 公式与工程示意图）并接入现有 ML Kit OCR，EMF 内嵌位图直接解码；
+        // 小图空识别时放大重试；旧 DOCX 记录从保留原件补读表格/图片计数。
+        // 1.2.18（2026-12-27）：上传材料结构计数与 DOCX 全覆盖——正文按行保留全部表格（去域代码噪声、
+        // 补页眉/页脚/脚注非页码文字），结构计数（表格张数/图片总数/OCR 图片数）落盘并在卡片与聊天抬头展示；
+        // 内嵌/页眉图片 OCR 文本继续并入正文进入总结；图片计数含正文+页眉页脚引用。
+        // 1.2.17（2026-12-26）：模型接入优化——移植 Plutrol 模型目录口径：实时 /models 保留能力字段，
+        // 百炼 Token Plan 按官方文档补齐个人版 29 / 团队版 39 个模型并标注来源；新增官方公共目录（models.dev）拉取；
+        // 配置界面独立模型选择弹层（搜索/来源/能力/不可选非对话模型）、主保存先落 Key 再存配置、服务商搜索与 Qwen 接入方式芯片。
+        // 1.2.16（2026-12-26）：真机 200% 字体实测补齐 HeroStat 同样修复（标签最多三行、数值 TextAutoSize）；
+        // StatTileFontScaleTest 覆盖 StatTile 与首页 Hero 两处。其余同 1.2.15。
+        // 1.2.15（2026-12-26）：真机 200% 字体实测修复——StatTile 标签允许两行、长数字 TextAutoSize 自动缩放；
+        // 新增 StatTileFontScaleTest 回归。其余同 1.2.14。
+        // 1.2.14（2026-12-26）：视觉路线 V0–V4——Material Symbols 77 枚单点映射、Open Doodles（CC0）空态、
+        // 受审计的 8 色色板与形状标记、M3 Expressive 主题/弹簧/LoadingIndicator、WindowSizeClass 自适应导航与宽屏双栏；
+        // 移除 material-icons-extended 依赖；新增 window-core 1.5.0（本机缓存）。待真机验收。
         // 1.2.13（2026-12-26）：多轮优化——用量解析严格整数/空值、备份真实字节数与读取错误透出、
         // 检查点启动顺序、会话恢复回执诚实、宽屏/通知无障碍语义
         // 1.2.12（2026-12-26）：主题设置/用量页/加密备份/宽屏双栏、分槽停止、检查点异步落盘、reduced-motion/触感/TTFD/Web 预取
@@ -175,8 +191,8 @@ dependencies {
     implementation libs.compose.foundation
     implementation libs.compose.ui.tooling.preview
     implementation libs.compose.material3
-    implementation libs.compose.material.icons
     implementation libs.activity.compose
+    implementation libs.window.core
     implementation libs.navigation.compose
     implementation libs.lifecycle.viewmodel.compose
     implementation libs.lifecycle.viewmodel.ktx // viewModelScope

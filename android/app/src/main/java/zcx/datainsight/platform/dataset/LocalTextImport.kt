@@ -1,9 +1,6 @@
 package zcx.datainsight.platform.dataset
 
 import com.stragent.core.dataset.TextContent
-import java.io.ByteArrayInputStream
-import org.xml.sax.Attributes
-import org.xml.sax.helpers.DefaultHandler
 import zcx.datainsight.platform.text.ProseSegments
 
 /** 正文导入结果：格式、段落（上游 TextContent 形状）、如实说明、非 UTF-8 时的解码名。 */
@@ -14,6 +11,8 @@ data class ProseImport(
     val encoding: String? = null,
     /** DOCX 是否有表格之外的正文段落；纯表格文档仍走结构化表格路。 */
     val hasBodyParagraphs: Boolean = true,
+    /** DOCX 源文件里的表格张数；其他格式为 0。 */
+    val tableCount: Int = 0,
 )
 
 /**
@@ -22,9 +21,9 @@ data class ProseImport(
  * 为什么不改 `LocalTableImport`：那条路被 `LocalImportParityTest` 拿引擎冻结基准逐格比，
  * 改它的分派就是破基准。所以这里另开一条，表格那条的字节与判定顺序逐字不动。
  *
- * 范围：txt / md / markdown / text 的全文，docx 的**全部正文与表格文字**（按文档顺序收 `w:p`）。
- * PDF 与旧二进制（OLE）走 [LocalMaterialImport]；这里不再把表格文字静默丢掉。
- * 解码复用 `LocalTextDecode` 的六档（GB18030 那一档不在这里重造）。
+ * 范围：txt / md / markdown / text 的全文，docx 的**全部正文与表格文字**（表格按行保留结构，
+ * 另收页眉/页脚/脚注/尾注里的非页码文字）。PDF 与旧二进制（OLE）走 [LocalMaterialImport]；
+ * 这里不再把表格文字静默丢掉。解码复用 [LocalTextDecode] 的六档（GB18030 那一档不在这里重造）。
  */
 object LocalTextImport {
     const val MAX_FILE_BYTES = 25L * 1024 * 1024
@@ -70,65 +69,16 @@ object LocalTextImport {
 
     private fun docx(bytes: ByteArray, ext: String): ProseImport {
         require(ext == "docx") { "这个 zip 封装不是 docx，正文导入只认 docx（其他材料请使用统一「导入文件」）" }
-        val extracted = docxParagraphs(bytes)
+        val extracted = DocxTextExtractor.extract(bytes)
         require(extracted.text.isNotBlank()) { "这份 docx 没有可提取的正文或表格文字" }
-        val notes = listOf("已提取全部正文与表格文字；结构化统计另取最大表格")
+        val notes = listOf("已提取全部正文与表格文字（含页眉/页脚/脚注，表格逐行保留）；结构化统计另取最大表格")
         return ProseImport(
             "docx",
             ProseSegments.content(extracted.text),
             notes,
             null,
             hasBodyParagraphs = extracted.bodyParagraphs > 0,
+            tableCount = extracted.tableCount,
         )
     }
-
-    private data class DocxExtraction(val text: String, val bodyParagraphs: Int)
-
-    /** ZIP + JDK SAX：按文档顺序收全部 w:p，表格单元格也保留，避免只分析最大表。 */
-    private fun docxParagraphs(bytes: ByteArray): DocxExtraction {
-        val xml = zipEntry(bytes, "word/document.xml")
-            ?: throw IllegalArgumentException("这个 docx 里没有 word/document.xml，读不出正文")
-        val out = StringBuilder()
-        var bodyParagraphs = 0
-        val handler = object : DefaultHandler() {
-            var tableDepth = 0
-            var inParagraph = false
-            val paragraph = StringBuilder()
-
-            override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
-                if (qName == "w:tbl") {
-                    if (tableDepth == 0) out.append("\n\n【表格开始】\n")
-                    tableDepth += 1
-                }
-                if (qName == "w:p") {
-                    inParagraph = true
-                    paragraph.setLength(0)
-                }
-                if (inParagraph && qName == "w:tab") paragraph.append(' ')
-                if (inParagraph && qName == "w:br") paragraph.append('\n')
-            }
-
-            override fun endElement(uri: String?, localName: String?, qName: String?) {
-                if (qName == "w:tbl") {
-                    tableDepth -= 1
-                    if (tableDepth == 0) out.append("\n【表格结束】\n\n")
-                }
-                if (qName == "w:p") {
-                    if (inParagraph && paragraph.isNotBlank()) {
-                        out.append(paragraph).append("\n\n")
-                        if (tableDepth == 0) bodyParagraphs += 1
-                    }
-                    inParagraph = false
-                }
-            }
-
-            override fun characters(ch: CharArray?, start: Int, length: Int) {
-                if (inParagraph) paragraph.append(ch, start, length)
-            }
-        }
-        SafeXml.newSaxParser().parse(ByteArrayInputStream(xml), handler)
-        return DocxExtraction(out.toString(), bodyParagraphs)
-    }
-
-    private fun zipEntry(bytes: ByteArray, name: String): ByteArray? = SafeZip.entry(bytes, name)
 }

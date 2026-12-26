@@ -8,16 +8,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -27,6 +32,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.DatasetContentKind
 import zcx.datainsight.platform.ModelChannelRows
@@ -34,6 +41,7 @@ import zcx.datainsight.platform.StorageRows
 import zcx.datainsight.platform.agent.ModelAccess
 import zcx.datainsight.platform.agent.ModelOption
 import zcx.datainsight.ui.AppTheme
+import zcx.datainsight.ui.LocalAppWindowSize
 import zcx.datainsight.ui.NoteBanner
 import zcx.datainsight.ui.Reveal
 import zcx.datainsight.ui.SectionCard
@@ -59,6 +67,35 @@ fun OverviewScreen(
         state.modelChoices.filter { it.ready && it.channel != null }
     }
     val sp = AppTheme.spacing
+    if (LocalAppWindowSize.current.isExpandedWidth) {
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1.05f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(sp.md),
+            ) {
+                Reveal(0) { OverviewHeroCard(state, readyModels, onOpenAnalyze) }
+                Reveal(1) { OverviewContentCard(state, onOpenAnalyze) }
+            }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier
+                    .weight(0.95f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(sp.md),
+            ) {
+                Reveal(2) { OverviewModelsCard(readyModels, state.modelChoices.size, onOpenModels) }
+                Reveal(3) { OverviewOutputCard(state, onOpenReports, onOpenSessions) }
+                Reveal(4) { OverviewHealthCard(state, onOpenSettings) }
+            }
+        }
+        return
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(sp.lg),
@@ -141,12 +178,19 @@ private fun HeroStat(value: String, label: String, fg: androidx.compose.ui.graph
             .padding(horizontal = AppTheme.spacing.md, vertical = AppTheme.spacing.md),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = fg, maxLines = 1)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            color = fg,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 22.sp, stepSize = 1.sp),
+        )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
             color = fg.copy(alpha = 0.82f),
-            maxLines = 1,
+            /* 200% 字体 / 320dp 窄屏下「枚可用模型」最多需三行，不截断成省略号。 */
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -154,10 +198,12 @@ private fun HeroStat(value: String, label: String, fg: androidx.compose.ui.graph
 
 /** 数据统计快照：仅在输入变化时重算（原来每次重组都重算分类计数与存储行文案）。 */
 private data class OverviewDataSummary(
-    val tableCount: Int,
-    val proseCount: Int,
-    val mixedCount: Int,
-    val rows: Int,
+    val tableFiles: Int,
+    val proseFiles: Int,
+    val mixedFiles: Int,
+    val tables: Int,
+    val images: Int,
+    val ocrImages: Int,
     val proseChars: Int,
     val storageText: String,
 )
@@ -167,10 +213,12 @@ private fun OverviewContentCard(state: AppUiState, onOpenAnalyze: () -> Unit) {
     val datasets = state.datasets
     val summary = remember(datasets, state.sandboxDir, state.sandboxUsed, state.sandboxCapacity, state.dataProblems.size) {
         OverviewDataSummary(
-            tableCount = datasets.count { it.contentKind == DatasetContentKind.TABLE },
-            proseCount = datasets.count { it.contentKind == DatasetContentKind.PROSE },
-            mixedCount = datasets.count { it.contentKind == DatasetContentKind.MIXED },
-            rows = datasets.sumOf { it.rows },
+            tableFiles = datasets.count { it.contentKind == DatasetContentKind.TABLE },
+            proseFiles = datasets.count { it.contentKind == DatasetContentKind.PROSE },
+            mixedFiles = datasets.count { it.contentKind == DatasetContentKind.MIXED },
+            tables = datasets.sumOf { it.tableCount },
+            images = datasets.sumOf { it.imageCount },
+            ocrImages = datasets.sumOf { it.ocrImageCount },
             proseChars = datasets.sumOf { it.proseChars },
             storageText = StorageRows.collapsedHint(state.sandboxUsed, state.sandboxCapacity, state.dataProblems.size),
         )
@@ -179,6 +227,7 @@ private fun OverviewContentCard(state: AppUiState, onOpenAnalyze: () -> Unit) {
         SectionUi(
             title = "数据与内容",
             tone = SectionTone.DATA,
+            icon = AppIcons.Database,
             subtitle = "表格、正文、图片文字与混合材料统一进入分析，不再只统计行列",
             trailing = {
                 StatusPill(
@@ -190,12 +239,12 @@ private fun OverviewContentCard(state: AppUiState, onOpenAnalyze: () -> Unit) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
             Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
-                StatTile(value = "${summary.tableCount}", label = "纯表格", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
-                StatTile(value = "${summary.proseCount}", label = "纯正文", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
-                StatTile(value = "${summary.mixedCount}", label = "混合材料", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+                StatTile(value = "${summary.tableFiles}", label = "纯表格", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+                StatTile(value = "${summary.proseFiles}", label = "纯正文", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+                StatTile(value = "${summary.mixedFiles}", label = "混合材料", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
             }
             Text(
-                "结构化数据合计 ${summary.rows} 行；正文与 OCR 文字合计 ${summary.proseChars} 字。",
+                "表格合计 ${summary.tables} 张，图片合计 ${summary.images} 张（已 OCR ${summary.ocrImages} 张）；正文与 OCR 文字合计 ${summary.proseChars} 字。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -220,6 +269,7 @@ private fun OverviewModelsCard(readyModels: List<ModelOption>, totalChoices: Int
         SectionUi(
             title = "已配置模型",
             tone = SectionTone.MODEL,
+            icon = AppIcons.AutoAwesome,
             subtitle = "直接展示当前可用的生成模型；未就绪与缺失原因留在模型接入页",
             trailing = {
                 StatusPill(
@@ -277,6 +327,7 @@ private fun OverviewOutputCard(state: AppUiState, onOpenReports: () -> Unit, onO
         SectionUi(
             title = "分析产出",
             tone = SectionTone.OUTPUT,
+            icon = AppIcons.Description,
             subtitle = "报告与会话分开管理；报告可预览、复制、分享和导出",
             trailing = {
                 StatusPill(
@@ -303,6 +354,7 @@ private fun OverviewHealthCard(state: AppUiState, onOpenSettings: () -> Unit) {
         SectionUi(
             title = "运行与诊断",
             tone = SectionTone.SYSTEM,
+            icon = AppIcons.Monitoring,
             subtitle = "关键状态、模型调用、取消与未捕获异常都会写入本机运行日志",
         ),
     ) {

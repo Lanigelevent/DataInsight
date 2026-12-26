@@ -1,5 +1,7 @@
 package zcx.datainsight.platform.dataset
 
+import zcx.datainsight.platform.text.ProseSegments
+
 /**
  * S5：文件导入的判定从 `AppViewModel` 抽出——判定链还是同一条（表格路优先 → 形状闸 → 正文路），
  * 只是现在能被 JVM 直接钉住；ViewModel 只剩"取字节 → decide → 落库 → 说回执"。
@@ -95,7 +97,7 @@ sealed interface ImportDecision {
         ): ProseImport? = if (table.isSuccess && ext == "docx") {
             val prose = runCatching { LocalTextImport.parse(name, bytes) }.getOrNull()
             val images = DocxImages.referenced(bytes)
-            prose?.takeIf { it.hasBodyParagraphs || images.images.isNotEmpty() || images.unsupportedCount > 0 }
+            prose?.takeIf { it.hasBodyParagraphs || images.entries.isNotEmpty() || images.unsupportedCount > 0 }
         } else {
             null
         }
@@ -114,8 +116,10 @@ internal fun LocalMaterial.toDecision(): ImportDecision = when {
  * 不能写成"表格路读不出"（那是另一种情形）。ViewModel 不再各自拼串，设备上量到的两句原话由 JVM 钉住。
  */
 object ImportWording {
-    fun table(name: String, table: LocalTable): String = buildString {
-        append("已导入《$name》：${table.rows.size} 行 × ${table.columns.size} 列，格式 ${table.format}")
+    fun table(name: String, table: LocalTable, metrics: DatasetMetrics = DatasetMetrics()): String = buildString {
+        append("已导入《$name》：表格 ${metrics.tableCount.coerceAtLeast(1)} 张")
+        if (metrics.imageCount > 0) append(" · 图片 ${metrics.imageCount} 张（OCR ${metrics.ocrImageCount} 张）")
+        append("，格式 ${table.format}")
         if (table.notes.isNotEmpty()) {
             append("；${table.notes.size} 条提示：")
             append(table.notes.joinToString("；").take(300))
@@ -134,9 +138,18 @@ object ImportWording {
     }
 
     /** T3-b 混合回执：两种内容各说各的数，并写明"哪条链吃哪份材料"（不互相冒充）。 */
-    fun mixed(name: String, table: LocalTable, prose: ProseImport): String = buildString {
-        append("已导入《$name》：表格 ${table.rows.size} 行 × ${table.columns.size} 列（${table.format}）")
-        append(" ＋ 正文 ${prose.content.totalChars} 字 / ${prose.content.paragraphCount} 段（混合记录）")
+    fun mixed(
+        name: String,
+        table: LocalTable,
+        prose: ProseImport,
+        metrics: DatasetMetrics = DatasetMetrics(),
+        enrichedText: String? = null,
+    ): String = buildString {
+        val content = enrichedText?.let { ProseSegments.content(it) } ?: prose.content
+        val chars = content.totalChars
+        append("已导入《$name》：文档含 ${metrics.tableCount.coerceAtLeast(1)} 张表格（格式 ${table.format}）")
+        append(" ＋ 正文 $chars 字 / ${content.paragraphCount} 段（混合记录）")
+        if (metrics.imageCount > 0) append("；图片 ${metrics.imageCount} 张（OCR ${metrics.ocrImageCount} 张）")
         append("；结构化统计与正文语义分析各按各的材料，统一进入报告链")
         if (table.notes.isNotEmpty()) append("；${table.notes.size} 条表格提示：${table.notes.joinToString("；").take(200)}")
     }

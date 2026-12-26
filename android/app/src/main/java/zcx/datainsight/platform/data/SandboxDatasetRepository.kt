@@ -3,7 +3,9 @@ package zcx.datainsight.platform.data
 import com.stragent.core.csv.Csv
 import com.stragent.core.dataset.datasetFromParsed
 import zcx.datainsight.platform.dataset.DatasetEntry
+import zcx.datainsight.platform.dataset.DatasetMetrics
 import zcx.datainsight.platform.dataset.DatasetSandbox
+import zcx.datainsight.platform.dataset.DocxDocument
 import zcx.datainsight.platform.dataset.ImportDecision
 import zcx.datainsight.platform.dataset.ImportResult
 import zcx.datainsight.platform.dataset.ReimportShape
@@ -22,6 +24,7 @@ class SandboxDatasetRepository(
     private val sandbox: DatasetSandbox,
     private val now: () -> Long = System::currentTimeMillis,
 ) : DatasetRepository {
+    private val legacyMetricsCache = java.util.concurrent.ConcurrentHashMap<String, DatasetMetrics>()
     override fun list(query: String): DatasetListing {
         val listing = sandbox.list()
         val needle = query.trim().lowercase()
@@ -113,6 +116,7 @@ class SandboxDatasetRepository(
 
     private fun toDomain(entry: DatasetEntry): Dataset {
         val source = sandbox.sourceOf(entry.id)
+        val metrics = LegacyDocxMetrics.of(entry, sandbox, legacyMetricsCache)
         return Dataset(
             id = entry.id,
             name = entry.name,
@@ -122,6 +126,36 @@ class SandboxDatasetRepository(
             format = source?.format.orEmpty(),
             sourceName = source?.file.orEmpty(),
             proseChars = entry.proseChars,
+            tableCount = metrics.tableCount,
+            imageCount = metrics.imageCount,
+            ocrImageCount = metrics.ocrImageCount,
+        )
+    }
+}
+
+/** 旧 DOCX 记录没落计数键时，从保留的原件补读表/图数量（只读、内存缓存，不改盘上记录）。 */
+private object LegacyDocxMetrics {
+    private val OCR_MARKER = Regex("【内嵌图片")
+
+    fun of(entry: DatasetEntry, sandbox: DatasetSandbox, cache: MutableMap<String, DatasetMetrics>): DatasetMetrics {
+        if (entry.metrics.tableCount > 0 || entry.metrics.imageCount > 0 || entry.metrics.ocrImageCount > 0) {
+            return entry.metrics
+        }
+        if (!entry.name.endsWith(".docx", ignoreCase = true)) return entry.metrics
+        cache[entry.id]?.let { return it }
+        val computed = compute(entry, sandbox)
+        if (computed.tableCount > 0 || computed.imageCount > 0) cache[entry.id] = computed
+        return computed
+    }
+
+    private fun compute(entry: DatasetEntry, sandbox: DatasetSandbox): DatasetMetrics {
+        val bytes = sandbox.sourceBytes(entry.id) ?: return entry.metrics
+        val counts = runCatching { DocxDocument.counts(bytes) }.getOrNull() ?: return entry.metrics
+        val markers = sandbox.storedRecord(entry.id)?.prose?.let { OCR_MARKER.findAll(it).count() } ?: 0
+        return DatasetMetrics(
+            tableCount = counts.tableCount,
+            imageCount = counts.imageCount,
+            ocrImageCount = markers.coerceAtMost(counts.imageCount),
         )
     }
 }

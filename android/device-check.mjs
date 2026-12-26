@@ -2800,8 +2800,9 @@ if (allowAmoo) {
  * 本机模型权威（批 CT-1-f 换源）：取代引擎 `/studio/status`。
  *
  * 键的权威在 Kotlin：`files/studio/config.json` 的 enabled/model/deviceId 出自
- * `platform/studio/StudioSessionStore.kt:77`；`files/studio/session.json` 的 cookie/savedAt/source
- * 出自 `:149-153`。产出信封与 `StudioClient.status()`（`:48-58`）同形，闸只用 enabled 与 ready。
+ * `platform/studio/StudioSessionStore.kt:77`；`files/studio/session.json` 有秘密编解码器时写
+ * `cookieCipher`（Keystore 加密），旧环境才是明文 `cookie`（savedAt/source 两形态相同）。
+ * 产出信封与 `StudioClient.status()`（`:48-58`）同形，闸只用 enabled 与 ready。
  *
  * 🔴 三档分开，不许互相冒充：
  *   · 目录不存在但父目录可读 ⇒ **默认档**（enabled=false / 未登录），与 app 的 FileNotFound 处理同形。
@@ -2839,7 +2840,9 @@ function readLocalStudioAuthority() {
     if (raw === null) return { ok: false, error: 'session.json 在清单里却读不回字节' };
     try {
       const doc = JSON.parse(raw);
-      cookieLen = String(doc.cookie ?? '').length;
+      const sealed = String(doc.cookieCipher ?? '').trim();
+      const plain = String(doc.cookie ?? '');
+      cookieLen = sealed.length > 0 ? sealed.length : plain.length;
       source = String(doc.source ?? '');
     } catch (e) { return { ok: false, error: 'session.json 解析不了：' + e.message }; }
   }

@@ -25,7 +25,11 @@ data class ConnectionInput(
 }
 
 sealed class ConnectionOutcome {
-    data class Connected(val models: List<String>?, val note: String) : ConnectionOutcome()
+    data class Connected(
+        val models: List<String>?,
+        val note: String,
+        val entries: List<ModelEntry> = emptyList(),
+    ) : ConnectionOutcome()
     /** [hint]：服务商特有的可操作说明（如 OpenCode Zen 免费层限制）；不拼接原始回执正文。 */
     data class Auth(val code: Int, val hint: String? = null) : ConnectionOutcome()
     data class Network(val reason: String) : ConnectionOutcome()
@@ -104,28 +108,34 @@ object ModelConnectionTester {
     }
 
     private fun listedOutcome(get: HttpGet, input: ConnectionInput): ConnectionOutcome =
-        when (val listed = ModelCatalog.fetch(get, input.baseUrl, input.key, input.requiresKey)) {
-            is CatalogOutcome.Listed -> ConnectionOutcome.Connected(
-                models = listed.models,
-                note = if (listed.models.isEmpty()) "连接成功；服务没有列出模型，请手动填写模型名。"
-                else "连接成功，拿到 ${listed.models.size} 个模型名。",
-            )
-            is CatalogOutcome.Unsupported -> ConnectionOutcome.Connected(
-                models = null,
-                note = "连接成功；这家服务不提供模型列表接口，请手动填写模型名。",
-            )
-            is CatalogOutcome.InvalidResponse -> ConnectionOutcome.Connected(
-                models = null,
-                note = "连接成功；模型清单回执形状不认识，请手动填写模型名。",
-            )
-            is CatalogOutcome.Auth -> ConnectionOutcome.Connected(
-                models = null,
-                note = "聊天已通，但模型列表权限不足（HTTP ${listed.code}）；请手动填写模型名。",
-            )
-            else -> ConnectionOutcome.Connected(
-                models = null,
-                note = "连接成功；模型列表暂未取到（${ModelCatalog.wording(listed)}）。",
-            )
+        when (val listed = ModelDirectory.fetchLive(get, input.baseUrl, input.key, input.requiresKey)) {
+            is DirectoryOutcome.Listed -> {
+                val completed = ModelDirectory.completeForProvider(input.providerId, input.baseUrl, listed.entries)
+                ConnectionOutcome.Connected(
+                    models = completed.map { it.id },
+                    note = if (completed.isEmpty()) "连接成功；服务没有列出模型，请手动填写模型名。"
+                    else "连接成功，拿到 ${completed.size} 个模型名。",
+                    entries = completed,
+                )
+            }
+            is DirectoryOutcome.Failed -> when (val failed = listed.outcome) {
+                is CatalogOutcome.Unsupported -> ConnectionOutcome.Connected(
+                    models = null,
+                    note = "连接成功；这家服务不提供模型列表接口，请手动填写模型名。",
+                )
+                is CatalogOutcome.InvalidResponse -> ConnectionOutcome.Connected(
+                    models = null,
+                    note = "连接成功；模型清单回执形状不认识，请手动填写模型名。",
+                )
+                is CatalogOutcome.Auth -> ConnectionOutcome.Connected(
+                    models = null,
+                    note = "聊天已通，但模型列表权限不足（HTTP ${failed.code}）；请手动填写模型名。",
+                )
+                else -> ConnectionOutcome.Connected(
+                    models = null,
+                    note = "连接成功；模型列表暂未取到（${ModelCatalog.wording(failed)}）。",
+                )
+            }
         }
 
     private fun probeBody(model: String): String {

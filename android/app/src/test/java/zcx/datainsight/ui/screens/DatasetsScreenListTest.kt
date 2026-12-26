@@ -190,4 +190,16 @@ class DatasetsScreenListTest {
         compose.waitForIdle()
         assertTrue("退出正文页后要收回，现读：$seen", seen.lastOrNull() == false)
     }
+
+    @Test
+    fun 结构计数卡片显示表格张数与图片数而不是行列() {
+        val dataset = DatasetSummary(
+            "ds_metrics", "管廊连接围护监测方案.docx", 26, 4, 1L, false,
+            format = "docx", proseChars = 43000, tableCount = 18, imageCount = 74, ocrImageCount = 32,
+        )
+        render(AppUiState(datasets = listOf(dataset)))
+        compose.onNodeWithText("表格 18 张 · 文字 43000 字 · 图片 74 张（OCR 32 张）", substring = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("26 行 × 4 列", substring = true).assertDoesNotExist()
+    }
 }

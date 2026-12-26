@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import android.content.ClipData
 import kotlinx.coroutines.launch
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.platform.ExportFormat
 import zcx.datainsight.platform.text.CiteState
 import zcx.datainsight.platform.text.TextChapterReview
@@ -95,7 +94,7 @@ fun TextRecordScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
+                    AppIcons.ArrowBack,
                     contentDescription = "返回分析列表",
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -117,10 +116,10 @@ fun TextRecordScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "honesty") {
-                /* T3-b：混合记录先交一行表格形状——两条链各吃哪份材料写在脸上。 */
+                /* T3-b：混合记录先交表格/图片计数——两条链各吃哪份材料写在脸上。 */
                 view.mixedTable?.let { shape ->
-                    NoteBanner("混合记录：结构化表格 ${shape}＋正文 ${view.stats.chars} 字；章节综述与统一报告会同时消费两类材料，摘要/追问按各自选定的材料处理。")
-                    TextButton(onClick = onOpenTableAnalysis) { Text("进入统一分析（${shape}）") }
+                    NoteBanner("混合记录：$shape＋正文 ${view.stats.chars} 字；章节综述与统一报告会同时消费两类材料，摘要/追问按各自选定的材料处理。")
+                    TextButton(onClick = onOpenTableAnalysis) { Text("进入统一分析（$shape）") }
                 }
                 NoteBanner("确定性分析（未接模型）：下面的要点是从原文里挑出的句子，不是模型对内容的理解。")
             }

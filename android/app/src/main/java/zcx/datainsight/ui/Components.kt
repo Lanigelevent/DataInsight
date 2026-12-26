@@ -1,8 +1,6 @@
 package zcx.datainsight.ui
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,18 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -63,8 +53,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import zcx.datainsight.ui.SectionUi
 import zcx.datainsight.platform.ResultShape
@@ -199,6 +191,8 @@ data class SectionUi(
     val collapsedHint: String = "",
     val expandedByDefault: Boolean = true,
     val tone: SectionTone = SectionTone.NEUTRAL,
+    /** 可选语义图标（Material Symbols；仅装饰，标题文本仍是读屏主信息）。 */
+    val icon: ImageVector? = null,
 )
 
 @Composable
@@ -219,7 +213,7 @@ fun SectionCard(
         tone = ui.tone,
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(tween(AppTheme.motion.mediumMs, easing = FastOutSlowInEasing)),
+            .animateContentSize(motionSpringOrSnap(AppTheme.motion)),
     ) {
         val sp = AppTheme.spacing
         Column(Modifier.padding(sp.card), verticalArrangement = Arrangement.spacedBy(sp.md)) {
@@ -262,20 +256,33 @@ fun SectionCard(
                             Modifier.weight(1f)
                         },
                     ) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(sp.sm),
+                        ) {
+                            if (ui.icon != null) {
+                                Icon(
+                                    imageVector = ui.icon,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 trailing?.invoke()
                 if (collapsible) {
                     IconButton(onClick = { open = !open }) {
                         Icon(
-                            imageVector = if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            imageVector = if (open) AppIcons.ExpandLess else AppIcons.ExpandMore,
                             contentDescription = if (open) "收起$title" else "展开$title",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -324,7 +331,7 @@ fun CardActionsMenu(label: String, actions: List<CardAction>, modifier: Modifier
     var open by rememberSaveable(label) { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = label)
+            Icon(AppIcons.MoreVert, contentDescription = label)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (action in actions) {
@@ -416,7 +423,7 @@ fun DropdownPicker(
                     )
                 }
                 Icon(
-                    Icons.Filled.ArrowDropDown,
+                    AppIcons.ArrowDropDown,
                     contentDescription = "展开${spec.label}的选项",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -447,7 +454,7 @@ fun DropdownPicker(
                     },
                     trailingIcon = {
                         if (value == spec.current) {
-                            Icon(Icons.Filled.Check, contentDescription = "当前选中", tint = MaterialTheme.colorScheme.primary)
+                            Icon(AppIcons.Check, contentDescription = "当前选中", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                 )
@@ -480,13 +487,14 @@ fun KeyValueList(entries: List<Pair<String, String>>, modifier: Modifier = Modif
     }
 }
 
-/** 空态：图标 + 一句人话 + 可选动作。 */
+/** 空态：图标或插画 + 一句人话 + 可选动作。 */
 @Composable
 fun EmptyState(
     icon: ImageVector,
     title: String,
     hint: String,
     modifier: Modifier = Modifier,
+    illustration: AppDoodle? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
     val sp = AppTheme.spacing
@@ -503,18 +511,25 @@ fun EmptyState(
             .clip(shape)
             .background(brush)
             .border(1.dp, accent.copy(alpha = 0.18f), shape)
-            .padding(horizontal = sp.lg, vertical = sp.xl),
+            .padding(horizontal = sp.lg, vertical = if (illustration != null) sp.lg else sp.xl),
     ) {
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(sp.sm),
         ) {
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+            if (illustration != null) {
+                DoodleIllustration(
+                    doodle = illustration,
+                    modifier = Modifier.width(128.dp).height(96.dp),
+                )
+            } else {
+                Box(
+                    Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                }
             }
             Text(
                 title,
@@ -549,7 +564,7 @@ fun ErrorBanner(message: String, modifier: Modifier = Modifier, onRetry: (() -> 
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
+            Icon(AppIcons.Warning, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
             Text(
                 message,
                 style = MaterialTheme.typography.bodySmall,
@@ -576,7 +591,7 @@ fun NoteBanner(text: String, modifier: Modifier = Modifier) {
             .padding(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Filled.Info, contentDescription = null, tint = extra.info, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+            Icon(AppIcons.Info, contentDescription = null, tint = extra.info, modifier = Modifier.size(16.dp).padding(top = 2.dp))
             Text(text, style = MaterialTheme.typography.bodySmall, color = extra.onInfoContainer, modifier = Modifier.weight(1f))
         }
     }
@@ -635,11 +650,13 @@ fun TableView(table: ResultShape.Table, modifier: Modifier = Modifier) {
                         )
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                 ) {
-                    for (cell in row) {
+                    row.forEachIndexed { cellIndex, cell ->
+                        val numeric = table.columns.getOrNull(cellIndex)?.type == "number"
                         Text(
                             cell,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = if (numeric) TextAlign.End else TextAlign.Start,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(min = 84.dp, max = 220.dp).padding(end = 14.dp),
@@ -661,11 +678,13 @@ fun TableView(table: ResultShape.Table, modifier: Modifier = Modifier) {
 @Composable
 private fun HeaderCell(column: TableColumn) {
     Column(Modifier.widthIn(min = 84.dp, max = 220.dp).padding(end = 14.dp)) {
+        val numeric = column.type == "number"
         Text(
             column.name,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = if (numeric) TextAlign.End else TextAlign.Start,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -691,7 +710,7 @@ fun StatTile(value: String, label: String, modifier: Modifier = Modifier, tone: 
     }
     Column(
         modifier
-            .animateContentSize(tween(AppTheme.motion.mediumMs, easing = FastOutSlowInEasing))
+            .animateContentSize(motionSpringOrSnap(AppTheme.motion))
             .shadow(1.dp, shape)
             .clip(shape)
             .background(brush)
@@ -699,12 +718,20 @@ fun StatTile(value: String, label: String, modifier: Modifier = Modifier, tone: 
             .padding(horizontal = sp.md, vertical = sp.md),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            /* 200% 字体下长数字（如 83654）会超出窄瓦片：按可用宽度自动缩字号，不裁切。 */
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 22.sp, stepSize = 1.sp),
+        )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            /* 200% 字体 / 320dp 窄屏下标签最多需三行，不能截断成省略号。 */
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -723,7 +750,7 @@ fun SearchField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyMedium) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = OutlinedTextFieldDefaults.colors(

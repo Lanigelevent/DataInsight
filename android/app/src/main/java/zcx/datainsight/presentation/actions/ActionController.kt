@@ -35,6 +35,7 @@ import zcx.datainsight.platform.action.DataActionTarget
 import zcx.datainsight.platform.action.DataActionTargetType
 import zcx.datainsight.platform.action.DataActionVerb
 import zcx.datainsight.platform.action.FileActionEffectStore
+import zcx.datainsight.platform.dataset.DatasetMetrics
 import zcx.datainsight.platform.dataset.DatasetSandbox
 import zcx.datainsight.platform.dataset.ImportResult
 import zcx.datainsight.platform.dataset.MigrationReport
@@ -192,7 +193,12 @@ fun markActionFailed(start: ActionExecutionStart.Approved, cause: Throwable) {
     refreshActionEffects()
 }
 
-suspend fun executeImport(name: String, payload: String, prose: Boolean = false): ImportResult = withContext(Dispatchers.IO) {
+suspend fun executeImport(
+    name: String,
+    payload: String,
+    prose: Boolean = false,
+    metrics: DatasetMetrics = DatasetMetrics(),
+): ImportResult = withContext(Dispatchers.IO) {
     host.migrateOnce()
     val digest = actionSha(payload)
     val command = actionCommand(
@@ -204,8 +210,8 @@ suspend fun executeImport(name: String, payload: String, prose: Boolean = false)
         is ActionExecutionStart.Rejected -> ImportResult.Rejected("动作未执行：${start.code.name}")
         is ActionExecutionStart.Approved -> {
             try {
-                val result = if (prose) sandbox.importProse(name, payload, System.currentTimeMillis())
-                    else sandbox.import(name, payload, System.currentTimeMillis())
+                val result = if (prose) sandbox.importProse(name, payload, System.currentTimeMillis(), metrics = metrics)
+                    else sandbox.import(name, payload, System.currentTimeMillis(), metrics = metrics)
                 when (result) {
                     is ImportResult.Ok -> {
                         val readback = sandbox.contentDigest(result.entry.id)
@@ -238,7 +244,12 @@ suspend fun executeImport(name: String, payload: String, prose: Boolean = false)
  * T3-b：混合导入也走统一执行器。动作账的 digest 覆盖**两半**（盐与沙箱编号同形 `mixedSalt`），
  * 导入后读回的 `contentDigest` 才能与它逐字对上——只算一半会让回执在混合记录上永远不一致。
  */
-suspend fun executeImportMixed(name: String, csv: String, proseText: String): ImportResult = withContext(Dispatchers.IO) {
+suspend fun executeImportMixed(
+    name: String,
+    csv: String,
+    proseText: String,
+    metrics: DatasetMetrics = DatasetMetrics(),
+): ImportResult = withContext(Dispatchers.IO) {
     host.migrateOnce()
     val digest = actionSha(zcx.datainsight.platform.dataset.mixedSalt(proseText, csv))
     val command = actionCommand(
@@ -250,7 +261,7 @@ suspend fun executeImportMixed(name: String, csv: String, proseText: String): Im
         is ActionExecutionStart.Rejected -> ImportResult.Rejected("动作未执行：${start.code.name}")
         is ActionExecutionStart.Approved -> {
             try {
-                val result = sandbox.importMixed(name, proseText, csv, System.currentTimeMillis())
+                val result = sandbox.importMixed(name, proseText, csv, System.currentTimeMillis(), metrics = metrics)
                 when (result) {
                     is ImportResult.Ok -> {
                         val readback = sandbox.contentDigest(result.entry.id)

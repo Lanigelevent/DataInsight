@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,11 +48,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import zcx.datainsight.ui.LocalAppWindowSize
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.evidence.ReportEvidenceWording
 import zcx.datainsight.platform.AgentAnswer
@@ -62,8 +61,8 @@ import zcx.datainsight.platform.AgentReport
 import zcx.datainsight.platform.ArchivedReport
 import zcx.datainsight.platform.AnalysisOption
 import zcx.datainsight.platform.AnalysisOptions
-import zcx.datainsight.platform.DatasetContentKind
 import zcx.datainsight.platform.DatasetSummary
+import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.ExportFormat
 import zcx.datainsight.platform.agent.ReportMaterialPolicy
 import zcx.datainsight.platform.RestoredSession
@@ -297,7 +296,7 @@ private data class ChatProps(
  *  参考 iMessage/微信的条件圆角谱系与 Ethora「AI 消息必须可识别」那条；色值仍走 Material3 语义角色。 */
 @Composable
 internal fun Bubble(mine: Boolean, content: @Composable () -> Unit) {
-    val screenW = LocalConfiguration.current.screenWidthDp.dp
+    val screenW = LocalAppWindowSize.current.widthDp.dp
     val shape = RoundedCornerShape(
         topStart = 18.dp,
         topEnd = 18.dp,
@@ -337,11 +336,7 @@ internal fun Bubble(mine: Boolean, content: @Composable () -> Unit) {
 private fun hasAnyReport(report: AgentReport?, restored: ArchivedReport?, history: List<ArchivedReport>): Boolean =
     report != null || restored != null || history.isNotEmpty()
 
-private fun datasetMaterialShape(dataset: DatasetSummary): String = when (dataset.contentKind) {
-    DatasetContentKind.TABLE -> "${dataset.rows} 行 × ${dataset.columns} 列"
-    DatasetContentKind.PROSE -> "${dataset.proseChars} 字正文"
-    DatasetContentKind.MIXED -> "${dataset.rows} 行 × ${dataset.columns} 列 ＋ ${dataset.proseChars} 字正文"
-}
+private fun datasetMaterialShape(dataset: DatasetSummary): String = DatasetMetricsWording.shape(dataset)
 
 @Composable
 private fun ChatHeader(
@@ -359,7 +354,7 @@ private fun ChatHeader(
     ) {
         IconButton(onClick = onBack) {
             Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
+                AppIcons.ArrowBack,
                 contentDescription = "返回分析列表",
                 tint = MaterialTheme.colorScheme.primary,
             )

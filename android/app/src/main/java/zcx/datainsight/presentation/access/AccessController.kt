@@ -39,7 +39,13 @@ import zcx.datainsight.platform.agent.ModelConnectionTester
 import zcx.datainsight.platform.agent.ModelCredential
 import zcx.datainsight.platform.agent.ModelEndpoint
 import zcx.datainsight.platform.agent.CatalogOutcome
+import zcx.datainsight.platform.agent.DirectoryOutcome
 import zcx.datainsight.platform.agent.ModelCatalog
+import zcx.datainsight.platform.agent.ModelDirectory
+import zcx.datainsight.platform.agent.ModelEntry
+import zcx.datainsight.platform.agent.OfficialCatalogOutcome
+import zcx.datainsight.platform.agent.OfficialModelCatalog
+import zcx.datainsight.platform.agent.TokenPlanDocs
 import zcx.datainsight.platform.agent.ModelListFetch
 import zcx.datainsight.platform.agent.ModelOption
 import zcx.datainsight.platform.agent.ModelSources
@@ -48,6 +54,7 @@ import zcx.datainsight.platform.agent.ModelUsageLedger
 import zcx.datainsight.platform.agent.OpenAiCompatLlmClient
 import zcx.datainsight.platform.agent.ProviderCatalog
 import zcx.datainsight.platform.agent.ProviderFailureWording
+import zcx.datainsight.platform.agent.QwenEndpointRules
 import zcx.datainsight.platform.agent.RedactingLlmClient
 import zcx.datainsight.platform.agent.SourceInputs
 import zcx.datainsight.platform.agent.StudioLlmClient
@@ -131,14 +138,21 @@ internal class AccessController(private val host: AccessHost) {
      */
     suspend fun reloadSources() {
         val profiles = withContext(Dispatchers.IO) { loadProfiles() }
-        val keys = withContext(Dispatchers.IO) { profiles.associate { it.id to storeFor(it.id).read() } }
+        val current = stateFlow.value
+        val editingId = current.editingProfileId.ifBlank { ModelSources.DEFAULT_PROFILE_ID }
+        val keys = withContext(Dispatchers.IO) {
+            val saved = profiles.associate { it.id to storeFor(it.id).read() }.toMutableMap()
+            /* 新建预置或预置尚未保存时，刚存的 Key 也要在编辑面立刻读回状态；
+             * 档案列表仍只列已保存的，不把"未保存"混进分析页可选来源。 */
+            if (editingId !in saved) saved[editingId] = storeFor(editingId).read()
+            saved
+        }
         val selected = withContext(Dispatchers.IO) { accessPrefs.get(ModelSources.KEY_SELECTED, ModelSources.RULE_ID) }
         val amoo = withContext(Dispatchers.IO) { accessPrefs.get(ModelSources.KEY_AMOO, "") == "on" }
         val installed = withContext(Dispatchers.IO) { DeviceReadiness.amooInstalled(app) }
         val a11y = withContext(Dispatchers.IO) { DeviceReadiness.accessibilityOn(app) }
         val localReady = withContext(Dispatchers.IO) { LocalModelStore.ready(app) }
         if (stateFlow.value.localModelReady != localReady) stateFlow.update { it.copy(localModelReady = localReady) }
-        val current = stateFlow.value
         val inputs = SourceInputs(
             profiles, keys, current.studio, current.studioModels, amoo, installed, a11y,
             BuildConfig.AMOO_BRIDGE_ENABLED, localReady, localModelLabel(),
@@ -151,7 +165,6 @@ internal class AccessController(private val host: AccessHost) {
          * 旧写法 `editing?.id ?: DEFAULT` 会把它覆盖回默认值，于是"点预置厂商没反应"——
          * 只有已经存过的那几份点得动（2026-12-07 真机复现）。
          * 现在只在这一格为空时兜默认；删除档案由 `deleteKeyProfile` 自己把 id 收回默认。 */
-        val editingId = current.editingProfileId.ifBlank { ModelSources.DEFAULT_PROFILE_ID }
         /* 读数面（accessBase / accessModel / keyStatus / keyReady / accessChannel）一律念**选中那一枚**：
          * 设置页「模型通道」那张卡答的是"这一轮谁在跑"，不是"我正在编辑哪一份档案"。
          * 编辑面自己从 keyProfiles[editingProfileId] 与 keyStates 取，两组字段各说各的事，不混用。 */
@@ -197,6 +210,7 @@ internal class AccessController(private val host: AccessHost) {
             val profiles = withContext(Dispatchers.IO) { loadProfiles() }
             val wanted = profileId.ifBlank { KeyProfiles.nextId(profiles) }
             stateFlow.update {
+                val switching = it.editingProfileId != wanted
                 it.copy(
                     editingProfileId = wanted,
                     keyNotice = null,
@@ -204,7 +218,9 @@ internal class AccessController(private val host: AccessHost) {
                     accessError = null,
                     accessSaved = false,
                     accessTestNotice = null,
-                    modelOptions = emptyList(),
+                    modelOptions = if (switching) emptyList() else it.modelOptions,
+                    modelEntries = if (switching) emptyList() else it.modelEntries,
+                    modelCatalogBase = if (switching) "" else it.modelCatalogBase,
                 )
             }
             reloadSources()
@@ -277,6 +293,17 @@ internal class AccessController(private val host: AccessHost) {
                 stateFlow.update { it.copy(accessError = problem, accessSaved = false) }
                 return@launch
             }
+            /* Qwen 三类 Key 与官方端点错配时拒绝保存：只靠连接测试拦不够，
+             * 存进去的错配配置要到下一次分析才报错，用户会误以为已经配好。 */
+            if (profileId.startsWith("qwen") && QwenEndpointRules.mismatch(key, baseUrl)) {
+                stateFlow.update {
+                    it.copy(
+                        accessError = "Qwen Key 与端点类型不匹配：按量付费、Token Plan、Coding Plan 必须使用各自官方地址。",
+                        accessSaved = false,
+                    )
+                }
+                return@launch
+            }
             withContext(Dispatchers.IO) {
                 val profiles = loadProfiles().toMutableList()
                 val updated = KeyProfile(profileId, label.trim(), baseUrl.trim(), model.trim())
@@ -318,11 +345,15 @@ internal class AccessController(private val host: AccessHost) {
                 val outcome = withContext(Dispatchers.IO) {
                     ModelConnectionTester.test(ModelChatFetch, ModelListFetch, ConnectionInput(base, name, key, requiresKey, profileId))
                 }
-                stateFlow.update {
-                    it.copy(
+                val connected = outcome as? ConnectionOutcome.Connected
+                stateFlow.update { current ->
+                    val fresh = connected?.let { catalogAfterLive(current, profileId, base, it.entries) }
+                    current.copy(
                         accessTesting = false,
                         accessTestNotice = ModelConnectionTester.wording(outcome),
-                        modelOptions = (outcome as? ConnectionOutcome.Connected)?.models ?: it.modelOptions,
+                        modelEntries = fresh ?: current.modelEntries,
+                        modelOptions = fresh?.map { entry -> entry.id } ?: current.modelOptions,
+                        modelCatalogBase = if (fresh != null) base else current.modelCatalogBase,
                     )
                 }
             } catch (e: CancellationException) {
@@ -343,7 +374,8 @@ internal class AccessController(private val host: AccessHost) {
 
     /**
      * 只拿模型清单：用表单当前未保存的地址与 Key 问 `/v1/models`，不要求模型名先猜对。
-     * 本地服务（Ollama/LM Studio/vLLM/llama.cpp）靠这一手拿到本机实际模型名。
+     * 本地服务（Ollama/LM Studio/vLLM/llama.cpp）靠这一手拿到本机实际模型名；
+     * 百炼 Token Plan 还会按官方文档清单补齐并标注来源。
      */
     fun fetchModelList(profileId: String, baseUrl: String, keyInput: String) {
         scope.launch {
@@ -357,14 +389,47 @@ internal class AccessController(private val host: AccessHost) {
                     Triple(draftBase, draftKey, ProviderCatalog.of(profileId)?.requiresKey ?: false)
                 }
                 val outcome = withContext(Dispatchers.IO) {
-                    ModelCatalog.fetch(ModelListFetch, base, key, requiresKey)
+                    ModelDirectory.fetchLive(ModelListFetch, base, key, requiresKey)
                 }
-                stateFlow.update {
-                    it.copy(
-                        accessTesting = false,
-                        accessTestNotice = ModelCatalog.wording(outcome),
-                        modelOptions = (outcome as? CatalogOutcome.Listed)?.models ?: it.modelOptions,
-                    )
+                when (outcome) {
+                    is DirectoryOutcome.Listed -> {
+                        stateFlow.update { current ->
+                            val existing = if (current.modelCatalogBase == base) current.modelEntries else emptyList()
+                            val merged = ModelDirectory.mergeForProvider(profileId, base, existing, outcome.entries)
+                            current.copy(
+                                accessTesting = false,
+                                accessTestNotice = ModelDirectory.listedNotice(merged, outcome.entries.size),
+                                modelEntries = merged,
+                                modelOptions = merged.map { entry -> entry.id },
+                                modelCatalogBase = base,
+                            )
+                        }
+                    }
+                    is DirectoryOutcome.Failed -> {
+                        val fallback = ModelDirectory.documentedFallback(profileId, base)
+                        val wording = ModelCatalog.wording(outcome.outcome)
+                        val notice = if (fallback.isNotEmpty()) {
+                            "实时回执没拿到（$wording）；已先列出官方文档基础清单 ${fallback.size} 个（团队版需实时回执确认后补齐）。"
+                        } else {
+                            wording
+                        }
+                        stateFlow.update { current ->
+                            val keepSameBase = current.modelCatalogBase == base
+                            val existing = if (keepSameBase) current.modelEntries else emptyList()
+                            val entries = when {
+                                fallback.isNotEmpty() -> ModelDirectory.mergeForProvider(profileId, base, existing, fallback)
+                                keepSameBase -> current.modelEntries
+                                else -> emptyList()
+                            }
+                            current.copy(
+                                accessTesting = false,
+                                accessTestNotice = notice,
+                                modelEntries = entries,
+                                modelOptions = entries.map { entry -> entry.id },
+                                modelCatalogBase = if (fallback.isNotEmpty() || keepSameBase) base else "",
+                            )
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 stateFlow.update { it.copy(accessTesting = false) }
@@ -380,6 +445,69 @@ internal class AccessController(private val host: AccessHost) {
                 stateFlow.update { it.copy(accessTesting = false, accessTestNotice = failure.userMessage) }
             }
         }
+    }
+
+    /** 从官方公共目录（models.dev）取模型；不携带任何端点 Key，也不改动当前地址。 */
+    fun fetchOfficialModels(profileId: String, baseUrl: String) {
+        scope.launch {
+            stateFlow.update { it.copy(accessTesting = true, accessTestNotice = null) }
+            try {
+                val base = withContext(Dispatchers.IO) {
+                    baseUrl.ifBlank {
+                        loadProfiles().firstOrNull { it.id == profileId }?.baseUrl
+                            ?: accessPrefs.get(ModelAccess.KEY_BASE, "")
+                    }
+                }
+                val outcome = withContext(Dispatchers.IO) { OfficialModelCatalog.fetch(profileId, base) }
+                when (outcome) {
+                    is OfficialCatalogOutcome.Listed -> {
+                        stateFlow.update { current ->
+                            val existing = if (current.modelCatalogBase == base) current.modelEntries else emptyList()
+                            val merged = ModelDirectory.mergeForProvider(profileId, base, existing, outcome.entries)
+                            current.copy(
+                                accessTesting = false,
+                                accessTestNotice = "官方目录：拿到 ${outcome.entries.size} 个对话模型；合并后共 ${merged.size} 个。",
+                                modelEntries = merged,
+                                modelOptions = merged.map { entry -> entry.id },
+                                modelCatalogBase = base,
+                            )
+                        }
+                    }
+                    is OfficialCatalogOutcome.Failed -> {
+                        stateFlow.update {
+                            it.copy(
+                                accessTesting = false,
+                                accessTestNotice = "官方目录没拿到：${outcome.message}",
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                stateFlow.update { it.copy(accessTesting = false) }
+                throw e
+            } catch (e: Exception) {
+                val failure = WorkflowErrors.report(
+                    workflow = "MODEL_ACCESS",
+                    stage = "fetch_official_models",
+                    cause = e,
+                    userMessage = "获取官方目录失败：${e.message ?: e.javaClass.simpleName}",
+                    correlationId = profileId,
+                )
+                stateFlow.update { it.copy(accessTesting = false, accessTestNotice = failure.userMessage) }
+            }
+        }
+    }
+
+    /** 测试连接拿到的实时清单与同地址旧清单合并并补官方文档；空回执仅百炼 Token Plan 走文档兜底。 */
+    private fun catalogAfterLive(
+        current: AppUiState,
+        profileId: String,
+        base: String,
+        entries: List<ModelEntry>,
+    ): List<ModelEntry>? {
+        val existing = if (current.modelCatalogBase == base) current.modelEntries else emptyList()
+        if (entries.isEmpty() && existing.isEmpty() && !TokenPlanDocs.applies(profileId, base)) return null
+        return ModelDirectory.mergeForProvider(profileId, base, existing, entries)
     }
 
     /** 分析页选中一枚模型：落 prefs，下一次跑分析就用它。认不出的 id 由纯层退回不使用 AI 模型。 */

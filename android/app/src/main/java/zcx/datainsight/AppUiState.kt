@@ -89,6 +89,7 @@ import zcx.datainsight.platform.agent.ModelListFetch
 import zcx.datainsight.platform.agent.ModelChannels
 import zcx.datainsight.platform.agent.ModelCredential
 import zcx.datainsight.platform.agent.ModelEndpoint
+import zcx.datainsight.platform.agent.ModelEntry
 import zcx.datainsight.platform.agent.ModelOption
 import zcx.datainsight.platform.agent.ModelSources
 import zcx.datainsight.platform.agent.OpenAiCompatLlmClient
@@ -303,6 +304,10 @@ data class AccessUiState(
     val amooEnabled: Boolean = false,
     val amooInstalled: Boolean = false,
     val accessibilityOn: Boolean = false,
+    /** 最近一次模型清单（带名称/能力/来源）；与 modelOptions 一同更新。 */
+    val modelEntries: List<ModelEntry> = emptyList(),
+    /** modelEntries 对应的端点；地址改掉后界面不拿旧回执冒充新地址。 */
+    val modelCatalogBase: String = "",
 )
 
 data class LocalModelChoice(
@@ -590,6 +595,8 @@ class AppUiState(
     accessTestNotice: String? = null,
     /** 「测试连接」拿回来的**实时**模型名；空表只说明还没问过，"问过但是空的"由 notice 那句说。 */
     modelOptions: List<String> = emptyList(),
+    modelEntries: List<ModelEntry> = emptyList(),
+    modelCatalogBase: String = "",
     // ------------------------------------------------- 统一模型入口（三来源共存）
     /** 已存的 Key 档案（**不含 Key 值**：值只走 CredentialStore）。 */
     keyProfiles: List<KeyProfile> = emptyList(),
@@ -781,7 +788,7 @@ class AppUiState(
     val catalogUiState = CatalogUiState(catalog, catalogOrigin, declaredCapabilities)
     val datasetUiState = DatasetUiState(datasets, datasetsLoading, datasetsError, dataProblems, sandboxUsed, sandboxCapacity, sandboxDir, datasetQuery, datasetMigrationNote, running, runError)
     val selectionUiState = SelectionUiState(agents, selectedDatasetId, selectedAgentId, reportEngines, selectedReportEngineId, analysisChoices, agentGoal, roleColumns, roleChoices, roleMemoryDecision, roleLoading, roleError)
-    val accessUiState = AccessUiState(keyStatus, keyReady, keyNotice, keyError, accessBase, accessModel, accessChannel, accessError, accessSaved, accessTesting, accessTestNotice, modelOptions, keyProfiles, keyStates, editingProfileId, selectedModelId, modelChoices, amooEnabled, amooInstalled, accessibilityOn)
+    val accessUiState = AccessUiState(keyStatus, keyReady, keyNotice, keyError, accessBase, accessModel, accessChannel, accessError, accessSaved, accessTesting, accessTestNotice, modelOptions, keyProfiles, keyStates, editingProfileId, selectedModelId, modelChoices, amooEnabled, amooInstalled, accessibilityOn, modelEntries, modelCatalogBase)
     val localModelUiState = LocalModelUiState(localModelReady, localModelLoaded, localModelStatus, localModelBusy, localModelProgress, localModelError, localModels, selectedLocalModelId)
     val runUiState = RunUiState(agentRunning, agentProgress, agentError, agentStopped, agentLivenessLost, agentReport, egressRedactionHits, agentReportRound, agentStreamText, agentStreamDamaged)
     val followupUiState = FollowupUiState(followupQuestion, followupRunning, followupAnswer, followupError, followupStreamText, followupStreamDamaged)
@@ -830,6 +837,8 @@ class AppUiState(
     val accessTesting: Boolean get() = accessUiState.accessTesting
     val accessTestNotice: String? get() = accessUiState.accessTestNotice
     val modelOptions: List<String> get() = accessUiState.modelOptions
+    val modelEntries: List<ModelEntry> get() = accessUiState.modelEntries
+    val modelCatalogBase: String get() = accessUiState.modelCatalogBase
     val keyProfiles: List<KeyProfile> get() = accessUiState.keyProfiles
     val keyStates: Map<String, KeyState> get() = accessUiState.keyStates
     val editingProfileId: String get() = accessUiState.editingProfileId
@@ -966,6 +975,8 @@ class AppUiState(
         accessTesting: Boolean = this.accessTesting,
         accessTestNotice: String? = this.accessTestNotice,
         modelOptions: List<String> = this.modelOptions,
+        modelEntries: List<ModelEntry> = this.modelEntries,
+        modelCatalogBase: String = this.modelCatalogBase,
         keyProfiles: List<KeyProfile> = this.keyProfiles,
         keyStates: Map<String, KeyState> = this.keyStates,
         editingProfileId: String = this.editingProfileId,
@@ -1101,6 +1112,8 @@ class AppUiState(
         accessTesting,
         accessTestNotice,
         modelOptions,
+        modelEntries,
+        modelCatalogBase,
         keyProfiles,
         keyStates,
         editingProfileId,
@@ -1223,7 +1236,7 @@ class AppUiState(
 
     override fun hashCode(): Int = listOf(catalogUiState, datasetUiState, selectionUiState, accessUiState, localModelUiState, runUiState, followupUiState, reportUiState, sessionUiState, textUiState, importUiState, exportUiState, diagnosticsUiState, studioUiState, modelVerifyUiState, shellUiState).hashCode()
 
-    override fun toString(): String = "AppUiState(catalog=$catalog, catalogOrigin=$catalogOrigin, declaredCapabilities=$declaredCapabilities, datasets=$datasets, datasetsLoading=$datasetsLoading, datasetsError=$datasetsError, dataProblems=$dataProblems, sandboxUsed=$sandboxUsed, sandboxCapacity=$sandboxCapacity, sandboxDir=$sandboxDir, datasetQuery=$datasetQuery, datasetMigrationNote=$datasetMigrationNote, running=$running, runError=$runError, agents=$agents, selectedDatasetId=$selectedDatasetId, selectedAgentId=$selectedAgentId, reportEngines=$reportEngines, selectedReportEngineId=$selectedReportEngineId, analysisChoices=$analysisChoices, agentGoal=$agentGoal, agentRunning=$agentRunning, agentProgress=$agentProgress, keyStatus=$keyStatus, keyReady=$keyReady, keyNotice=$keyNotice, keyError=$keyError, accessBase=$accessBase, accessModel=$accessModel, accessChannel=$accessChannel, accessError=$accessError, accessSaved=$accessSaved, accessTesting=$accessTesting, accessTestNotice=$accessTestNotice, modelOptions=$modelOptions, keyProfiles=$keyProfiles, keyStates=$keyStates, editingProfileId=$editingProfileId, selectedModelId=$selectedModelId, modelChoices=$modelChoices, amooEnabled=$amooEnabled, amooInstalled=$amooInstalled, accessibilityOn=$accessibilityOn, localModelReady=$localModelReady, localModelLoaded=$localModelLoaded, localModelStatus=$localModelStatus, localModelBusy=$localModelBusy, localModelProgress=$localModelProgress, localModelError=$localModelError, agentError=$agentError, agentStopped=$agentStopped, agentLivenessLost=$agentLivenessLost, agentReport=$agentReport, egressRedactionHits=$egressRedactionHits, agentReportRound=$agentReportRound, agentStreamText=$agentStreamText, agentStreamDamaged=$agentStreamDamaged, followupQuestion=$followupQuestion, followupRunning=$followupRunning, followupAnswer=$followupAnswer, followupError=$followupError, followupStreamText=$followupStreamText, followupStreamDamaged=$followupStreamDamaged, reportHistory=$reportHistory, reportHistoryLoaded=$reportHistoryLoaded, sessionCache=$sessionCache, sessionListLoaded=$sessionListLoaded, sessionListError=$sessionListError, currentSessionId=$currentSessionId, restoredSession=$restoredSession, sessionViewLoading=$sessionViewLoading, sessionViewError=$sessionViewError, textRecord=$textRecord, textRecordLoading=$textRecordLoading, textRecordError=$textRecordError, textSummaryKind=$textSummaryKind, textSummaryRunning=$textSummaryRunning, textSummaryStage=$textSummaryStage, textSummaryReport=$textSummaryReport, textSummaryError=$textSummaryError, textChapterReview=$textChapterReview, textFollowupRunning=$textFollowupRunning, textFollowupError=$textFollowupError, textFollowupTurns=$textFollowupTurns, recordPageOpen=$recordPageOpen, roleColumns=$roleColumns, roleChoices=$roleChoices, roleMemoryDecision=$roleMemoryDecision, roleLoading=$roleLoading, roleError=$roleError, fileImporting=$fileImporting, fileImportError=$fileImportError, fileImportNotice=$fileImportNotice, ocrBusy=$ocrBusy, ocrError=$ocrError, ocrPreview=$ocrPreview, ocrNotice=$ocrNotice, exporting=$exporting, exportFile=$exportFile, exportFileError=$exportFileError, exportSaving=$exportSaving, exportSaved=$exportSaved, sharePreview=$sharePreview, sharePreparing=$sharePreparing, sampleImporting=$sampleImporting, sampleImportSucceeded=$sampleImportSucceeded, sampleImportError=$sampleImportError, diagnosing=$diagnosing, diagnostics=$diagnostics, diagnosticsError=$diagnosticsError, actionEffects=$actionEffects, actionEffectsLoaded=$actionEffectsLoaded, actionError=$actionError, studio=$studio, studioLoading=$studioLoading, studioError=$studioError, studioNotice=$studioNotice, studioSending=$studioSending, studioLoggingIn=$studioLoggingIn, studioSaving=$studioSaving, studioToggling=$studioToggling, studioLoggingOut=$studioLoggingOut, studioCooldownUntil=$studioCooldownUntil, studioSentTo=$studioSentTo, studioModels=$studioModels, studioModelsLoading=$studioModelsLoading, studioModelsError=$studioModelsError, modelVerifying=$modelVerifying, modelVerify=$modelVerify, modelVerifyError=$modelVerifyError, modelVerifyWindow=$modelVerifyWindow, onboardingCompleted=$onboardingCompleted)"
+    override fun toString(): String = "AppUiState(catalog=$catalog, catalogOrigin=$catalogOrigin, declaredCapabilities=$declaredCapabilities, datasets=$datasets, datasetsLoading=$datasetsLoading, datasetsError=$datasetsError, dataProblems=$dataProblems, sandboxUsed=$sandboxUsed, sandboxCapacity=$sandboxCapacity, sandboxDir=$sandboxDir, datasetQuery=$datasetQuery, datasetMigrationNote=$datasetMigrationNote, running=$running, runError=$runError, agents=$agents, selectedDatasetId=$selectedDatasetId, selectedAgentId=$selectedAgentId, reportEngines=$reportEngines, selectedReportEngineId=$selectedReportEngineId, analysisChoices=$analysisChoices, agentGoal=$agentGoal, agentRunning=$agentRunning, agentProgress=$agentProgress, keyStatus=$keyStatus, keyReady=$keyReady, keyNotice=$keyNotice, keyError=$keyError, accessBase=$accessBase, accessModel=$accessModel, accessChannel=$accessChannel, accessError=$accessError, accessSaved=$accessSaved, accessTesting=$accessTesting, accessTestNotice=$accessTestNotice, modelOptions=$modelOptions, modelEntries=$modelEntries, modelCatalogBase=$modelCatalogBase, keyProfiles=$keyProfiles, keyStates=$keyStates, editingProfileId=$editingProfileId, selectedModelId=$selectedModelId, modelChoices=$modelChoices, amooEnabled=$amooEnabled, amooInstalled=$amooInstalled, accessibilityOn=$accessibilityOn, localModelReady=$localModelReady, localModelLoaded=$localModelLoaded, localModelStatus=$localModelStatus, localModelBusy=$localModelBusy, localModelProgress=$localModelProgress, localModelError=$localModelError, agentError=$agentError, agentStopped=$agentStopped, agentLivenessLost=$agentLivenessLost, agentReport=$agentReport, egressRedactionHits=$egressRedactionHits, agentReportRound=$agentReportRound, agentStreamText=$agentStreamText, agentStreamDamaged=$agentStreamDamaged, followupQuestion=$followupQuestion, followupRunning=$followupRunning, followupAnswer=$followupAnswer, followupError=$followupError, followupStreamText=$followupStreamText, followupStreamDamaged=$followupStreamDamaged, reportHistory=$reportHistory, reportHistoryLoaded=$reportHistoryLoaded, sessionCache=$sessionCache, sessionListLoaded=$sessionListLoaded, sessionListError=$sessionListError, currentSessionId=$currentSessionId, restoredSession=$restoredSession, sessionViewLoading=$sessionViewLoading, sessionViewError=$sessionViewError, textRecord=$textRecord, textRecordLoading=$textRecordLoading, textRecordError=$textRecordError, textSummaryKind=$textSummaryKind, textSummaryRunning=$textSummaryRunning, textSummaryStage=$textSummaryStage, textSummaryReport=$textSummaryReport, textSummaryError=$textSummaryError, textChapterReview=$textChapterReview, textFollowupRunning=$textFollowupRunning, textFollowupError=$textFollowupError, textFollowupTurns=$textFollowupTurns, recordPageOpen=$recordPageOpen, roleColumns=$roleColumns, roleChoices=$roleChoices, roleMemoryDecision=$roleMemoryDecision, roleLoading=$roleLoading, roleError=$roleError, fileImporting=$fileImporting, fileImportError=$fileImportError, fileImportNotice=$fileImportNotice, ocrBusy=$ocrBusy, ocrError=$ocrError, ocrPreview=$ocrPreview, ocrNotice=$ocrNotice, exporting=$exporting, exportFile=$exportFile, exportFileError=$exportFileError, exportSaving=$exportSaving, exportSaved=$exportSaved, sharePreview=$sharePreview, sharePreparing=$sharePreparing, sampleImporting=$sampleImporting, sampleImportSucceeded=$sampleImportSucceeded, sampleImportError=$sampleImportError, diagnosing=$diagnosing, diagnostics=$diagnostics, diagnosticsError=$diagnosticsError, actionEffects=$actionEffects, actionEffectsLoaded=$actionEffectsLoaded, actionError=$actionError, studio=$studio, studioLoading=$studioLoading, studioError=$studioError, studioNotice=$studioNotice, studioSending=$studioSending, studioLoggingIn=$studioLoggingIn, studioSaving=$studioSaving, studioToggling=$studioToggling, studioLoggingOut=$studioLoggingOut, studioCooldownUntil=$studioCooldownUntil, studioSentTo=$studioSentTo, studioModels=$studioModels, studioModelsLoading=$studioModelsLoading, studioModelsError=$studioModelsError, modelVerifying=$modelVerifying, modelVerify=$modelVerify, modelVerifyError=$modelVerifyError, modelVerifyWindow=$modelVerifyWindow, onboardingCompleted=$onboardingCompleted)"
 
     /** 任一 Studio 动作在途（按钮统一禁用，避免并发写同一份配置/会话文件）。 */
     val studioBusy: Boolean

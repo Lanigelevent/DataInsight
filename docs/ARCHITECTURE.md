@@ -216,14 +216,18 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 - **模型配置**：设置页按 Plutrol 式服务商目录配置多个后端，Key 继续走 `CredentialStore`/AndroidKeyStore；分析页只消费已配置来源的就绪模型，未就绪项如实说明，不静默换通道。
 - **控制台排版口径**：高度唯一权威是 `.workbench` 的定高行；`≤760px` 单栏 + 切换条，窄不窄由渲染层网格轨道数决定，断点像素只在 `app.css`；显隐走 `hidden` 属性。
 
-### 8.1 设计语言与无障碍基线（2026-12-25 扩展）
+### 8.1 设计语言与无障碍基线（2026-12-26 扩展：M3 Expressive / 自适应）
 
-- **统一 token**：Android `ui/Theme.kt` 已集中定义明/暗色板、字号阶梯、圆角与 4dp 间距网格（`AppSpacing`）；Web `src/shared/styles/tokens.css` 是唯一色值来源（语义 token 成对满足 4.5:1 对比度）。新增颜色/间距先改 token，不在页面里硬编码。
-- **视觉气质**：克制蓝 + 中性灰的专业数据工具；卡片以 tonal surface 与细边框分层，避免高饱和装饰；图表遵循「少墨、直标、可配色觉障碍」原则，颜色不单独承载信息（配文字/形状/图例）。
-- **信息架构**：底部三页签「概览 / 分析 / 设置」，遵循 Overview-first；分析是「导入 → 目标/设定 → 报告 → 追问」的单向动线，空态必须给唯一下一步；高级设置渐进披露。
-- **信任与过程可见**：本机/远端来源标识、外发同意预览、分阶段进度与可取消、报告证据/口径默认折叠可核对、失败给出恢复路径；不把规则输出说成模型推理。
-- **无障碍**：交互目标不小于 48dp，保留系统字体缩放与颜色对比，图标提供 `contentDescription`，尊重系统深色主题与减少动效（`MotionPolicy` 读取系统 Animator duration scale，关闭时全站动效令牌归零；发送入口使用统一轻触感反馈）；Compose 渲染测试与 Web 对比度/触控测试共同守门。
-- **持续基线**：当前依赖 Compose BOM `2026.12.00` / Material3 `1.5.0`，Expressive 组件与动效的全量迁移按升级计划 `PLAN-UI-01` 做设计审查后推进；设计系统变更配合截图/形状测试；无障碍与视觉回归纳入真机/模拟器窗口与 CI 可执行项（无真机时以 Robolectric/静态测试覆盖能覆盖的部分）。
+- **统一 token**：Android `ui/Theme.kt` 集中定义明/暗 M3 颜色角色（`#005BBB` 品牌主色保留；补齐 `inversePrimary`、`surfaceTint`、`scrim`、`surfaceBright/Dim`、primary/secondary/tertiary Fixed 角色）、完整排版阶梯（数字/KPI 相关样式启用 `tnum` 等宽数字）、圆角（10/14/18/22/28dp）与 4dp 间距网格（`AppSpacing`）；`tnum` 覆盖 10 种数字样式。Web `src/shared/styles/tokens.css` 仍是 Web 唯一色值来源（成对满足 4.5:1）。新增颜色/间距先改 token，不在页面硬编码；OCR 预览待确认高亮已收进 `AppExtraColors.ocrUncertain`。
+- **图标体系**：全站唯一图标来源 `ui/AppIcons.kt`（Material Symbols Rounded，Apache-2.0；77 枚按需单路径 SVG 转 Compose `ImageVector`，不打包图标字体/整库）；`material-icons-extended` 依赖已移除。导航/数据/模型/报告/备份/遥测/用量/错误/空态图标统一 20/24dp 尺寸与主题 tint，纯装饰图标 `contentDescription = null`，交互图标由调用方提供语义。
+- **空态与引导插画**：Open Doodles（CC0，4 张）转双层矢量（墨线层 `onSurface` + 强调色层 `primary`）由 `ui/Doodles.kt` 动态着色，覆盖首次无数据、清单读失败、引导欢迎、用量空态、报告历史空态与会话历史空态；`EmptyState` 保持文字标题/说明/主 CTA 路径，不把插画作为唯一信息来源，装饰插画不进入无障碍树。
+- **图表与数据可视化**：8 色分类色板经对比度与色盲审计更换——明/暗每个色对 `surface` 与 `surfaceContainerLow` 对比度 ≥3:1，正常视觉最小 ΔE ≥20，protan/deutan/tritan（Machado 2009）最小 ΔE 分别 ≥8（浅色）/ ≥15（暗色）；证据见 `ChartPaletteAccessibilityTest`。图表不靠颜色单独承载信息：条形图每行直接标注标签+数值并配 4 种形状标记（圆/方/菱形/三角），折线用虚线网格、描边端点与首尾文本标签；少画/负值/超限说明保留在 `ChartView` 图下。表格数值列右对齐并使用 `tnum`，缺失与 0 由原始单元格文本区分。
+- **Expressive 动效与形状**：`DataInsightTheme` 使用 `MaterialExpressiveTheme` + `MotionScheme.expressive()`；`MotionPolicy` 检测系统关闭动画时切换 `ReducedMotionScheme`（全部 `snap()`）并把 `AppMotion` 令牌归零；按压/展开/选中缩放走 `motionSpringOrSnap`（正常 `spring`，减少动效 `snap`），页面切换使用统一强调缓动 `ExpressiveEasing`。圆角/强调按钮/加载改用 M3 Expressive `LoadingIndicator`（引导页初始化）。组件保留「数据工具可读性优先」，不做装饰性 morph/高饱和堆叠。
+- **自适应布局**：不依赖未缓存于本机的 `material3-adaptive`；使用 `window-core` 1.5.0 的官方 `WindowSizeClass.compute` + Compose `LocalWindowInfo.containerSize`（`ui/AppWindow.kt`，由主题注入 `LocalAppWindowSize`），替换 `LocalConfiguration.screenWidthDp` 的布局读取（Datasets 页既有的横屏矮屏闸保留以守住 `compact-landscape` 走查锚点）。断点口径：`<600dp` Compact 底部导航；`≥600dp` Medium 侧边 `NavigationRail`；`≥840dp` Expanded 概览/设置双栏、聊天列表-详情双栏（`ChatWideLayout`）；矮屏 `<480dp` 维持紧凑列表。二级页与引导页保持隐藏一级导航。
+- **信息架构**：一级三页签「概览 / 分析 / 设置」，遵循 Overview-first；分析是「导入 → 目标/设定 → 报告 → 追问」的单向动线，空态必须给唯一下一步；高级设置渐进披露。
+- **视觉气质**：克制蓝 + 中性灰的专业数据工具；卡片以 tonal surface 与细边框分层，避免高饱和装饰；只读仪表盘/报告卡/证据口径保持「证据可核对、失败可恢复」的信任层级（分析要点带语气图标 + 文本标签，质量三态 pass/gap/unchecked 文字优先）。
+- **无障碍**：交互目标不小于 48dp，保留系统字体缩放与颜色对比，图标提供 `contentDescription`，尊重系统深色主题与减少动效；对比度测试覆盖主题角色对（≥4.5:1）、导出格式对话框与图特色板；Compose 渲染测试与 Web 对比度/触控测试共同守门。
+- **视觉回归基线**：Roborazzi/JVM 截图覆盖 `overview`、`datasets_empty`/`datasets_list`/`datasets_error`、`chat_report`/`chat_report_chart`/`chat_wide`、`settings`/`settings_dark_wide`/`settings_backup_telemetry`、`usage`/`usage_empty`、`onboarding`、`chart_bar`/`chart_line`、`overview_wide`；截图用例集中在 `VisualBaselineScreenshotTest` 与 `SettingsScreenshotTest`，证据归档 `records/evidence/visual-design-2026-12-26/`。真机目视/可用性走查仍按设备授权窗口单独挂账，不把 Robolectric 断言冒充真机验收。
 
 ## 9. 关键设计约束与既定边界
 
@@ -244,6 +248,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 | 数据明文落应用私有目录；坏件隔离不删；测试目录隔离 | D-021、C-020/C-021/C-029 | 清理真实数据取代测试隔离 |
 | detekt 覆盖 `platform/` + `ui/screens` + `ui/` 根文件，静态 probe 与设备实测分层 | `android/di-gate.cmd`、`docs/OPERATIONS.md` | 把静态通过写成 UI 通过 |
 | 凭据零落盘、零打印；Key 进过对话即视为已暴露 | C-060、`records/ROADMAP-2026-11-13.md` T-AGENT-3 | 把凭据写进代码/日志/报告/诊断包 |
+| 崩溃/遥测默认关闭且显式 opt-in；只入本机队列，白名单字段 + 脱敏截断，关闭清空，远端仅 HTTPS/本机回环 | `platform/TelemetryPolicy.kt`、`TelemetryQueue.kt`、`Telemetry.kt` | 默认开启上报；把数据集/提示词/回答/凭据写入遥测；未同意时联网 |
 
 ## 10. 已知架构性局限（诚实记录）
 

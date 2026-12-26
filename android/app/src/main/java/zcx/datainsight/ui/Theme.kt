@@ -2,9 +2,14 @@ package zcx.datainsight.ui
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -62,6 +67,23 @@ private val LightScheme = lightColorScheme(
     onErrorContainer = Color(0xFF8F1D1D),
     inverseSurface = Color(0xFF1E293B),
     inverseOnSurface = Color(0xFFF1F5F9),
+    inversePrimary = Color(0xFF9CC5FF),
+    surfaceTint = Primary,
+    scrim = Color.Black,
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFDDE5EE),
+    primaryFixed = Color(0xFFD6E9FF),
+    primaryFixedDim = Color(0xFFA8CCFF),
+    onPrimaryFixed = Color(0xFF001B3B),
+    onPrimaryFixedVariant = Color(0xFF004785),
+    secondaryFixed = Color(0xFFB9F0E6),
+    secondaryFixedDim = Color(0xFF8ADACE),
+    onSecondaryFixed = Color(0xFF00201C),
+    onSecondaryFixedVariant = Color(0xFF005149),
+    tertiaryFixed = Color(0xFFFFE2B8),
+    tertiaryFixedDim = Color(0xFFFFC985),
+    onTertiaryFixed = Color(0xFF2B1700),
+    onTertiaryFixedVariant = Color(0xFF6B3F00),
 )
 
 private val DarkScheme = darkColorScheme(
@@ -96,36 +118,113 @@ private val DarkScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFD4D4),
     inverseSurface = Color(0xFFE6EBF2),
     inverseOnSurface = Color(0xFF17202A),
+    inversePrimary = Color(0xFF005BBB),
+    surfaceTint = PrimaryDark,
+    scrim = Color.Black,
+    surfaceBright = Color(0xFF2B3A4C),
+    surfaceDim = Color(0xFF080D13),
+    primaryFixed = Color(0xFFD6E9FF),
+    primaryFixedDim = Color(0xFFA8CCFF),
+    onPrimaryFixed = Color(0xFF001B3B),
+    onPrimaryFixedVariant = Color(0xFF004785),
+    secondaryFixed = Color(0xFFB9F0E6),
+    secondaryFixedDim = Color(0xFF8ADACE),
+    onSecondaryFixed = Color(0xFF00201C),
+    onSecondaryFixedVariant = Color(0xFF005149),
+    tertiaryFixed = Color(0xFFFFE2B8),
+    tertiaryFixedDim = Color(0xFFFFC985),
+    onTertiaryFixed = Color(0xFF2B1700),
+    onTertiaryFixedVariant = Color(0xFF6B3F00),
 )
 
 private val AppTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        letterSpacing = (-0.5).sp,
+        fontFeatureSettings = "tnum",
+    ),
+    displayMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        letterSpacing = (-0.4).sp,
+        fontFeatureSettings = "tnum",
+    ),
     displaySmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
         lineHeight = 41.sp,
         letterSpacing = (-0.4).sp,
+        fontFeatureSettings = "tnum",
     ),
-    headlineMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.2).sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.1).sp),
+    headlineLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.3).sp),
+    headlineMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.3).sp,
+        fontFeatureSettings = "tnum",
+    ),
+    headlineSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.2).sp,
+        fontFeatureSettings = "tnum",
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp,
+        fontFeatureSettings = "tnum",
+    ),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp,
+        fontFeatureSettings = "tnum",
+    ),
     titleSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp),
     bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = (-0.1).sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 21.sp, fontFeatureSettings = "tnum"),
     bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum",
+    ),
 )
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
+
+/** 系统关闭动画时的 M3 动效方案：所有规格直接 snap，保证 Material 组件也遵守减少动效。 */
+private object ReducedMotionScheme : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = snap()
+}
+
+val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
 /**
  * 间距节奏：全站只用这一档 4dp 网格，不再各屏各写 10/12/14/16。
@@ -164,6 +263,8 @@ data class AppExtraColors(
     val onInfoContainer: Color,
     val codeBackground: Color,
     val codeForeground: Color,
+    /** OCR 预览里"待确认格"的浅色高亮底；原先硬编码在对话框里。 */
+    val ocrUncertain: Color,
 )
 
 private val LightExtraColors = AppExtraColors(
@@ -178,6 +279,7 @@ private val LightExtraColors = AppExtraColors(
     onInfoContainer = Color(0xFF003D80),
     codeBackground = Color(0xFF1C1C1E),
     codeForeground = Color(0xFFF2F2F7),
+    ocrUncertain = Color(0x33FFB300),
 )
 
 private val DarkExtraColors = AppExtraColors(
@@ -192,6 +294,7 @@ private val DarkExtraColors = AppExtraColors(
     onInfoContainer = Color(0xFFD6E9FF),
     codeBackground = Color(0xFF000000),
     codeForeground = Color(0xFFF2F2F7),
+    ocrUncertain = Color(0x33FBBF24),
 )
 
 val LocalAppExtraColors = staticCompositionLocalOf { LightExtraColors }
@@ -202,35 +305,37 @@ val LocalAppExtraColors = staticCompositionLocalOf { LightExtraColors }
  * 为什么不只用 primary：报告里一张条形图常常并排 5-8 个分类，单色时"哪根条对应哪个标签"
  * 只能靠位置数，色弱用户与黑白打印里更是完全分不开。这里给每个分类一个独立色相，
  * 且相邻色相之间同时拉开**明度**（深/浅交替），保证去色之后仍然可分。
- * 色相取自"数据/洞察"这一主题的冷色系主轴（靛蓝→青→绿）加暖色点缀（琥珀→珊瑚→品红），
- * 与品牌主色同族，不是随手抓的彩虹。
+ * 2026-12-26 视觉审计后替换为经过对比度/色盲模拟校核的 8 色色板：
+ * 每个色对主题 surface 的对比度 ≥3:1（图形对象 WCAG AA），明暗两套在
+ * protan/deutan/tritan 模拟下的最小 CIELAB 距离分别 ≥8 / ≥15（见 ChartPaletteAccessibilityTest）；
+ * 目的不是装饰，而是保证色弱、黑白打印与深色模式下仍能与直接标签配合读懂分类。
  */
 @Immutable
 data class AppChartPalette(val hues: List<Color>)
 
 private val LightChartPalette = AppChartPalette(
     listOf(
-        Color(0xFF005BBB), // 系统蓝（品牌主色）
-        Color(0xFF0F766E), // 深青
+        Color(0xFF005BBB), // 品牌蓝
+        Color(0xFF0E7490), // 青
         Color(0xFFB45309), // 琥珀
-        Color(0xFF0EA5E9), // 天蓝
-        Color(0xFF16A34A), // 草绿
-        Color(0xFFDB2777), // 品红
-        Color(0xFF7C3AED), // 紫
-        Color(0xFFEA580C), // 珊瑚橙
+        Color(0xFF166534), // 森林绿
+        Color(0xFFBE185D), // 品红
+        Color(0xFF6D28D9), // 紫
+        Color(0xFF1E293B), // 石墨灰
+        Color(0xFFB91C1C), // 红
     ),
 )
 
 private val DarkChartPalette = AppChartPalette(
     listOf(
-        Color(0xFF66AFFF), // 系统蓝（暗色抬亮）
-        Color(0xFF5EEAD4), // 青
-        Color(0xFFFBBF24), // 琥珀
-        Color(0xFF7DD3FC), // 天蓝
-        Color(0xFF86EFAC), // 草绿
-        Color(0xFFF9A8D4), // 品红
-        Color(0xFFC4B5FD), // 紫
-        Color(0xFFFDBA74), // 珊瑚橙
+        Color(0xFF66AFFF), // 品牌蓝（暗色抬亮）
+        Color(0xFFD6D3D1), // 浅石色（中性）
+        Color(0xFFA855F7), // 紫
+        Color(0xFFFB923C), // 橙
+        Color(0xFF64748B), // 石板灰
+        Color(0xFF4ADE80), // 绿
+        Color(0xFFFACC15), // 黄
+        Color(0xFFEF4444), // 红
     ),
 )
 
@@ -280,7 +385,8 @@ object AppTheme {
         @Composable get() = LocalAppMotion.current
 }
 
-/** 跟随系统明暗（Compose 原生能力），也支持设置页固定的浅色/深色模式。 */
+/** 跟随系统明暗（Compose 原生能力），也支持设置页固定的浅色/深色模式；启用 M3 Expressive 主题方案。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DataInsightTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -292,6 +398,7 @@ fun DataInsightTheme(
         ThemeMode.DARK -> true
     }
     val motion = MotionPolicy.motionFor(MotionPolicy.animatorsEnabled())
+    val windowSize = rememberAppWindowSize()
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window
@@ -307,11 +414,14 @@ fun DataInsightTheme(
         LocalAppSpacing provides AppSpacing(),
         LocalAppChartPalette provides if (dark) DarkChartPalette else LightChartPalette,
         LocalAppMotion provides motion,
+        LocalAppWindowSize provides windowSize,
+        LocalAppDarkTheme provides dark,
     ) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
-            typography = AppTypography,
+            motionScheme = if (motion.mediumMs == 0) ReducedMotionScheme else MotionScheme.expressive(),
             shapes = AppShapes,
+            typography = AppTypography,
             content = content,
         )
     }

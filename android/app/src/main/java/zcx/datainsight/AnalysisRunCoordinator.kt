@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zcx.datainsight.platform.AppRuntimeLog
 import zcx.datainsight.platform.TaskCheckpoints
+import zcx.datainsight.platform.Telemetry
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.InProcessOutcome
 import zcx.datainsight.platform.RunContext
@@ -286,6 +287,14 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 fields = mapOf(
                     "runId" to context.tag.runId,
                     "datasetId" to datasetId,
+                    "outcome" to outcome::class.simpleName,
+                    "elapsedMs" to System.currentTimeMillis() - runStartedAt,
+                    "cancelled" to host.inProcessCanceled,
+                ),
+            )
+            Telemetry.record(
+                "analysis_finished",
+                mapOf(
                     "outcome" to outcome::class.simpleName,
                     "elapsedMs" to System.currentTimeMillis() - runStartedAt,
                     "cancelled" to host.inProcessCanceled,
@@ -831,6 +840,13 @@ internal class AnalysisRunCoordinator(private val host: Host) {
                 "followup_finished",
                 fields = mapOf(
                     "datasetId" to report.datasetId,
+                    "outcome" to outcome::class.simpleName,
+                    "elapsedMs" to System.currentTimeMillis() - followupStarted,
+                ),
+            )
+            Telemetry.record(
+                "followup_finished",
+                mapOf(
                     "outcome" to outcome::class.simpleName,
                     "elapsedMs" to System.currentTimeMillis() - followupStarted,
                 ),

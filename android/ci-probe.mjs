@@ -1381,7 +1381,7 @@ const CHECKS = [
       ]) if (!executor.includes(needle)) bad.push(`执行器守卫缺失：${needle}`)
       for (const needle of [
         'host.runImport(sourceName, payload)',
-        'host.runImport(name, csv)',
+        'host.runImport(name, csv, metrics = metrics)',
         'host.runImport(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV)',
         'host.runImportMixed(sourceName, tableCsv, text)',
         'host.deleteDatasetNow(datasetId)',
@@ -7923,16 +7923,18 @@ const CHECKS = [
       /* 文档全内容链：DOCX 不能只把最大表之外的段落当全文；混合材料也不能在 Agent 分流处
        * 把 Dataset.text 静默丢掉。三处接线 + 图片 OCR + QA 探针各有一把静态锁。 */
       const proseImport = stripComments(ctx.read(dir + 'LocalTextImport.kt'))
+      const docxText = stripComments(ctx.read(dir + 'DocxTextExtractor.kt'))
       const docxImages = stripComments(ctx.read(dir + 'DocxImages.kt'))
       const docxOcr = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/ocr/DocxImageOcr.kt'))
       const datasetController = stripComments(ctx.read('app/src/main/java/zcx/datainsight/presentation/datasets/DatasetController.kt'))
       const reportPolicy = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/agent/ReportMaterialPolicy.kt'))
       const agentHost = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/agent/AgentHost.kt'))
       const qaManifest = ctx.read('app/src/qa/AndroidManifest.xml')
-      if (!proseImport.includes('if (inParagraph && paragraph.isNotBlank())') || proseImport.includes('tableDepth == 0 && paragraph.isNotEmpty()')) {
+      if (!docxText.includes('cellParagraphs.add(value)') || !docxText.includes('if (inParagraph && inText) paragraph.append(ch, start, length)')
+        || !docxText.includes('rows.add(row.joinToString(" | "))')) {
         bad.push('DOCX 全文抽取又跳过表格内段落：用户方案会退回只分析最大表之外的正文')
       }
-      if (!proseImport.includes('已提取全部正文与表格文字；结构化统计另取最大表格')) {
+      if (!proseImport.includes('已提取全部正文与表格文字（含页眉/页脚/脚注，表格逐行保留）')) {
         bad.push('DOCX 全文回执不再说明表格文字已保留：内容覆盖边界没有出口')
       }
       if (!docxImages.includes('fun referenced(') || !docxImages.includes('r:(?:embed|id)=')) {
@@ -10359,6 +10361,7 @@ const CHECKS = [
       const points = stripComments(ctx.read(P + 'text/ExtractivePoints.kt'))
       const shape = stripComments(ctx.read(P + 'text/TextShape.kt'))
       const imp = stripComments(ctx.read(P + 'dataset/LocalTextImport.kt'))
+      const docxText = stripComments(ctx.read(P + 'dataset/DocxTextExtractor.kt'))
       const table = stripComments(ctx.read(P + 'dataset/LocalTableImport.kt'))
       /* 唯一权威：段落用上游 core 的 TextSegment/TextContent，不在宿主另造第三套模型。 */
       if (!seg.includes('import com.stragent.core.dataset.TextSegment')) bad.push('分段不再用上游 TextSegment（宿主另造了一套段落模型）')
@@ -10387,9 +10390,11 @@ const CHECKS = [
         bad.push('LocalTableImport 的分派被改了：那条路由引擎冻结基准逐格比，改它就是破基准')
       }
       if (!imp.includes('require(ext in PROSE_EXT)')) bad.push('正文路不再拒表格扩展名（会把表格吞进文本链）')
-      if (!imp.includes('if (inParagraph && paragraph.isNotBlank())')) bad.push('docx 全文抽取不再包含表格内段落：用户方案会退回只分析最大表之外的正文')
-      if (!imp.includes('out.append(paragraph).append("\\n\\n")')) bad.push('docx 段落不再用空行分隔（整篇会被拼成一段）')
-      if (!imp.includes('已提取全部正文与表格文字；结构化统计另取最大表格')) bad.push('docx 不再如实说明全部表格文字已进入全文')
+      if (!docxText.includes('cellParagraphs.add(value)') || !docxText.includes('if (inParagraph && inText) paragraph.append(ch, start, length)')) {
+        bad.push('docx 全文抽取不再包含表格内段落：用户方案会退回只分析最大表之外的正文')
+      }
+      if (!docxText.includes('out.append(value).append("\\n\\n")')) bad.push('docx 段落不再用空行分隔（整篇会被拼成一段）')
+      if (!imp.includes('已提取全部正文与表格文字')) bad.push('docx 不再如实说明全部表格文字已进入全文')
       /* 样本面：20 条用例点名 + 独有断言形状（只删断言不改名也要红）。 */
       const t1 = stripComments(ctx.read('app/src/test/java/zcx/datainsight/platform/text/ProseAnalysisTest.kt'))
       const t2 = stripComments(ctx.read('app/src/test/java/zcx/datainsight/platform/dataset/LocalTextImportTest.kt'))
@@ -10641,6 +10646,7 @@ const CHECKS = [
       const vm = stripComments(ctx.read(P + 'presentation/text/TextController.kt'))
       const tr = stripComments(ctx.read(P + 'ui/screens/TextRecordScreen.kt'))
       const root = stripComments(ctx.read(P + 'ui/AppRoot.kt'))
+      const metricsWording = stripComments(ctx.read(P + 'platform/dataset/DatasetMetrics.kt'))
       const ds = stripComments(ctx.read(P + 'ui/screens/DsSections.kt'))
       if (!runner.includes('text = content')) bad.push('追问 Dataset 不再带 text（材料会落回空表格）')
       if (!runner.includes('materialLine = materialLineOf(content.segments.size, content.paragraphCount)')) bad.push('材料口径行不在（段数/段号范围/只从段落取没有出处）')
@@ -10678,11 +10684,12 @@ const CHECKS = [
       const vm = stripComments(ctx.read(P + 'presentation/text/TextController.kt'))
       const dsVm = stripComments(ctx.read(P + 'presentation/datasets/DatasetController.kt'))
       const screen = stripComments(ctx.read(P + 'ui/screens/DatasetsScreen.kt'))
+      const metricsWording = stripComments(ctx.read(P + 'platform/dataset/DatasetMetrics.kt'))
       /* 判定：混合只抢 docx＋表格成功这一格（txt/md 改判链不动）。 */
       if (!dec.includes('data class Mixed(')) bad.push('ImportDecision 没有 Mixed 档')
       if (!dec.includes('mixedProseOrNull(table, ext, name, bytes)')) bad.push('混合判定不在判定链上')
       if (!dec.includes('ext == "docx"')) bad.push('混合不再限定 docx（txt 表格会被存成"表+全文"两份权威）')
-      if (!dec.includes('fun mixed(name: String')) bad.push('混合回执不在')
+      if (!dec.includes('fun mixed(')) bad.push('混合回执不在')
       /* 存储：显式 mixed 键 + 两半各自对账 + 编号盐覆盖两半。 */
       if (!sb.includes('fun importMixed(')) bad.push('沙箱没有 importMixed')
       if (!sb.includes('private fun decodeMixed(')) bad.push('混合解码不在（坏件会被半解析）')
@@ -10696,7 +10703,10 @@ const CHECKS = [
       /* 导入动线与卡片。 */
       if (!dsVm.includes('is ImportDecision.Mixed ->')) bad.push('导入动线不认 Mixed')
       if (!dsVm.includes('runImportMixed(')) bad.push('混合不复用统一执行器')
-      if (!screen.includes('· 混合')) bad.push('卡片不再标明混合')
+      if (!screen.includes('DatasetMetricsWording.shape(dataset)') || !metricsWording.includes('表格张数未记录')) bad.push('卡片不再标明混合或旧记录回退口径')
+      if (!metricsWording.includes('表格 $tableCount 张') || !metricsWording.includes('图片 $imageCount 张')) {
+        bad.push('卡片不再显示表格张数与图片张数：上传后只剩行列/字数')
+      }
       /* T3-b2b：docx 多表点名（与 xlsx 多工作表同口径；开关同源）。 */
       const lti = stripComments(ctx.read(P + 'platform/dataset/LocalTableImport.kt'))
       if (!lti.includes('private fun docxTableCount(')) bad.push('docx 表计数不在（多表又静默丢）')
@@ -10705,10 +10715,10 @@ const CHECKS = [
       /* T3-b2a：阅读页交表格形状行＋统一分析入口；跳转走既有聊天动线。 */
       const record = stripComments(ctx.read(P + 'platform/text/TextRecordView.kt'))
       if (!record.includes('val mixedTable: String? = null')) bad.push('阅读视图不再带表格形状格')
-      if (!vm.includes('if (it.prose != null && it.rawCSV.isNotBlank()) "${it.table.rows.size} 行 × ${it.table.columns.size} 列"')) bad.push('阅读页不再现取表格形状（混合记录只剩正文半边）')
+      if (!vm.includes('DatasetMetricsWording.structure(')) bad.push('阅读页不再现取表格/图片计数（混合记录只剩正文半边）')
       const screenT = stripComments(ctx.read(P + 'ui/screens/TextRecordScreen.kt'))
       if (!screenT.includes('view.mixedTable?.let')) bad.push('阅读页不再摆混合说明行')
-      if (!screenT.includes('进入统一分析（${shape}）')) bad.push('统一分析入口不在（或丢了形状）')
+      if (!screenT.includes('进入统一分析（$shape）')) bad.push('统一分析入口不在（或丢了形状）')
       const dsSec = stripComments(ctx.read(P + 'ui/screens/DsSections.kt'))
       if (!dsSec.includes('onOpenTableAnalysis = {')) bad.push('统一分析入口没接线')
       if (!dsSec.includes('actions.onHandToAgent(textDataset.datasetId)')) bad.push('统一分析入口不再走既有聊天动线')
@@ -10752,6 +10762,7 @@ const CHECKS = [
       const sb = stripComments(ctx.read(P + 'platform/dataset/DatasetSandbox.kt'))
       const models = stripComments(ctx.read(P + 'platform/Models.kt'))
       const auth = stripComments(ctx.read(P + 'platform/dataset/DatasetAuthority.kt'))
+      const metricsWording = stripComments(ctx.read(P + 'platform/dataset/DatasetMetrics.kt'))
       const vm = stripComments(ctx.read(P + 'AppViewModel.kt') + ctx.read(P + 'presentation/text/TextController.kt') + ctx.read(P + 'presentation/datasets/DatasetController.kt') + ctx.read(P + 'presentation/selection/SelectionController.kt') + ctx.read(P + 'presentation/export/ExportController.kt') + ctx.read(P + 'presentation/runsupport/RunSupportController.kt'))
       const dec = stripComments(ctx.read(P + 'platform/dataset/ImportDecision.kt'))
       const word = stripComments(ctx.read(P + 'platform/dataset/ImportDecision.kt'))
@@ -10759,8 +10770,8 @@ const CHECKS = [
       const tr = stripComments(ctx.read(P + 'ui/screens/TextRecordScreen.kt'))
       const root = stripComments(ctx.read(P + 'ui/AppRoot.kt'))
       /* 同库同事务：正文走 importProse → SandboxImport.commit，不另建第二套权威。 */
-      if (!sb.includes('fun importProse(name: String, proseText: String, now: Long, keepId: String? = null): ImportResult')) bad.push('正文入库入口不在沙箱（可能另建了第二套存储）')
-      if (!sb.includes('SandboxImport.commit(store, max, StoredDataset.prose(id, name, now, proseText))')) bad.push('正文入库没走与表格同一条事务路')
+      if (!sb.includes('fun importProse(') || !sb.includes('metrics: DatasetMetrics = DatasetMetrics()')) bad.push('正文入库入口不在沙箱（可能另建了第二套存储）')
+      if (!sb.includes('SandboxImport.commit(store, max, StoredDataset.prose(id, name, now, proseText, metrics))')) bad.push('正文入库没走与表格同一条事务路')
       if (!sb.includes('require(proseText.isNotBlank()) { "正文是空的，没有可分析的内容" }')) bad.push('空正文不再被拒（会入库成空记录）')
       /* 表格记录字节不变：prose 键只在正文记录上写。 */
       if (!sb.includes('if (r.prose != null) o.put("prose", r.prose).put("proseChars", r.entry.proseChars)')) {
@@ -10787,8 +10798,8 @@ const CHECKS = [
       if (!cardRoutesToChat || cardBranchesOnChars) {
         bad.push('记录卡没有统一进入报告聊天，或又按字数把正文记录分流到独立主链')
       }
-      if (!ds.includes('val proseChars = dataset.proseChars')) bad.push('卡片不再从记录本身取字数（又长回一个同名字面源）')
-      if (!ds.includes('"$proseChars 字 · 正文"')) bad.push('正文记录的卡片不再标明字数与形状')
+      if (!ds.includes('DatasetMetricsWording.shape(dataset)')) bad.push('卡片不再从记录本身取字数（又长回一个同名字面源）')
+      if (!metricsWording.includes('文字 $proseChars 字')) bad.push('正文记录的卡片不再标明字数与形状')
       const enginePolicy = stripComments(ctx.read(P + 'platform/agent/ReportMaterialPolicy.kt'))
       const chat = stripComments(ctx.read(P + 'ui/screens/ChatScreen.kt'))
       const requestFactory = stripComments(ctx.read(P + 'AnalysisRequestFactory.kt'))
@@ -14448,8 +14459,8 @@ async function main() {
       name: 'T3-b2a 阅读页表格形状格恒 null（混合记录只剩正文半边）⇒ mixed-record-t3b 红',
       expect: 'mixed-record-t3b',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/presentation/text/TextController.kt',
-        'if (it.prose != null && it.rawCSV.isNotBlank()) "${it.table.rows.size} 行 × ${it.table.columns.size} 列" else null',
-        'null as String?' ),
+        'val mixed = mixedShapeOf(stored)',
+        'val mixed = null as String?' ),
     },
     {
       name: 'T3-b 混合标记不再落盘（旧解码把混合读成纯正文坏件）⇒ mixed-record-t3b 红',
@@ -22563,8 +22574,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'docx 段落只用单换行分隔（整篇被拼成一段——首跑真红的那一形）',
       expect: 'text-chain-t1',
       stillGreen: ['detekt'],
-      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/dataset/LocalTextImport.kt',
-        'out.append(paragraph).append("\\n\\n")', "out.append(paragraph).append('\\n')"),
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/dataset/DocxTextExtractor.kt',
+        'out.append(value).append("\\n\\n")', "out.append(value).append('\\n')"),
     },
     {
       name: '标题行又被当成句子（句数虚高、抽取式要点里混进标题）',

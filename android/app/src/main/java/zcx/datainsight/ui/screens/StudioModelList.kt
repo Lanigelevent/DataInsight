@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -18,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.platform.StudioModel
 import zcx.datainsight.platform.StudioModels
 import zcx.datainsight.ui.MonoText
@@ -114,7 +113,7 @@ internal fun ModelRow(
             if (selected) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.Filled.Check,
+                        AppIcons.Check,
                         contentDescription = null,
                         tint = scheme.primary,
                     )

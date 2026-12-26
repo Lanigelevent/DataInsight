@@ -24,10 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -35,7 +31,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,6 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.AbilityCatalog
 import zcx.datainsight.platform.AgentProfile
@@ -478,7 +474,7 @@ internal fun ModelPicker(
             }
             if (current != null && !current.ready) TagChip(text = "未就绪", tone = Tone.WARNING)
             Icon(
-                Icons.Filled.ExpandMore,
+                AppIcons.ExpandMore,
                 contentDescription = "展开模型清单",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -573,7 +569,7 @@ private fun ModelPickerDialog(
                             TagChip(text = option.sourceLabel, tone = Tone.INFO)
                             if (selected) {
                                 Icon(
-                                    Icons.Filled.Check,
+                                    AppIcons.Check,
                                     contentDescription = "当前选中",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )

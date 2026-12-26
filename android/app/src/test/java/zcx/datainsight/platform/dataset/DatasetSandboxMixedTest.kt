@@ -92,4 +92,22 @@ class DatasetSandboxMixedTest {
             assertFalse("${entry.id} 不该有 mixed 键（旧形状零变化）", json.has("mixed"))
         }
     }
+
+    @Test
+    fun `结构计数随混合记录落盘并在旧件缺失时归零`() {
+        val dir = temporary.newFolder()
+        val sb = DatasetSandbox(dir)
+        val metrics = DatasetMetrics(tableCount = 18, imageCount = 74, ocrImageCount = 32)
+        val ok = sb.importMixed("方案.docx", prose, csv, 1000L, metrics = metrics) as ImportResult.Ok
+        assertEquals(metrics, ok.entry.metrics)
+        val stored = sb.storedRecord(ok.entry.id)
+        assertEquals(metrics, stored?.entry?.metrics)
+        val raw = File(dir, "${ok.entry.id}.json").readText(Charsets.UTF_8)
+        assertTrue(raw.contains("\"tableCount\":18"))
+        assertTrue(raw.contains("\"imageCount\":74"))
+        assertTrue(raw.contains("\"ocrImageCount\":32"))
+        val legacy = sb.importMixed("旧.docx", prose, "store,sales\neast,9\n", 2000L) as ImportResult.Ok
+        assertEquals(DatasetMetrics(), legacy.entry.metrics)
+        assertFalse(File(dir, "${legacy.entry.id}.json").readText(Charsets.UTF_8).contains("tableCount"))
+    }
 }

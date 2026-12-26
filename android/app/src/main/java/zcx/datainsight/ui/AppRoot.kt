@@ -23,17 +23,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -158,15 +157,16 @@ import zcx.datainsight.stopAgentRun
 import zcx.datainsight.stopTextFollowup
 import zcx.datainsight.stopTextSummary
 import zcx.datainsight.fetchModelList
+import zcx.datainsight.fetchOfficialModels
 import zcx.datainsight.testModelConnection
 
 /** 底部三个目的地（批 BP 第一刀起一级导航收成三个；studio 是二级路由，不在 TABS 里）。 */
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val TABS = listOf(
-    Tab("home", "概览", Icons.Filled.Home),
-    Tab("datasets", "分析", Icons.Filled.List),
-    Tab("settings", "设置", Icons.Filled.Settings),
+    Tab("home", "概览", AppIcons.Home),
+    Tab("datasets", "分析", AppIcons.ViewList),
+    Tab("settings", "设置", AppIcons.Settings),
 )
 
 /** 每个目的地的标题与一句话说明。 */
@@ -225,8 +225,12 @@ fun AppRoot(
     val isSecondary = route == "studio" || route == "models" || route == "reports" || route == "sessions" || route == "usage"
     /* 引导页：全屏体验，不显示顶栏和底部导航。 */
     val isOnboarding = route == "onboarding"
-    val meta = PAGES[route] ?: PAGES.getValue("home")
+    val meta = PAGES.getOrDefault(route, PAGES.getValue("home"))
     val motion = AppTheme.motion
+    val windowSize = LocalAppWindowSize.current
+    val showPrimaryNav = showPrimaryNavigation(isSecondary, isOnboarding)
+    val showRail = showPrimaryNav && windowSize.useNavigationRail
+    val showBottomNav = showPrimaryNav && !windowSize.useNavigationRail
 
     /* E2E 加密分享（D5-T-201）：收到深链时弹出解密对话框；关闭后在本轮组合内消费掉。 */
     ShareLinkDialogHost(incomingShareLink, incomingShareLinkVersion)
@@ -238,20 +242,26 @@ fun AppRoot(
             AppTopBar(meta, isSecondary, isOnboarding, route == "datasets" && state.recordPageOpen, onBack = { nav.popBackStack() })
         },
         bottomBar = {
-            if (!isSecondary && !isOnboarding) {
+            if (showBottomNav) {
                 BottomNav(route) { tabRoute ->
-                    nav.navigate(tabRoute) {
-                        popUpTo(nav.graph.startDestinationId) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
+                    navigateToTab(nav, tabRoute)
                 }
             }
         },
     ) { padding ->
         val scheme = MaterialTheme.colorScheme
         val pageAccent = pageAccentFor(route)
-        Box(Modifier.fillMaxSize().background(scheme.background)) {
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            if (showRail) {
+                AppNavigationRail(
+                    route = route,
+                    expanded = windowSize.isExpandedWidth,
+                ) { tabRoute ->
+                    navigateToTab(nav, tabRoute)
+                }
+                VerticalDivider(color = scheme.outlineVariant)
+            }
+            Box(Modifier.weight(1f).fillMaxSize().background(scheme.background)) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -275,16 +285,18 @@ fun AppRoot(
                 NavHost(
                     navController = nav,
                     startDestination = if (state.onboardingCompleted) "home" else "onboarding",
-                    modifier = Modifier.padding(padding),
+                    modifier = Modifier.fillMaxSize(),
                     /* 页面切换动效：轻淡入 + 轻微上浮，避免整页硬切；时长统一取 AppTheme.motion。 */
                     enterTransition = {
-                        fadeIn(tween(motion.mediumMs)) + slideInVertically(tween(motion.mediumMs)) { it / 28 }
+                        fadeIn(tween(motion.mediumMs, easing = ExpressiveEasing)) +
+                            slideInVertically(tween(motion.mediumMs, easing = ExpressiveEasing)) { it / 28 }
                     },
-                    exitTransition = { fadeOut(tween(motion.fastMs)) },
+                    exitTransition = { fadeOut(tween(motion.fastMs, easing = ExpressiveEasing)) },
                     popEnterTransition = {
-                        fadeIn(tween(motion.mediumMs)) + slideInVertically(tween(motion.mediumMs)) { -it / 28 }
+                        fadeIn(tween(motion.mediumMs, easing = ExpressiveEasing)) +
+                            slideInVertically(tween(motion.mediumMs, easing = ExpressiveEasing)) { -it / 28 }
                     },
-                    popExitTransition = { fadeOut(tween(motion.fastMs)) },
+                    popExitTransition = { fadeOut(tween(motion.fastMs, easing = ExpressiveEasing)) },
                 ) {
             composable("onboarding") { OnboardingRoute(viewModel, state, nav) }
             /* 概览＝工作台（**D3-D-059 决策 1**）：一条动线把「选数据 → 选要求 → 跑 → 看报告 → 追问」
@@ -332,6 +344,7 @@ fun AppRoot(
                 )
             }
                 }
+            }
             }
         }
     }
@@ -539,6 +552,7 @@ private fun buildSettingsActions(viewModel: AppViewModel, onOpenStudio: () -> Un
     onClearModelKey = viewModel::clearModelKey,
     onTestModelAccess = viewModel::testModelConnection,
     onFetchModelList = viewModel::fetchModelList,
+    onFetchOfficialModels = viewModel::fetchOfficialModels,
     onDeleteKeyProfile = viewModel::deleteKeyProfile,
     onEditKeyProfile = viewModel::editKeyProfile,
     onSetAmooEnabled = viewModel::setAmooEnabled,
@@ -550,6 +564,7 @@ private fun buildSettingsActions(viewModel: AppViewModel, onOpenStudio: () -> Un
     onSetThemeMode = viewModel::setThemeMode,
     onBuildBackup = viewModel::buildBackup,
     onRestoreBackup = viewModel::restoreBackup,
+    onSetTelemetryOptIn = viewModel::setTelemetryOptIn,
 )
 
 /** SettingsRoute 路由：接线整块搬出 AppRoot（行为逐字未变；判据按文件取串，不受影响）。 */
@@ -562,7 +577,8 @@ private fun SettingsRoute(viewModel: AppViewModel, state: AppUiState, nav: NavHo
             )
         }
         val themeMode by viewModel.themeMode.collectAsState()
-        SettingsScreen(state = state, actions = actions, themeMode = themeMode)
+        val telemetryOptIn by viewModel.telemetryOptIn.collectAsState()
+        SettingsScreen(state = state, actions = actions, themeMode = themeMode, telemetryOptIn = telemetryOptIn)
 }
 
 /** P6.3：模型配置的唯一二级页（接入 / Step Studio 两个签页）；旧 studio 路由也落到这里。 */
@@ -582,6 +598,46 @@ private fun ModelsRoute(viewModel: AppViewModel, state: AppUiState, initialTab: 
             )
         }
         ModelsScreen(state = state, settings = actions, studio = studio, initialTab = initialTab)
+}
+
+private fun showPrimaryNavigation(isSecondary: Boolean, isOnboarding: Boolean): Boolean =
+    !isSecondary && !isOnboarding
+
+private fun navigateToTab(nav: NavHostController, tabRoute: String) {
+    nav.navigate(tabRoute) {
+        popUpTo(nav.graph.startDestinationId) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/** 中宽屏及以上的一级导航：M3 NavigationRail（Compact 仍走底部导航，同一组目的地与返回栈口径）。 */
+@Composable
+internal fun AppNavigationRail(route: String, expanded: Boolean, onSelect: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val widths = Modifier.width(if (expanded) 96.dp else 84.dp)
+    NavigationRail(
+        modifier = widths,
+        containerColor = scheme.surfaceContainerLow,
+    ) {
+        Spacer(Modifier.height(12.dp))
+        for (tab in TABS) {
+            NavigationRailItem(
+                selected = route == tab.route,
+                onClick = { onSelect(tab.route) },
+                icon = { Icon(tab.icon, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                alwaysShowLabel = true,
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = scheme.primary,
+                    selectedTextColor = scheme.primary,
+                    indicatorColor = scheme.primaryContainer,
+                    unselectedIconColor = scheme.onSurfaceVariant,
+                    unselectedTextColor = scheme.onSurfaceVariant,
+                ),
+            )
+        }
+    }
 }
 
 /** 底部三个一级目的地：胶囊选中态 + 图标微缩放 + 按压回弹；选中的形/色动画都在 140–240ms 内收敛。 */
@@ -605,17 +661,17 @@ private fun BottomNav(route: String, onSelect: (String) -> Unit) {
                 val interaction = remember { MutableInteractionSource() }
                 val tint by androidx.compose.animation.animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(motion.fastMs),
+                    animationSpec = tween(motion.fastMs, easing = ExpressiveEasing),
                     label = "tabTint",
                 )
                 val container by androidx.compose.animation.animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else Color.Transparent,
-                    animationSpec = tween(motion.mediumMs),
+                    animationSpec = tween(motion.mediumMs, easing = ExpressiveEasing),
                     label = "tabContainer",
                 )
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (selected) 1.08f else 1f,
-                    animationSpec = tween(motion.fastMs),
+                    animationSpec = motionSpringOrSnap(motion, dampingRatio = 0.55f, stiffness = 600f),
                     label = "tabIconScale",
                 )
                 Row(
@@ -717,7 +773,7 @@ private fun AppChrome(
     ) {
         if (onBack != null) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                Icon(AppIcons.ArrowBack, contentDescription = "返回")
             }
         } else {
             BrandMark()

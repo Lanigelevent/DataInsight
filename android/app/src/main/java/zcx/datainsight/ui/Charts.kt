@@ -19,10 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -86,11 +90,11 @@ private fun BarChart(points: List<ChartPoint>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                /* 标签前一枚同色圆点：条与标签的对应关系不靠"数第几根"，
-                 * 色弱/黑白里圆点与条同明度，仍然认得出哪一行是哪一类。 */
-                Box(
-                    Modifier.size(8.dp).background(hue, RoundedCornerShape(999.dp)),
-                )
+                /* 标签前是同色标记：形状按序号轮换（圆/方/菱形/三角），与颜色一起编码类别；
+                 * 色弱、黑白打印与低饱和屏幕上仍能靠形状+直接标签认出行。 */
+                Canvas(Modifier.size(12.dp)) {
+                    drawCategoryMarker(center, 4.5.dp.toPx(), index, hue)
+                }
                 Text(
                     point.label,
                     style = MaterialTheme.typography.labelSmall,
@@ -128,6 +132,35 @@ private fun BarChart(points: List<ChartPoint>) {
     }
 }
 
+
+/** 分类冗余编码：同一色板最多 8 类，形状按 4 种循环，确保类别不只依赖颜色。 */
+private fun DrawScope.drawCategoryMarker(center: Offset, radius: Float, index: Int, color: androidx.compose.ui.graphics.Color) {
+    when (index % 4) {
+        0 -> drawCircle(color = color, radius = radius, center = center)
+        1 -> drawRect(
+            color = color,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+        )
+        2 -> rotate(45f, pivot = center) {
+            drawRect(
+                color = color,
+                topLeft = Offset(center.x - radius, center.y - radius),
+                size = Size(radius * 2f, radius * 2f),
+            )
+        }
+        else -> {
+            val path = Path().apply {
+                moveTo(center.x, center.y - radius)
+                lineTo(center.x + radius, center.y + radius)
+                lineTo(center.x - radius, center.y + radius)
+                close()
+            }
+            drawPath(path, color = color)
+        }
+    }
+}
+
 /** 折线：纵轴按本图最小/最大值拉伸；首尾标签与数值写在图下，图本身不做刻度（小屏不做假精度）。 */
 @Composable
 private fun LineChart(points: List<ChartPoint>) {
@@ -136,23 +169,30 @@ private fun LineChart(points: List<ChartPoint>) {
     val range = (max - min).takeIf { it > 0.0 } ?: 1.0
     val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.surfaceVariant
+    val surface = MaterialTheme.colorScheme.surface
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(120.dp).padding(vertical = 6.dp)) {
             val pad = 6.dp.toPx()
             val usable = (size.height - pad * 2).coerceAtLeast(1f)
             val stepX = if (points.size > 1) size.width / (points.size - 1) else 0f
             fun y(value: Double): Float = pad + (1.0 - ((value - min) / range)).toFloat() * usable
+            val gridStroke = Stroke(
+                width = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+            )
             drawLine(
                 color = gridColor,
                 start = Offset(0f, y(max)),
                 end = Offset(size.width, y(max)),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = gridStroke.width,
+                pathEffect = gridStroke.pathEffect,
             )
             drawLine(
                 color = gridColor,
                 start = Offset(0f, y(min)),
                 end = Offset(size.width, y(min)),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = gridStroke.width,
+                pathEffect = gridStroke.pathEffect,
             )
             val path = Path()
             points.forEachIndexed { index, point ->
@@ -166,7 +206,10 @@ private fun LineChart(points: List<ChartPoint>) {
                 style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
             points.forEachIndexed { index, point ->
-                drawCircle(lineColor, radius = 3.dp.toPx(), center = Offset(stepX * index, y(point.value)))
+                val center = Offset(stepX * index, y(point.value))
+                val endpoint = index == 0 || index == points.lastIndex
+                drawCircle(surface, radius = if (endpoint) 5.5.dp.toPx() else 4.5.dp.toPx(), center = center)
+                drawCircle(lineColor, radius = if (endpoint) 3.5.dp.toPx() else 2.5.dp.toPx(), center = center)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

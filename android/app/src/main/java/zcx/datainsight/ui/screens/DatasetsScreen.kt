@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.cap.device.CameraCaptureActivity
 import zcx.datainsight.cap.device.StandardChannel
 import zcx.datainsight.platform.DeviceCap
@@ -32,14 +33,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -67,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.DatasetSummary
+import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.DestructiveWording
 import zcx.datainsight.platform.AgentReport
 import zcx.datainsight.platform.ExportFormat
@@ -151,8 +145,6 @@ internal fun DatasetCard(
     onToggleSelected: () -> Unit = {},
 ) {
     var reimportAsProse by remember { mutableStateOf<Boolean?>(null) }
-    /* 字数只从记录本身取：再传一个同名参数就多一处"两份真源"的入口。 */
-    val proseChars = dataset.proseChars
     TintedCard(
         tone = SectionTone.DATA,
         modifier = Modifier.fillMaxWidth().clickable(onClick = { if (selecting) onToggleSelected() else onHandToAgent() }),
@@ -174,7 +166,7 @@ internal fun DatasetCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Filled.List,
+                        AppIcons.ViewList,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
@@ -194,13 +186,7 @@ internal fun DatasetCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        when {
-                            /* T3-b：混合记录两种内容各说各的数——不把表行数藏进"正文"后面。 */
-                            proseChars > 0 && dataset.rows > 0 ->
-                                "${dataset.rows} 行 × ${dataset.columns} 列 · 正文 $proseChars 字 · 混合"
-                            proseChars > 0 -> "$proseChars 字 · 正文"
-                            else -> "${dataset.rows} 行 × ${dataset.columns} 列"
-                        } +
+                        DatasetMetricsWording.shape(dataset) +
                             (if (dataset.format.isNotBlank()) " · ${dataset.format.uppercase()}" else "") +
                             " · ${relativeTime(dataset.importedAt)}",
                         style = MaterialTheme.typography.labelSmall,
@@ -215,28 +201,28 @@ internal fun DatasetCard(
                     actions = listOfNotNull(
                         CardAction(
                             text = if (exporting) "导出中…" else "导出",
-                            icon = Icons.Filled.Download,
+                            icon = AppIcons.Download,
                             onClick = onExport,
                             enabled = !exporting,
                         ),
                         CardAction(
                             text = "按表格重导",
-                            icon = Icons.Filled.Refresh,
+                            icon = AppIcons.Refresh,
                             onClick = { reimportAsProse = false },
                         ),
                         CardAction(
                             text = "按正文重导",
-                            icon = Icons.Filled.Refresh,
+                            icon = AppIcons.Refresh,
                             onClick = { reimportAsProse = true },
                         ),
                         if (dataset.proseChars > 0) CardAction(
                             text = "阅读原文",
-                            icon = Icons.Filled.MenuBook,
+                            icon = AppIcons.MenuBook,
                             onClick = onOpenTextRecord,
                         ) else null,
                         CardAction(
                             text = "删除",
-                            icon = Icons.Filled.Delete,
+                            icon = AppIcons.Delete,
                             onClick = onDelete,
                             danger = true,
                         ),
@@ -441,7 +427,7 @@ internal fun ImportTableButton(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
     ) {
-        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+        Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
         Text(if (importing) "正在导入文件…" else "导入文件", style = MaterialTheme.typography.labelLarge)
     }
 }

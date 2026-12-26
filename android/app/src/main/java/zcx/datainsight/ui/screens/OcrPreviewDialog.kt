@@ -163,7 +163,7 @@ private fun OcrCell(value: String, modifier: Modifier = Modifier, uncertain: Boo
         onValueChange = onChange,
         singleLine = false,
         modifier = if (uncertain) {
-            modifier.background(Color(0x33FFB300), RoundedCornerShape(6.dp))
+            modifier.background(zcx.datainsight.ui.AppTheme.colors.ocrUncertain, RoundedCornerShape(6.dp))
         } else {
             modifier
         },

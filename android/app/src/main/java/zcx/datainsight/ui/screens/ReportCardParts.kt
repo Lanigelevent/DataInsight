@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +33,7 @@ import zcx.datainsight.platform.evidence.ReportEvidenceWording
 import zcx.datainsight.platform.AgentReport
 import zcx.datainsight.platform.AgentStep
 import zcx.datainsight.platform.AuditWording
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.ui.ChartView
 import zcx.datainsight.ui.MonoText
 import zcx.datainsight.ui.TagChip
@@ -338,6 +341,17 @@ internal fun HighlightCard(highlight: ReportHighlight) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Top,
     ) {
+        Icon(
+            imageVector = when (tone) {
+                Tone.SUCCESS -> AppIcons.CheckCircle
+                Tone.WARNING -> AppIcons.Warning
+                Tone.INFO -> AppIcons.Info
+                else -> AppIcons.Description
+            },
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+        )
         TagChip(text = highlight.title, tone = tone)
         Text(
             highlight.detail,

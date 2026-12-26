@@ -103,12 +103,12 @@ class TextRecordScreenTest {
 
     @Test
     fun mixedRecordShowsTableShapeAndEntry() {
-        /* T3-b：混合记录的表格半只交形状，入口去表格链；纯正文记录不出现这一段。 */
+        /* T3-b：混合记录的表格半只交表格/图片计数，入口去表格链；纯正文记录不出现这一段。 */
         compose.setContent {
             DataInsightTheme {
                 TextRecordScreen(
                     ui = TextRecordUi(
-                        TextRecordView.of("ds_1", "季报.docx", prose, mixedTable = "2 行 × 2 列"),
+                        TextRecordView.of("ds_1", "季报.docx", prose, mixedTable = "表格 2 张 · 图片 1 张（OCR 1 张）"),
                         loading = false,
                         error = null,
                     ),
@@ -119,7 +119,7 @@ class TextRecordScreenTest {
         reveal("混合记录", substring = true)
         compose.onNodeWithText("混合记录", substring = true).assertIsDisplayed()
         reveal("进入统一分析", substring = true)
-        compose.onNodeWithText("进入统一分析（2 行 × 2 列）", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("进入统一分析（表格 2 张 · 图片 1 张（OCR 1 张））", substring = true).assertIsDisplayed()
     }
 
     @Test

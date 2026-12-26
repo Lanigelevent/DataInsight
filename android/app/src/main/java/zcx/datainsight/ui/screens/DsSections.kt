@@ -25,13 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,13 +46,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import zcx.datainsight.ui.AppIcons
+import zcx.datainsight.ui.LocalAppWindowSize
 import zcx.datainsight.AppUiState
 import zcx.datainsight.cap.device.CameraCaptureActivity
 import zcx.datainsight.cap.device.StandardChannel
@@ -144,7 +138,7 @@ internal fun DsChildPages(state: AppUiState, actions: DatasetsActions, ui: DsUi)
                 onShareText = actions.onShareText,
             )
             val session = ChatSession(sessionId = ui.chatSessionIdState.value, restored = state.restoredSession)
-            if (wideChatEnabled(LocalConfiguration.current.screenWidthDp)) {
+            if (wideChatEnabled(LocalAppWindowSize.current.widthDp)) {
                 ChatWideLayout(
                     state = state,
                     dataset = chatDataset,
@@ -370,7 +364,7 @@ internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, 
     when {
         state.datasetsLoading -> item(key = "datasets-loading") {
             EmptyState(
-                icon = Icons.Filled.List,
+                icon = AppIcons.ViewList,
                 title = "正在读取本机数据集…",
                 hint = "清单从应用私有目录读取；读完才会区分「一份也没有」和「暂时读不出」。",
                 action = null,
@@ -378,9 +372,10 @@ internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, 
         }
         datasetsError != null -> item(key = "datasets-error") {
             EmptyState(
-                icon = Icons.Filled.Warning,
+                icon = AppIcons.Warning,
                 title = "数据集清单暂时读不出",
                 hint = datasetsError,
+                illustration = zcx.datainsight.ui.AppDoodle.Clumsy,
                 action = {
                     OutlinedButton(onClick = { actions.onSearch(state.datasetQuery) }) {
                         Text("重试读取")
@@ -393,11 +388,12 @@ internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, 
              * 「导入并分析」一键把导入 + 选数据 + 跑分析串完，直接落到报告上；
              * 只想先看看数据的人走下面那条「只导入」。 */
             EmptyState(
-                icon = Icons.Filled.List,
+                icon = AppIcons.ViewList,
                 title = "本机还没有数据集",
                 hint = "从文件导入 PDF、Word、Excel、PowerPoint、TXT、CSV、JSON、ODS、HTML 或 Markdown，" +
                     "也可以直接粘贴数据或文字；纯数据、纯文字与混合内容都会统一进入报告生成。" +
                     "也可以用样例数据一键跑出第一份分析报告。",
+                illustration = zcx.datainsight.ui.AppDoodle.Unboxing,
                 action = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Button(
@@ -406,7 +402,7 @@ internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, 
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                         ) {
-                            Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                            Icon(AppIcons.SmartToy, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
                             Text(if (state.sampleImporting) "正在导入样例并分析…" else "导入样例并立即分析")
                         }
                     }
@@ -482,7 +478,8 @@ Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
 @Composable
 internal fun DsDataOverview(state: AppUiState) {
     val datasets = state.datasets
-    val rows = datasets.sumOf { it.rows }
+    val tables = datasets.sumOf { it.tableCount }
+    val images = datasets.sumOf { it.imageCount }
     val proseChars = datasets.sumOf { it.proseChars }
     SectionCard(
         SectionUi(
@@ -494,7 +491,10 @@ internal fun DsDataOverview(state: AppUiState) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(value = "$rows", label = "结构化行", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+                StatTile(value = "$tables", label = "表格张数", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+                StatTile(value = "$images", label = "图片张数", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(value = "$proseChars", label = "正文/OCR 字", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
                 StatTile(value = "${state.dataProblems.size}", label = "异常记录", modifier = Modifier.weight(1f), tone = SectionTone.SYSTEM)
             }
@@ -715,7 +715,7 @@ OutlinedButton(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.medium,
 ) {
-    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+    Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
     Text(if (state.ocrBusy) "正在识别这张图…" else "图片识别（先预览再导入）")
 }
 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,9 @@
 package zcx.datainsight.platform.dataset
 
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -90,5 +93,70 @@ class LocalTextImportTest {
         assertTrue(LocalTextImport.isProseCandidate("a.docx"))
         assertTrue(!LocalTextImport.isProseCandidate("a.csv"))
         assertTrue(!LocalTextImport.isProseCandidate("a.xlsx"))
+    }
+
+    @Test
+    fun `表格逐行保留并收页眉脚注且丢掉域代码`() {
+        val xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:p><w:r><w:t>正文首段。</w:t></w:r><w:r><w:instrText>HYPERLINK \l _Toc1</w:instrText></w:r></w:p>
+                <w:tbl>
+                  <w:tr><w:tc><w:p><w:r><w:t>监测项目</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>报警值</w:t></w:r></w:p></w:tc></w:tr>
+                  <w:tr><w:tc><w:p><w:r><w:t>地表沉降</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>40</w:t></w:r></w:p></w:tc></w:tr>
+                </w:tbl>
+                <w:p><w:r><w:t>正文尾段。</w:t></w:r></w:p>
+              </w:body>
+            </w:document>""".trimIndent()
+        val header = """<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>项目监测方案页眉</w:t></w:r></w:p></w:hdr>"""
+        val footer = """<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>12</w:t></w:r></w:p></w:ftr>"""
+        val notes = """<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote id="1"><w:p><w:r><w:t>脚注补充说明</w:t></w:r></w:p></w:footnote></w:footnotes>"""
+        val bytes = zipOf(
+            "word/document.xml" to xml,
+            "word/header1.xml" to header,
+            "word/footer1.xml" to footer,
+            "word/footnotes.xml" to notes,
+        )
+        val prose = LocalTextImport.parse("方案.docx", bytes)
+        val text = prose.content.segments.joinToString("\n") { it.text }
+        assertEquals(1, prose.tableCount)
+        assertTrue(text.contains("正文首段。"))
+        assertTrue("表头必须按行保留：$text", text.contains("监测项目 | 报警值"))
+        assertTrue("数据行必须按行保留：$text", text.contains("地表沉降 | 40"))
+        assertTrue(text.contains("正文尾段。"))
+        assertTrue(text.contains("项目监测方案页眉"))
+        assertTrue(text.contains("脚注补充说明"))
+        assertTrue("页码不进入正文：$text", !text.contains("12"))
+        assertTrue("域代码必须丢弃：$text", !text.contains("HYPERLINK"))
+    }
+
+    @Test
+    fun `多张表格都进入正文并计数`() {
+        val cell = { v: String -> "<w:tc><w:p><w:r><w:t>$v</w:t></w:r></w:p></w:tc>" }
+        val table = { rows: List<List<String>> ->
+            "<w:tbl>" + rows.joinToString("") { r -> "<w:tr>" + r.joinToString("") { cell(it) } + "</w:tr>" } + "</w:tbl>"
+        }
+        val body = "<w:p><w:r><w:t>说明</w:t></w:r></w:p>" +
+            table(listOf(listOf("a", "b"), listOf("1", "2"))) +
+            table(listOf(listOf("x", "y"), listOf("3", "4")))
+        val xml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>$body</w:body></w:document>"
+        val prose = LocalTextImport.parse("two.docx", zipOf("word/document.xml" to xml))
+        val text = prose.content.segments.joinToString("\n") { it.text }
+        assertEquals(2, prose.tableCount)
+        assertTrue(text.contains("a | b"))
+        assertTrue(text.contains("x | y"))
+        assertEquals(2, text.split("【表格开始】").size - 1)
+    }
+
+    private fun zipOf(vararg entries: Pair<String, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, text) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
     }
 }

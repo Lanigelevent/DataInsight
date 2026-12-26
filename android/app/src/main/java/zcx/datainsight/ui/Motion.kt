@@ -1,7 +1,10 @@
 package zcx.datainsight.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -17,6 +20,20 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
+/** M3 Expressive 的强调缓动：快进快出，用于淡入/局部反馈；空间位移优先用弹簧。 */
+internal val ExpressiveEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/**
+ * Expressive 弹簧与减少动效的统一出口：系统关闭动画时必须是 [snap]，
+ * 正常时使用弹簧（下降/刚度可由场景覆盖，不改变全站令牌的时长口径）。
+ */
+internal fun <T> motionSpringOrSnap(
+    motion: AppMotion,
+    dampingRatio: Float = 0.75f,
+    stiffness: Float = 420f,
+): FiniteAnimationSpec<T> =
+    if (motion.mediumMs == 0) snap() else spring(dampingRatio = dampingRatio, stiffness = stiffness)
+
 /**
  * 按压回弹：按下略缩、松开复位。只用 graphicsLayer 驱动，不触发重组也不改布局尺寸。
  * 与可点击/可选择组件共用同一个 [interactionSource]，触摸语义与无障碍行为保持不变。
@@ -30,7 +47,7 @@ fun Modifier.pressScale(
     val motion = AppTheme.motion
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = tween(motion.fastMs, easing = FastOutSlowInEasing),
+        animationSpec = motionSpringOrSnap(motion, dampingRatio = 0.55f, stiffness = 700f),
         label = "pressScale",
     )
     return this.graphicsLayer {
@@ -59,7 +76,7 @@ fun Reveal(
         animationSpec = tween(
             durationMillis = motion.mediumMs,
             delayMillis = delayIndex * motion.staggerMs,
-            easing = FastOutSlowInEasing,
+            easing = ExpressiveEasing,
         ),
         label = "reveal",
     )

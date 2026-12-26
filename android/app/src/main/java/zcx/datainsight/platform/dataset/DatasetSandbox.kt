@@ -32,6 +32,8 @@ data class DatasetEntry(
     val scope: String = "完整数据",
     /** T1b：正文记录的字数；0 = 表格记录（既有形态零变化）。界面据此分流，不靠"0 行"猜。 */
     val proseChars: Int = 0,
+    /** 源文件结构计数：表数 / 图片数 / 交给 OCR 的图片数；旧记录全 0（界面回退旧口径）。 */
+    val metrics: DatasetMetrics = DatasetMetrics(),
 )
 
 data class DatasetProblem(val file: String, val reason: String)
@@ -90,13 +92,19 @@ class DatasetSandbox(
         )
     }
 
-    fun import(name: String, csvText: String, now: Long, keepId: String? = null): ImportResult = synchronized(lock) {
+    fun import(
+        name: String,
+        csvText: String,
+        now: Long,
+        keepId: String? = null,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult = synchronized(lock) {
         try {
             if (keepId != null) require(isId(keepId)) { "非法数据集编号：$keepId（必须为 ds_ + 12 位小写十六进制）" }
             require(now >= 0) { "importedAt 不得为负" }
             val id = keepId ?: newId(name, csvText, now)
             val table = StrictDatasetCsv.parse(csvText)
-            SandboxImport.commit(store, max, StoredDataset.local(id, name, now, csvText, table))
+            SandboxImport.commit(store, max, StoredDataset.local(id, name, now, csvText, table, metrics))
         } catch (e: IllegalArgumentException) {
             ImportResult.Rejected(e.message ?: "数据集导入失败，原件未覆盖")
         } catch (e: java.io.IOException) {
@@ -112,13 +120,19 @@ class DatasetSandbox(
      * T1b：正文入库。与表格导入**同一条事务路**（容量、淘汰、原子写、失败不覆盖原件），
      * 只是记录形状是"纯文本"（上游 T-096：表格部分空表）。不另建第二套数据权威。
      */
-    fun importProse(name: String, proseText: String, now: Long, keepId: String? = null): ImportResult = synchronized(lock) {
+    fun importProse(
+        name: String,
+        proseText: String,
+        now: Long,
+        keepId: String? = null,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult = synchronized(lock) {
         try {
             if (keepId != null) require(isId(keepId)) { "非法数据集编号：$keepId（必须为 ds_ + 12 位小写十六进制）" }
             require(now >= 0) { "importedAt 不得为负" }
             require(proseText.isNotBlank()) { "正文是空的，没有可分析的内容" }
             val id = keepId ?: newId(name, proseText, now)
-            SandboxImport.commit(store, max, StoredDataset.prose(id, name, now, proseText))
+            SandboxImport.commit(store, max, StoredDataset.prose(id, name, now, proseText, metrics))
         } catch (e: IllegalArgumentException) {
             ImportResult.Rejected(e.message ?: "正文导入失败，原件未覆盖")
         } catch (e: java.io.IOException) {
@@ -133,7 +147,13 @@ class DatasetSandbox(
      * 记录形状 = 表格半（rawCSV/rows/columns）＋ 正文半（prose/proseChars）＋ `mixed` 标记。
      * 编号仍由内容决定：盐 = 表格 CSV ＋ 分隔符 ＋ 正文（同表同文回到同一编号；改任一半就是新编号）。
      */
-    fun importMixed(name: String, proseText: String, csvText: String, now: Long): ImportResult = synchronized(lock) {
+    fun importMixed(
+        name: String,
+        proseText: String,
+        csvText: String,
+        now: Long,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult = synchronized(lock) {
         try {
             require(now >= 0) { "importedAt 不得为负" }
             require(proseText.isNotBlank()) { "正文是空的，混合记录没有可总结的部分" }
@@ -141,7 +161,7 @@ class DatasetSandbox(
             val table = StrictDatasetCsv.parse(csvText)
             require(table.rows.isNotEmpty()) { "表格部分没有数据行（只有表头），不建混合记录" }
             val id = newId(name, mixedSalt(proseText, csvText), now)
-            SandboxImport.commit(store, max, StoredDataset.mixed(id, name, now, csvText, table, proseText))
+            SandboxImport.commit(store, max, StoredDataset.mixed(id, name, now, csvText, table, proseText, metrics))
         } catch (e: IllegalArgumentException) {
             ImportResult.Rejected(e.message ?: "混合导入失败，原件未覆盖")
         } catch (e: java.io.IOException) {
@@ -169,6 +189,11 @@ class DatasetSandbox(
         isId(id) && runCatching { store.hasSource(id) }.getOrDefault(false)
     }
 
+    /** 只读原件字节：旧记录展示表格/图片计数时补读一次，不改盘上记录。 */
+    fun sourceBytes(id: String): ByteArray? = synchronized(lock) {
+        if (!isId(id)) null else runCatching { store.readSource(id) }.getOrNull()
+    }
+
     /**
      * T1c：按用户指定的形状、拿**原件字节**重判并原地替换这条记录（编号不变，报告历史保留）。
      * 原件没有/读不出时如实拒绝；解析失败只动这条记录的旧内容（不覆盖原件）。
@@ -180,6 +205,7 @@ class DatasetSandbox(
             val bytes = store.readSource(id)
                 ?: return@synchronized ImportResult.Rejected("这份记录没有保留原件（旧记录或导入时未留），不能重导")
             val name = store.readSourceName(id) ?: record.entry.name
+            val reimportMetrics = reimportMetrics(name, bytes, shape, record.entry.metrics)
             ImportDecision.force(name, bytes, shape).fold(
                 onSuccess = { payload ->
                     when (payload) {
@@ -188,12 +214,14 @@ class DatasetSandbox(
                             StrictDatasetCsv.encode(payload.table.columns, payload.table.rows),
                             record.entry.importedAt,
                             keepId = id,
+                            metrics = reimportMetrics,
                         )
                         is ImportDecision.Prose -> importProse(
                             name,
                             payload.prose.content.segments.joinToString("\n\n") { it.text },
                             record.entry.importedAt,
                             keepId = id,
+                            metrics = reimportMetrics,
                         )
                         is ImportDecision.Mixed -> ImportResult.Rejected("原件同时含表格与正文：请选「按表格」或「按正文」")
                     }
@@ -244,6 +272,19 @@ class DatasetSandbox(
         val origin = record.origin
         if (origin != null) return@synchronized migratedSource(origin)
         DatasetSource(nativeSourceFormat(record.entry.name), "")
+    }
+
+    /** 重导按原件重新点数表/图；重导正文不重跑 OCR，ocrImageCount 如实归零。 */
+    private fun reimportMetrics(name: String, bytes: ByteArray, shape: ReimportShape, old: DatasetMetrics): DatasetMetrics {
+        if (!name.endsWith(".docx", ignoreCase = true)) {
+            return DatasetMetrics(tableCount = if (shape == ReimportShape.TABLE) 1 else 0, imageCount = 0, ocrImageCount = 0)
+        }
+        val stats = DocxDocument.counts(bytes)
+        return DatasetMetrics(
+            tableCount = stats.tableCount,
+            imageCount = stats.imageCount,
+            ocrImageCount = if (shape == ReimportShape.PROSE) 0 else old.ocrImageCount,
+        )
     }
 
     private fun migratedSource(origin: JSONObject): DatasetSource {
@@ -545,13 +586,27 @@ internal data class StoredDataset(    val entry: DatasetEntry,
     val prose: String? = null,
 ) {
     companion object {
-        fun local(id: String, name: String, at: Long, csv: String, parsed: ParsedTable): StoredDataset =
-            StoredDataset(DatasetEntry(id, name, at, parsed.rows.size, parsed.columns.size), csv, parsed)
+        @Suppress("LongParameterList")
+        fun local(
+            id: String,
+            name: String,
+            at: Long,
+            csv: String,
+            parsed: ParsedTable,
+            metrics: DatasetMetrics = DatasetMetrics(),
+        ): StoredDataset =
+            StoredDataset(DatasetEntry(id, name, at, parsed.rows.size, parsed.columns.size, metrics = metrics), csv, parsed)
 
         /** 正文记录：表格部分为空表（上游 T-096 的"纯文本"形状），字数进 entry 供界面分流。 */
-        fun prose(id: String, name: String, at: Long, text: String): StoredDataset {
+        fun prose(
+            id: String,
+            name: String,
+            at: Long,
+            text: String,
+            metrics: DatasetMetrics = DatasetMetrics(),
+        ): StoredDataset {
             val empty = ParsedTable(emptyList(), emptyList(), emptyList(), ',')
-            val entry = DatasetEntry(id, name, at, 0, 0, sourceRows = 0, proseChars = text.length)
+            val entry = DatasetEntry(id, name, at, 0, 0, sourceRows = 0, proseChars = text.length, metrics = metrics)
             return StoredDataset(entry, "", empty, prose = text)
         }
 
@@ -559,8 +614,19 @@ internal data class StoredDataset(    val entry: DatasetEntry,
         /* LongParameterList：形状由存储键面决定（entry 四格 + csv + parsed + 正文），少一格就得从
          * parsed 反推 csv 原文——那会丢掉"原件文本"这一权威，故豁免而不是拆参。 */
         @Suppress("LongParameterList")
-        fun mixed(id: String, name: String, at: Long, csv: String, parsed: ParsedTable, text: String): StoredDataset {
-            val entry = DatasetEntry(id, name, at, parsed.rows.size, parsed.columns.size, proseChars = text.length)
+        fun mixed(
+            id: String,
+            name: String,
+            at: Long,
+            csv: String,
+            parsed: ParsedTable,
+            text: String,
+            metrics: DatasetMetrics = DatasetMetrics(),
+        ): StoredDataset {
+            val entry = DatasetEntry(
+                id, name, at, parsed.rows.size, parsed.columns.size,
+                proseChars = text.length, metrics = metrics,
+            )
             return StoredDataset(entry, csv, parsed, prose = text)
         }
     }
@@ -588,6 +654,10 @@ internal object DatasetRecordCodec {
         if (r.prose != null) o.put("prose", r.prose).put("proseChars", r.entry.proseChars)
         /* T3-b：混合记录多一个显式标记（旧件没有这个键，形状与字节都不受影响）。 */
         if (r.prose != null && r.rawCSV.isNotBlank()) o.put("mixed", true)
+        /* 结构计数只在有值时落键：旧件的字节形状不被扰动。 */
+        if (r.entry.metrics.tableCount > 0) o.put("tableCount", r.entry.metrics.tableCount)
+        if (r.entry.metrics.imageCount > 0) o.put("imageCount", r.entry.metrics.imageCount)
+        if (r.entry.metrics.ocrImageCount > 0) o.put("ocrImageCount", r.entry.metrics.ocrImageCount)
         return o.toString()
     }
 
@@ -612,7 +682,7 @@ internal object DatasetRecordCodec {
         if (origin != null) validateOrigin(id, origin)
         val entry = DatasetEntry(
             id, DatasetJson.string(o, "name"), DatasetJson.number(o, "importedAt"), parsed.rows.size, columns.size,
-            sourceRows, DatasetJson.flag(o, "preserved"), DatasetJson.string(o, "scope"),
+            sourceRows, DatasetJson.flag(o, "preserved"), DatasetJson.string(o, "scope"), metrics = metricsOf(o),
         )
         require(entry.preserved == (origin != null)) { "迁移保全标注与原件/receipt 不一致，拒绝自动淘汰" }
         return StoredDataset(entry, raw, parsed, partial, origin)
@@ -640,6 +710,7 @@ internal object DatasetRecordCodec {
         val entry = DatasetEntry(
             id, DatasetJson.string(o, "name"), DatasetJson.number(o, "importedAt"), 0, 0,
             sourceRows = 0, preserved = preserved, scope = DatasetJson.string(o, "scope"), proseChars = displayChars,
+            metrics = metricsOf(o),
         )
         val empty = ParsedTable(emptyList(), emptyList(), emptyList(), ',')
         return StoredDataset(entry, "", empty, partial, origin, prose)
@@ -674,8 +745,21 @@ internal object DatasetRecordCodec {
         val entry = DatasetEntry(
             id, DatasetJson.string(o, "name"), DatasetJson.number(o, "importedAt"), parsed.rows.size, columns.size,
             sourceRows ?: parsed.rows.size, preserved, DatasetJson.string(o, "scope"), proseChars = displayChars,
+            metrics = metricsOf(o),
         )
         return StoredDataset(entry, raw, parsed, partial, origin, prose)
+    }
+
+    /** 旧记录缺这些键时返回全 0；出现就必须合法且 OCR 张数不超过图片总数。 */
+    private fun metricsOf(o: JSONObject): DatasetMetrics {
+        fun optCount(key: String): Int = if (o.has(key)) DatasetJson.count(o, key) else 0
+        val metrics = DatasetMetrics(
+            tableCount = optCount("tableCount"),
+            imageCount = optCount("imageCount"),
+            ocrImageCount = optCount("ocrImageCount"),
+        )
+        require(metrics.isValid()) { "结构计数不合法" }
+        return metrics
     }
 
     fun legacy(id: String, csv: String, metadata: String): StoredDataset {

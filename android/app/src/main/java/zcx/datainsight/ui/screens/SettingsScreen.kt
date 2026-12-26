@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,13 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -46,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +70,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import zcx.datainsight.ui.AppIcons
+import zcx.datainsight.ui.LocalAppWindowSize
 import zcx.datainsight.AppUiState
 import zcx.datainsight.BuildConfig
 import zcx.datainsight.platform.InProcessCatalog
@@ -132,6 +129,7 @@ data class SettingsActions(
     val onClearModelKey: (String) -> Unit = {},
     val onTestModelAccess: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     val onFetchModelList: (String, String, String) -> Unit = { _, _, _ -> },
+    val onFetchOfficialModels: (String, String) -> Unit = { _, _ -> },
     val onDeleteKeyProfile: (String) -> Unit = {},
     val onEditKeyProfile: (String) -> Unit = {},
     val onSetAmooEnabled: (Boolean) -> Unit = {},
@@ -151,6 +149,8 @@ data class SettingsActions(
     val onBuildBackup: (String, (String?, String?) -> Unit) -> Unit = { _, done -> done(null, "备份功能未接线") },
     /** 从备份文本恢复（报告历史 + 本机会话）。 */
     val onRestoreBackup: (String, String, (String?, String?) -> Unit) -> Unit = { _, _, done -> done(null, "恢复功能未接线") },
+    /** 崩溃/核心指标 opt-in 开关（默认关闭）。 */
+    val onSetTelemetryOptIn: (Boolean) -> Unit = {},
 )
 
 /** API Key 那一栏的六件动作（与 [SettingsActions] 同名同签名，便于原样转发）。 */
@@ -160,6 +160,7 @@ data class ApiKeyActions(
     val onClearModelKey: (String) -> Unit = {},
     val onTestModelAccess: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     val onFetchModelList: (String, String, String) -> Unit = { _, _, _ -> },
+    val onFetchOfficialModels: (String, String) -> Unit = { _, _ -> },
     val onDeleteKeyProfile: (String) -> Unit = {},
     val onEditKeyProfile: (String) -> Unit = {},
 )
@@ -169,11 +170,46 @@ fun SettingsScreen(
     state: AppUiState,
     actions: SettingsActions = SettingsActions(),
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    telemetryOptIn: Boolean = false,
 ) {
     /* 13 个回调按"这一页能做的事"收成一件；四张卡各自只取自己要的那几件（批 S5-19 段搬件）。
      * 不写成一整行解构：规则对"单条解构条目 >5"另有一条，逐条取不会把一条债换成另一条。 */
     /* 批 CT-1-f：引擎运行面已退役，这一页的读数与动作全部由本机供给，
      * 不再有任何"等引擎就绪"的闸（2026-11-12 设备现场立案的那两颗禁用键从此永久可用）。 */
+    /* V3 自适应：Expanded（≥840dp）拆成左右两栏（本机/外观/备份/通知 | 模型/遥测/诊断/能力），
+     * 中窄屏仍保持单列 LazyColumn，原有滚动锚点与设备走查路径不变。 */
+    if (LocalAppWindowSize.current.isExpandedWidth) {
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                StorageCard(state)
+                AppearanceCard(themeMode, actions)
+                BackupCard(actions)
+                NotificationPermissionCard()
+            }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ModelsEntryCard(actions)
+                TelemetryCard(telemetryOptIn, actions)
+                DiagnosticsCard(state, actions)
+                CapabilitiesCard(state)
+            }
+        }
+        return
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -184,6 +220,7 @@ fun SettingsScreen(
         item { BackupCard(actions) }
         item { NotificationPermissionCard() }
         item { ModelsEntryCard(actions) }
+        item { TelemetryCard(telemetryOptIn, actions) }
         item { DiagnosticsCard(state, actions) }
         item { CapabilitiesCard(state) }
 
@@ -199,6 +236,7 @@ private fun AppearanceCard(themeMode: ThemeMode, actions: SettingsActions) {
         SectionUi(
             title = "外观",
             tone = SectionTone.SYSTEM,
+            icon = AppIcons.Tune,
             subtitle = "选择浅色、深色或跟随系统；立即生效并记住",
         ),
     ) {
@@ -217,6 +255,35 @@ private fun AppearanceCard(themeMode: ThemeMode, actions: SettingsActions) {
 }
 
 @Composable
+private fun TelemetryCard(optIn: Boolean, actions: SettingsActions) {
+    SectionCard(
+        SectionUi(
+            title = "崩溃与诊断上报",
+            tone = SectionTone.SYSTEM,
+            icon = AppIcons.Monitoring,
+            subtitle = "默认关闭；开启后只把脱敏后的崩溃/核心事件排进本机队列，端点未配置前不联网",
+        ),
+    ) {
+        SwitchRow(
+            checked = optIn,
+            onCheckedChange = actions.onSetTelemetryOptIn,
+            title = "允许收集匿名崩溃与核心指标",
+            summary = if (optIn) {
+                "已开启：仅本机暂存脱敏事件；关闭会清空待发队列"
+            } else {
+                "默认关闭：不记录上报事件"
+            },
+        )
+        Text(
+            "事件只含事件类型、版本、SDK、耗时与脱敏后的异常栈；不含数据集、提示词、回答或凭据。" +
+                "上报端点后续配置，关闭后不采集且立即清空待发队列。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun BackupCard(actions: SettingsActions) {
     var passphrase by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
@@ -229,6 +296,7 @@ private fun BackupCard(actions: SettingsActions) {
         SectionUi(
             title = "备份与恢复",
             tone = SectionTone.DATA,
+            icon = AppIcons.Backup,
             subtitle = "报告历史与本机会话；可选口令加密，不包含模型凭据",
         ),
     ) {
@@ -380,6 +448,7 @@ private fun ModelsEntryCard(actions: SettingsActions) {
         SectionUi(
         title = "模型与接入",
         tone = SectionTone.MODEL,
+        icon = AppIcons.AutoAwesome,
         subtitle = "服务商 API、Step Studio、AMOO 与本机模型统一在这一页",
         ),
     ) {
@@ -404,6 +473,7 @@ private fun StorageCard(state: AppUiState) {
         SectionUi(
         title = "存储",
         tone = SectionTone.DATA,
+        icon = AppIcons.Database,
         /* 副标题原来写「数据集只落在本机应用私有目录，不出设备」，而下面第一行就是
          * 「数据集落在本机私有目录 · 已用 N / M 份」——同一件事在一张卡里说了两遍。
          * 这里改成说这句话**不说的那一半**：换机会怎样。 */
@@ -445,6 +515,7 @@ private fun NotificationPermissionCard() {
         SectionUi(
         title = "通知权限",
         tone = SectionTone.SYSTEM,
+        icon = AppIcons.Notifications,
         subtitle = "报告完成时发一条本机通知；拒绝后系统会静默拦下",
         trailing = {
             StatusPill(
@@ -493,6 +564,7 @@ internal fun ModelAccessCard(state: AppUiState, actions: SettingsActions) {
         SectionUi(
         title = "模型接入",
         tone = SectionTone.MODEL,
+        icon = AppIcons.SmartToy,
         subtitle = "配置 API 服务商、Step Studio、AMOO 或本机模型；分析页自动列出已就绪后端供选择",
         trailing = {
             StatusPill(
@@ -525,6 +597,7 @@ internal fun ModelAccessCard(state: AppUiState, actions: SettingsActions) {
                                 onClearModelKey = actions.onClearModelKey,
                                 onTestModelAccess = actions.onTestModelAccess,
                                 onFetchModelList = actions.onFetchModelList,
+                                onFetchOfficialModels = actions.onFetchOfficialModels,
                                 onDeleteKeyProfile = actions.onDeleteKeyProfile,
                                 onEditKeyProfile = actions.onEditKeyProfile,
                             ),
@@ -553,6 +626,7 @@ private fun DiagnosticsCard(state: AppUiState, actions: SettingsActions) {
         SectionUi(
         title = "诊断包与识别原图",
         tone = SectionTone.SYSTEM,
+        icon = AppIcons.Description,
         subtitle = "两份都只留在本机：诊断包先脱敏再落盘，识别原图可随时清除",
         ),
     ) {
@@ -631,6 +705,7 @@ private fun CapabilitiesCard(state: AppUiState) {
         SectionUi(
         title = InProcessCatalog.title(origin),
         tone = SectionTone.SYSTEM,
+        icon = AppIcons.AccountTree,
         subtitle = InProcessCatalog.subtitle(origin),
         collapsible = true,
         expandedByDefault = false,
@@ -687,7 +762,7 @@ private fun SourceRow(title: String, summary: String, tone: Tone, open: Boolean,
         }
         StatusPill(text = if (tone == Tone.SUCCESS) "就绪" else "待配", tone = tone)
         Icon(
-            imageVector = if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            imageVector = if (open) AppIcons.ExpandLess else AppIcons.ExpandMore,
             contentDescription = if (open) "收起$title" else "展开$title",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -798,68 +873,174 @@ private fun AccessSummaryRow(state: AppUiState, onOpenPicker: () -> Unit) {
 @Composable
 private fun ProviderPickerDialog(state: AppUiState, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var expandedVendor by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    val searching = query.trim().isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("选择服务商") },
         text = {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                for (group in ProviderGroup.entries) {
-                    val byVendor = linkedMapOf<String, MutableList<ModelProvider>>()
-                    ProviderCatalog.providers.forEach { provider ->
-                        if (provider.group == group) byVendor.getOrPut(provider.vendor) { mutableListOf() } += provider
-                    }
-                    val vendors = byVendor.map { (vendor, items) -> vendor to items }
-                    if (vendors.isEmpty()) continue
-                    Text(
-                        group.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                ProviderSearchField(query = query, onChange = { query = it })
+                if (searching) {
+                    ProviderSearchResults(query = query, state = state, onPick = onPick)
+                } else {
+                    ProviderGroupedList(
+                        state = state,
+                        expandedVendor = expandedVendor,
+                        onToggleVendor = { vendor ->
+                            expandedVendor = if (expandedVendor == vendor) null else vendor
+                        },
+                        onPick = onPick,
                     )
-                    for ((vendor, items) in vendors) {
-                        if (items.size == 1) {
-                            ProviderPickRow(provider = items[0], state = state, onPick = onPick, indent = false)
-                        } else {
-                            val expanded = expandedVendor == vendor
-                            val configuredCount = items.count { p -> state.keyProfiles.any { it.id == p.id } }
-                            TextButton(
-                                onClick = { expandedVendor = if (expanded) null else vendor },
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            ) {
-                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-                                    Text(
-                                        vendor,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        "${items.size} 种接入 · " + items.map { it.billing.short }.distinct().joinToString(" / ") +
-                                            if (configuredCount > 0) " · 已配 $configuredCount" else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Text(if (expanded) "收起" else "选择", style = MaterialTheme.typography.labelSmall)
-                            }
-                            if (expanded) {
-                                for (provider in items) {
-                                    ProviderPickRow(provider = provider, state = state, onPick = onPick, indent = true)
-                                }
-                            }
-                        }
-                    }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+}
+
+@Composable
+private fun ProviderSearchField(query: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        label = { Text("搜索服务商（名称 / 厂商 / 默认模型 / 地址）") },
+        singleLine = true,
+        leadingIcon = { Icon(AppIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(AppIcons.Close, contentDescription = "清空服务商搜索", modifier = Modifier.size(18.dp))
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun ProviderSearchResults(query: String, state: AppUiState, onPick: (String) -> Unit) {
+    val matches = mutableListOf<ModelProvider>()
+    ProviderCatalog.providers.forEach { provider ->
+        if (providerMatchesQuery(provider, query)) matches += provider
+    }
+    if (matches.isEmpty()) {
+        Text(
+            "没有匹配的服务商；换个关键词，或清空搜索看全部。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(12.dp),
+        )
+        return
+    }
+    for (provider in matches) {
+        ProviderPickRow(provider = provider, state = state, onPick = onPick, indent = false)
+    }
+}
+
+@Composable
+private fun ProviderGroupedList(
+    state: AppUiState,
+    expandedVendor: String?,
+    onToggleVendor: (String) -> Unit,
+    onPick: (String) -> Unit,
+) {
+    for (group in ProviderGroup.entries) {
+        val vendors = ProviderCatalog.vendorsOf(group)
+        if (vendors.isNotEmpty()) {
+            ProviderGroupSection(
+                group = group,
+                vendors = vendors,
+                state = state,
+                expandedVendor = expandedVendor,
+                onToggleVendor = onToggleVendor,
+                onPick = onPick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderGroupSection(
+    group: ProviderGroup,
+    vendors: List<Pair<String, List<ModelProvider>>>,
+    state: AppUiState,
+    expandedVendor: String?,
+    onToggleVendor: (String) -> Unit,
+    onPick: (String) -> Unit,
+) {
+    Text(
+        group.label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+    )
+    for ((vendor, items) in vendors) {
+        if (items.size == 1) {
+            ProviderPickRow(provider = items[0], state = state, onPick = onPick, indent = false)
+        } else {
+            ProviderVendorRow(
+                vendor = vendor,
+                items = items,
+                state = state,
+                expanded = expandedVendor == vendor,
+                onToggle = { onToggleVendor(vendor) },
+                onPick = onPick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderVendorRow(
+    vendor: String,
+    items: List<ModelProvider>,
+    state: AppUiState,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val configuredCount = items.count { p -> state.keyProfiles.any { it.id == p.id } }
+    TextButton(
+        onClick = onToggle,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+            Text(vendor, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${items.size} 种接入 · " + items.map { it.billing.short }.distinct().joinToString(" / ") +
+                    if (configuredCount > 0) " · 已配 $configuredCount" else "",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(if (expanded) "收起" else "选择", style = MaterialTheme.typography.labelSmall)
+    }
+    if (expanded) {
+        for (provider in items) {
+            ProviderPickRow(provider = provider, state = state, onPick = onPick, indent = true)
+        }
+    }
+}
+
+/** 服务商搜索的纯判定：名称、厂商、id、默认模型、地址与说明都算命中。 */
+internal fun providerMatchesQuery(provider: ModelProvider, query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return true
+    return listOf(
+        provider.label,
+        provider.vendor,
+        provider.id,
+        provider.defaultModel,
+        provider.baseUrl,
+        provider.note.orEmpty(),
+    ).any { it.lowercase().contains(q) }
 }
 
 /** 一行接入：名称 + 计费徽标 + 默认地址 + 已配置状态；厂商行展开后的子行缩进。 */
@@ -973,7 +1154,7 @@ private fun KeyProfilesSection(
                                 "${profile.model.ifBlank { "模型名未填" }} · " +
                                     when {
                                         provider?.requiresKey == false -> "无需 Key"
-                                        keyState?.ready == true -> "Key 已配置"
+                                        keyState?.ready == true -> keyState.status.ifBlank { "Key 已配置" }
                                         else -> "未配 Key"
                                     },
                                 style = MaterialTheme.typography.labelSmall,
@@ -983,11 +1164,11 @@ private fun KeyProfilesSection(
                             )
                         }
                         IconButton(onClick = { onEdit(profile.id) }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "编辑 ${KeyProfiles.labelOf(profile)}")
+                            Icon(AppIcons.Edit, contentDescription = "编辑 ${KeyProfiles.labelOf(profile)}")
                         }
                         IconButton(onClick = { onAskDelete(profile) }) {
                             Icon(
-                                Icons.Filled.Delete,
+                                AppIcons.Delete,
                                 contentDescription = "删除 ${KeyProfiles.labelOf(profile)}",
                                 tint = MaterialTheme.colorScheme.error,
                             )
@@ -997,7 +1178,7 @@ private fun KeyProfilesSection(
             }
         }
         OutlinedButton(onClick = { onEdit("") }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 4.dp))
+            Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.padding(end = 4.dp))
             Text("新增自定义接入")
         }
     }
@@ -1138,7 +1319,7 @@ private fun WhitelistToggle() {
         contentPadding = PaddingValues(0.dp),
     ) {
         Icon(
-            imageVector = if (whitelistOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            imageVector = if (whitelistOpen) AppIcons.ExpandLess else AppIcons.ExpandMore,
             contentDescription = null,
             modifier = Modifier.padding(end = 4.dp),
         )

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,12 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +44,9 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import zcx.datainsight.ui.AppDoodle
+import zcx.datainsight.ui.AppIcons
+import zcx.datainsight.ui.DoodleIllustration
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.AgentReport
 import zcx.datainsight.platform.AnalysisOptions
@@ -446,11 +444,23 @@ private fun ReportHistoryList(
     ) {
         if (entries.isEmpty()) {
             item {
-                Text(
-                    if (loaded) "还没有归档的报告：每轮成功的分析会自动存一份。" else "正在读取本机报告归档…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (loaded) {
+                        DoodleIllustration(
+                            doodle = AppDoodle.ReadingSide,
+                            modifier = Modifier.fillMaxWidth().height(112.dp),
+                        )
+                    }
+                    Text(
+                        if (loaded) "还没有归档的报告：每轮成功的分析会自动存一份。" else "正在读取本机报告归档…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (entries.size >= ReportArchive.WarningThreshold) {
@@ -598,15 +608,15 @@ private fun SessionRow(session: SessionSummary, datasetName: String?, pendingDel
                             CardActionsMenu(
                                 label = "${session.title.ifBlank { session.id }}的更多动作",
                                 actions = listOf(
-                                    CardAction("重命名", Icons.Filled.Edit, onClick = { actions.onRename(session) }),
+                                    CardAction("重命名", AppIcons.Edit, onClick = { actions.onRename(session) }),
                                     CardAction(
                                         text = if (session.archived) "取消归档" else "归档",
-                                        icon = Icons.Filled.Archive,
+                                        icon = AppIcons.Archive,
                                         onClick = { actions.onArchive(session.id, !session.archived) },
                                     ),
                                     CardAction(
                                         text = "删除",
-                                        icon = Icons.Filled.Delete,
+                                        icon = AppIcons.Delete,
                                         onClick = { actions.onAskDelete(session.id) },
                                         danger = true,
                                     ),
@@ -671,11 +681,23 @@ internal fun SessionsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else if (shown.isEmpty()) {
-                    Text(
-                        if (visibleSessions.isEmpty()) "还没有可显示的会话：完成一次分析后，这里会保留报告与追问记录。" else "没有匹配的会话。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (visibleSessions.isEmpty()) {
+                            DoodleIllustration(
+                                doodle = AppDoodle.Coffee,
+                                modifier = Modifier.fillMaxWidth().height(100.dp),
+                            )
+                        }
+                        Text(
+                            if (visibleSessions.isEmpty()) "还没有可显示的会话：完成一次分析后，这里会保留报告与追问记录。" else "没有匹配的会话。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 error?.let { NoteBanner(it) }
                 val rowActions = SessionRowActions(

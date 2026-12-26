@@ -2870,6 +2870,7 @@ export const PARSE_TARGETS = [
   'audit-apk.mjs',
   'supply-chain-audit.mjs',
   'slsa-provenance.mjs',
+  'release-verify.mjs',
   'coverage-check.mjs',
   'web-cwv-probe.mjs',
   'crlf-probe.mjs',

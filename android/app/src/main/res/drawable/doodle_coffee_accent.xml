@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Open Doodles (CC0) 空态插画：240dp 展示尺寸是刻意选择；坐标已取整以控制字符串长度，静态图只绘制少量实例，故忽略矢量尺寸/长路径提示。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="VectorRaster,VectorPath"
+    android:width="240dp"
+    android:height="180dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="768">
+    <group android:translateX="0" android:translateY="0">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M 285,455 C 290,452,299,440,304,438 C 316,432,365,420,367,420 C 369,419,385,415,394,413 C 416,408,494,373,515,364 C 518,371,539,402,536,405 C 523,415,501,428,487,435 C 476,441,464,446,451,450 C 437,455,428,460,414,464 C 400,469,416,483,424,486 C 431,490,444,491,452,494 C 437,516,426,543,423,569 C 423,576,418,582,410,580 C 406,579,368,574,362,572 C 321,563,248,514,267,464 C 271,466,281,458,285,455 Z"/>
+    </group>
+</vector>

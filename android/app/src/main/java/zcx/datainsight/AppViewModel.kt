@@ -72,9 +72,12 @@ import zcx.datainsight.platform.agent.AnalysisPaths
 import zcx.datainsight.platform.agent.ModelUsageLedger
 import zcx.datainsight.platform.agent.UsageReport
 import zcx.datainsight.platform.ReportBackup
+import zcx.datainsight.platform.Telemetry
+import zcx.datainsight.platform.TelemetryPolicy
 import com.stragent.core.dataset.summarize
 import zcx.datainsight.platform.agent.CancellableLlmClient
 import zcx.datainsight.platform.agent.CatalogOutcome
+import zcx.datainsight.platform.dataset.DatasetMetrics
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
 import zcx.datainsight.platform.agent.ChannelReadiness
@@ -270,6 +273,15 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     fun setThemeMode(mode: zcx.datainsight.platform.ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
         themeMode.value = mode
+    }
+
+    /** 崩溃/核心指标上报：默认关闭；用户显式打开后才把脱敏事件排进本机队列。 */
+    val telemetryOptIn: MutableStateFlow<Boolean> =
+        MutableStateFlow(TelemetryPolicy.parseStored(prefs.getString(TelemetryPolicy.KEY_OPT_IN, null)))
+
+    fun setTelemetryOptIn(enabled: Boolean) {
+        Telemetry.setOptIn(getApplication(), enabled)
+        telemetryOptIn.value = enabled
     }
 
     /**
@@ -494,11 +506,19 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
 
     override fun migrateOnce(): MigrationReport = ensureMigrated()
 
-    override suspend fun runImport(name: String, payload: String, prose: Boolean): ImportResult =
-        executeImport(name, payload, prose)
+    override suspend fun runImport(
+        name: String,
+        payload: String,
+        prose: Boolean,
+        metrics: DatasetMetrics,
+    ): ImportResult = executeImport(name, payload, prose, metrics)
 
-    override suspend fun runImportMixed(name: String, csv: String, proseText: String): ImportResult =
-        executeImportMixed(name, csv, proseText)
+    override suspend fun runImportMixed(
+        name: String,
+        csv: String,
+        proseText: String,
+        metrics: DatasetMetrics,
+    ): ImportResult = executeImportMixed(name, csv, proseText, metrics)
 
     override suspend fun deleteDatasetNow(datasetId: String): Boolean = this.executeDelete(datasetId)
 
@@ -533,11 +553,19 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     override fun markActionFailed(start: ActionExecutionStart.Approved, cause: Throwable) =
         actions.markActionFailed(start, cause)
 
-    suspend fun executeImport(name: String, payload: String, prose: Boolean = false): ImportResult =
-        actions.executeImport(name, payload, prose)
+    suspend fun executeImport(
+        name: String,
+        payload: String,
+        prose: Boolean = false,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult = actions.executeImport(name, payload, prose, metrics)
 
-    suspend fun executeImportMixed(name: String, csv: String, proseText: String): ImportResult =
-        actions.executeImportMixed(name, csv, proseText)
+    suspend fun executeImportMixed(
+        name: String,
+        csv: String,
+        proseText: String,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult = actions.executeImportMixed(name, csv, proseText, metrics)
 
     override suspend fun executeExportBuild(
         target: DataActionTarget,

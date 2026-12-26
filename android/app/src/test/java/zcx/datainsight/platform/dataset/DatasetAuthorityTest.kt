@@ -139,4 +139,17 @@ class DatasetAuthorityTest {
         assertNull("权威里读不到它", sandbox.load(id))
         assertTrue("没点名的遗留件照常搬", NodeDatasetMigration.migrate(nodeDir, sandbox, sandboxDir).skipped.contains(id))
     }
+
+    @Test
+    fun `摘要原样带出结构计数`() {
+        val entry = DatasetEntry(
+            "ds_0123456789ab", "方案.docx", 42L, rows = 26, columns = 4,
+            proseChars = 120, metrics = DatasetMetrics(18, 74, 32),
+        )
+        val summary = DatasetAuthority.summary(entry, DatasetSource("docx", "方案.docx"))
+        assertEquals(18, summary.tableCount)
+        assertEquals(74, summary.imageCount)
+        assertEquals(32, summary.ocrImageCount)
+        assertEquals(0, DatasetAuthority.summary(entry(id = "ds_ffffffffffff"), null).tableCount)
+    }
 }

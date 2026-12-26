@@ -574,6 +574,12 @@ data class DatasetSummary(
     val sourceName: String = "",
     /** T1b：正文记录的字数；0 = 表格记录。界面据此分流到文本阅读页，不靠"0 行"猜。 */
     val proseChars: Int = 0,
+    /** 源文件里的表格张数（上传文件时有值；旧记录/粘贴为 0 → 界面回退旧口径）。 */
+    val tableCount: Int = 0,
+    /** 源文件里的图片张数（光栅 + 矢量）；0 = 无图片或旧记录。 */
+    val imageCount: Int = 0,
+    /** 交给 OCR 的图片张数（光栅图，受上限约束）。 */
+    val ocrImageCount: Int = 0,
 ) {
     val contentKind: DatasetContentKind
         get() = when {

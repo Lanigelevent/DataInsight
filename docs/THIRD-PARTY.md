@@ -6,9 +6,9 @@
 > **权威范围**：本项目引用的全部公开项目、引用部分与仓库地址（唯一清单）。
 > **不是权威**：Android 依赖版本以 `android/gradle/libs.versions.toml` 为准；Web 依赖以 `web/package.json` 与 lock 为准；许可证全文以各上游仓库为准。
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
-> **复核期限**：2026-12-31（常用层 30 天；到期只提醒不阻断）
+> **复核期限**：2027-01-25（常用层 30 天；到期只提醒不阻断）
 > **主导模式**：参考
-> **上次复核**：2026-12-21
+> **上次复核**：2026-12-26
 > **维护规则**：新增/升级依赖或引入上游代码、语料时同批更新本表；移除时删行，不留死行。
 
 ## 1. 直接依赖与运行时依赖
@@ -16,6 +16,7 @@
 | 公开项目 | 仓库地址 | 引用类型 | 引用部分 | 本项目位置/用途 | 许可证 | 依据 |
 |---|---|---|---|---|---|---|
 | AndroidX（Compose BOM/UI/material3、Activity、Navigation、Lifecycle、core-ktx） | https://developer.android.com/jetpack/androidx | 直接依赖 | Compose UI、导航、生命周期 | 原生应用 | Apache-2.0 | libs.versions.toml；android/app/build.gradle |
+| AndroidX Window（`window-core` 1.5.0） | https://developer.android.com/jetpack/androidx/releases/window | 直接依赖 | 官方 `WindowSizeClass` 自适应断点（600/840/1200dp） | `android/app/src/main/java/zcx/datainsight/ui/AppWindow.kt` | Apache-2.0 | `libs.versions.toml`；`android/app/build.gradle`；版本 1.5.0 本机 Gradle 缓存已有，离线可构建；未引 `material3-adaptive` |
 | CameraX（core/camera2/lifecycle/view） | https://developer.android.com/media/camera/camerax | 直接依赖 | 拍纸面表格 → OCR 预览链 | 原生应用 | Apache-2.0 | libs.versions.toml |
 | OkHttp + mockwebserver3 | https://github.com/square/okhttp | 直接依赖 | HTTP/SSE/WebSocket；mock 仅测试 | 网络层 | Apache-2.0 | libs.versions.toml |
 | JUnit4 / JSON-java / Robolectric / androidx.test / benchmark / Compose UI Test | https://github.com/junit-team/junit4 | 直接依赖（测试） | JVM 单测、渲染测试、设备测试、宏基准 | 测试（不进 APK） | EPL-1.0 / JSON License / Apache-2.0 | libs.versions.toml；build.gradle |
@@ -40,6 +41,8 @@
 | str-agent（同族第一方上游） | https://github.com/Lanigelevent/str-agent | 代码·数据 | `com.stragent.core.*`（csv/dataset/brief/report/ai/ports/review/interaction）与 `com.stragent.agent.plugin.*`；组合构建消费上游核心与插件 | `android/build/upstream-pin-context-v4`；base `c839043…`（str-agent 1.4.2）+ 十二枚 DataInsight 补丁，pin `705668d…`；补丁重建后生产文件与 v3 最终内容逐字一致 | Apache-2.0 | android/settings.gradle；upstream-pin.json；prepare-context-pin.mjs；android/patches/str-agent-*.patch |
 | AOSP Android SDK / Build Tools | https://android.googlesource.com/platform/build/ | 运行时 | `android.jar`、资源编译、APK 打包、adb | 构建与设备轮 | Apache-2.0 | open-source-tracking:181；build-apk.ps1 |
 | Google ML Kit 文字识别（专有） | https://developers.google.com/ml-kit | 运行时 | text-recognition 16.0.1（捆绑模型） | 端侧 OCR（不计入开源表） | ML Kit 条款 | libs.versions.toml；open-source-tracking:188 |
+| Material Symbols Rounded（Google Fonts） | https://fonts.google.com/icons | 素材·矢量图标 | 2026-12-26 从 `fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/<name>/default/24px.svg` 按需下载 77 枚单路径 SVG，归一化为 Compose `ImageVector`；不打包图标字体/整库 | `android/app/src/main/java/zcx/datainsight/ui/AppIcons.kt`（全站图标单点映射；20/24dp 尺寸由调用方 token 控制） | Apache-2.0（上游许可：https://github.com/google/material-design-icons/blob/master/LICENSE） | 2026-12-26 视觉设计调研 D2；图标名清单见 `AppIcons.kt` |
+| Open Doodles（Pablo Stanley） | https://www.opendoodles.com/ | 素材·空态插画 | 2026-12-26 从官方 AWS 资产下载 4 张 SVG（`reading-side` / `unboxing` / `clumsy` / `coffee`），按墨线层+强调色层转为 8 个 Android VectorDrawable；坐标取整到整数视口单位（1024×768）以控制资源字符串长度 | `android/app/src/main/res/drawable/doodle_*.xml`、`ui/Doodles.kt`、`EmptyState` / 引导页 / 用量空态 / 报告历史空态 / 会话历史空态 | CC0-1.0（无需署名；仍在本表登记来源与日期） | 2026-12-26 视觉设计调研 D3；`records/visual-design-execution-2026-12-26.md` |
 
 `web/` 依赖闭包已于 2026-12-21 按 `web/package-lock.json` 逐项盘点：**251 个包**（MIT 207 / ISC 19 / Apache-2.0 13 / BSD 系 8 / 其他 3 / 无 license 字段 1），无强制 copyleft；完整清单见 `records/evidence/web-deps-2026-12-21/package-licenses.json`，审计记录见 `records/web-deps-audit-2026-12-21.md`。唯一无 license 字段的是 dev-only 私有 tarball `stepai-vite-config@0.1.0`（**2026-12-25 用户决定替换为自建配置**：`web/vite.config.ts` 改用 vite 自身 `defineConfig`，该依赖已从 `package.json`/`package-lock.json` 移除；现 241 包、无 license 字段 0 项（2026-12-25 xlsx 升级后 npm 包数 241）；自建配置在仓库内随源码审计）。完整 canonical 地址与历史记录见 `records/archive-2026-12-03-doc-restructure/07-tasks/open-source-tracking.md`。
 
@@ -48,7 +51,8 @@
 - shudu（冻结 Web 前身）：仅作历史参考，代码未接入。
 - Plutrol / AMOO（`com.stepos.ailauncher`）：仅参考版本口径与系统无障碍通道，代码未接入。
 - MNN-LLM / ExecuTorch / llama.cpp：仅在“候选运行时”评估表中出现，未接入。
-- 外部评测可选工具（不入 APK、不是运行时依赖）：promptfoo 0.128.0（MIT，https://github.com/promptfoo/promptfoo，`evals/promptfoo/` 接线；真实模型需外部 Base URL/Key/Model）；garak 0.18.0（依赖/安装边界见 `records/decision-round-2026-12-26.md`，真实扫描需外部模型端点）。
+- 审计/设计参考（不入 APK、不是运行时依赖）：Material Color Utilities 0.3.0（Apache-2.0，https://github.com/material-foundation/material-color-utilities，仅用于以 `#005BBB` 生成对照色板并落盘 `records/evidence/visual-design-2026-12-26/theme-builder-audit.json`；未进入 Gradle/npm 依赖）；Material Theme Builder / Material 3 Expressive 指南（仅参考规范，不复制品牌资产）。
+- 外部评测可选工具（不入 APK、不是运行时依赖）：promptfoo 0.128.0（MIT，https://github.com/promptfoo/promptfoo，`evals/promptfoo/` 接线；`evals/run-offline.mjs` 以 mock 跑 smoke/redteam/promptfooconfig 三套配置；真实模型需外部 Base URL/Key/Model）；garak 0.18.0（依赖/安装边界见 `records/decision-round-2026-12-26.md` 与 `evals/garak/README.md`，真实扫描需外部模型端点）。
 
 ## 4. ⚠ 待确认
 

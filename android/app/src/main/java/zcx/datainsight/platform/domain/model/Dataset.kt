@@ -10,6 +10,9 @@ data class Dataset(
     val format: String = "",
     val sourceName: String = "",
     val proseChars: Int = 0,
+    val tableCount: Int = 0,
+    val imageCount: Int = 0,
+    val ocrImageCount: Int = 0,
 ) {
     val shape: DatasetShape
         get() = DatasetShape.of(this)

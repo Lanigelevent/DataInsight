@@ -32,9 +32,12 @@ import zcx.datainsight.platform.agent.AnalysisPaths
 import zcx.datainsight.platform.agent.FilePrefsStore
 import zcx.datainsight.platform.agent.InProcessAgents
 import zcx.datainsight.platform.dataset.DatasetAuthority
+import zcx.datainsight.platform.dataset.DatasetMetrics
+import zcx.datainsight.platform.dataset.DocxDocument
 import zcx.datainsight.platform.dataset.DatasetProblem
 import zcx.datainsight.platform.dataset.DatasetSandbox
 import zcx.datainsight.platform.ocr.DocxImageOcr
+import zcx.datainsight.platform.ocr.DocxOcrResult
 import zcx.datainsight.platform.dataset.ImportDecision
 import zcx.datainsight.platform.dataset.ImportResult
 import zcx.datainsight.platform.dataset.ImportWording
@@ -55,8 +58,18 @@ internal interface DatasetHost {
     val sampleFlow: SampleFlowCoordinator
     val loadDatasetsUseCase: LoadDatasetsUseCase
     fun migrateOnce(): MigrationReport
-    suspend fun runImport(name: String, payload: String, prose: Boolean = false): ImportResult
-    suspend fun runImportMixed(name: String, csv: String, proseText: String): ImportResult
+    suspend fun runImport(
+        name: String,
+        payload: String,
+        prose: Boolean = false,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult
+    suspend fun runImportMixed(
+        name: String,
+        csv: String,
+        proseText: String,
+        metrics: DatasetMetrics = DatasetMetrics(),
+    ): ImportResult
     suspend fun deleteDatasetNow(datasetId: String): Boolean
     fun selectDataset(datasetId: String)
     fun selectAgent(agentId: String)
@@ -191,6 +204,9 @@ fun loadDatasets(query: String) {
                             format = entry.format,
                             sourceName = entry.sourceName,
                             proseChars = entry.proseChars,
+                            tableCount = entry.tableCount,
+                            imageCount = entry.imageCount,
+                            ocrImageCount = entry.ocrImageCount,
                         )
                     },
                     dataProblems = summaries.problems.map { DatasetProblem(it.file, it.reason) },
@@ -618,15 +634,16 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
                             val table = payload.table
                             val csv = StrictDatasetCsv.encode(table.columns, table.rows)
                             val name = copied.name
+                            val metrics = fileMetrics(name, sourceBytes, tableFile = true, ocr = null)
                             val imported = withContext(Dispatchers.IO) {
-                                host.runImport(name, csv)
+                                host.runImport(name, csv, metrics = metrics)
                             }
                             when (imported) {
                                 is ImportResult.Ok -> {
                                     sourceBytes?.let { bytes ->
                                         withContext(Dispatchers.IO) { sandbox.attachSource(imported.entry.id, copied.name, bytes) }
                                     }
-                                    notice = ImportWording.table(name, table)
+                                    notice = ImportWording.table(name, table, metrics)
                                 }
                                 is ImportResult.Rejected -> failure = reportRejected(name, imported.reason, "file")
                             }
@@ -635,22 +652,23 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
                             val prose = payload.prose
                             val name = copied.name
                             val baseText = prose.content.segments.joinToString("\n\n") { it.text }
-                            val (text, ocrNotice) = enrichDocxText(name, sourceBytes, baseText)
+                            val enriched = enrichDocxText(name, sourceBytes, baseText)
+                            val metrics = fileMetrics(name, sourceBytes, tableFile = false, ocr = enriched.ocr)
                             val imported = withContext(Dispatchers.IO) {
-                                host.runImport(name, text, prose = true)
+                                host.runImport(name, enriched.text, prose = true, metrics = metrics)
                             }
                             when (imported) {
                                 is ImportResult.Ok -> {
                                     sourceBytes?.let { bytes ->
                                         withContext(Dispatchers.IO) { sandbox.attachSource(imported.entry.id, copied.name, bytes) }
                                     }
-                                    val view = TextRecordView.of(imported.entry.id, name, text)
+                                    val view = TextRecordView.of(imported.entry.id, name, enriched.text)
                                     notice = ImportWording.prose(
                                         name = name,
                                         payload = payload,
-                                        text = text,
+                                        text = enriched.text,
                                         segmentCount = view.stats.segmentCount,
-                                    ) + ocrNotice
+                                    ) + enriched.notice
                                 }
                                 is ImportResult.Rejected -> failure = reportRejected(name, imported.reason, "file")
                             }
@@ -660,16 +678,23 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
                             val name = copied.name
                             val csv = StrictDatasetCsv.encode(payload.table.columns, payload.table.rows)
                             val baseText = payload.prose.content.segments.joinToString("\n\n") { it.text }
-                            val (text, ocrNotice) = enrichDocxText(name, sourceBytes, baseText)
+                            val enriched = enrichDocxText(name, sourceBytes, baseText)
+                            val metrics = fileMetrics(name, sourceBytes, tableFile = true, ocr = enriched.ocr)
                             val imported = withContext(Dispatchers.IO) {
-                                host.runImportMixed(name, csv, text)
+                                host.runImportMixed(name, csv, enriched.text, metrics = metrics)
                             }
                             when (imported) {
                                 is ImportResult.Ok -> {
                                     sourceBytes?.let { bytes ->
                                         withContext(Dispatchers.IO) { sandbox.attachSource(imported.entry.id, copied.name, bytes) }
                                     }
-                                    notice = ImportWording.mixed(name, payload.table, payload.prose) + ocrNotice
+                                    notice = ImportWording.mixed(
+                                        name = name,
+                                        table = payload.table,
+                                        prose = payload.prose,
+                                        metrics = metrics,
+                                        enrichedText = enriched.text,
+                                    ) + enriched.notice
                                 }
                                 is ImportResult.Rejected -> failure = reportRejected(name, imported.reason, "file")
                             }
@@ -750,10 +775,30 @@ fun importFile(uri: Uri, chinese: Boolean = true) {
             nextStep = "按提示修正材料后重新导入。",
         ).userMessage
 
-    private suspend fun enrichDocxText(name: String, bytes: ByteArray?, text: String): Pair<String, String> {
-        if (bytes == null || !name.endsWith(".docx", ignoreCase = true)) return text to ""
+    private data class EnrichedDocxText(val text: String, val notice: String, val ocr: DocxOcrResult?)
+
+    private suspend fun enrichDocxText(name: String, bytes: ByteArray?, text: String): EnrichedDocxText {
+        if (bytes == null || !name.endsWith(".docx", ignoreCase = true)) return EnrichedDocxText(text, "", null)
         val result = withContext(Dispatchers.IO) { DocxImageOcr.append(app, bytes, text) }
-        return result.text to result.notice()
+        return EnrichedDocxText(result.text, result.notice(), result)
+    }
+
+    /** DOCX 数源表数/图片数；其他上传文件按表格/正文给 1/0 张表。 */
+    private suspend fun fileMetrics(
+        name: String,
+        bytes: ByteArray?,
+        tableFile: Boolean,
+        ocr: DocxOcrResult?,
+    ): DatasetMetrics {
+        if (bytes != null && name.endsWith(".docx", ignoreCase = true)) {
+            val counts = withContext(Dispatchers.IO) { DocxDocument.counts(bytes) }
+            return DatasetMetrics(
+                tableCount = counts.tableCount,
+                imageCount = counts.imageCount,
+                ocrImageCount = ocr?.attempted ?: 0,
+            )
+        }
+        return DatasetMetrics(tableCount = if (tableFile) 1 else 0)
     }
 
 /** 收起文件导入的回执 / 失败提示。 */

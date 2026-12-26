@@ -267,6 +267,8 @@ fun AppViewModel.testModelConnection(profileId: String, baseUrl: String, model: 
 
 fun AppViewModel.fetchModelList(profileId: String, baseUrl: String, key: String) =
     access.fetchModelList(profileId, baseUrl, key)
+fun AppViewModel.fetchOfficialModels(profileId: String, baseUrl: String) =
+    access.fetchOfficialModels(profileId, baseUrl)
 fun AppViewModel.selectModel(id: String) = access.selectModel(id)
 fun AppViewModel.setAmooEnabled(enabled: Boolean) = access.setAmooEnabled(enabled)
 fun AppViewModel.loadCatalog() = datasets.loadCatalog()

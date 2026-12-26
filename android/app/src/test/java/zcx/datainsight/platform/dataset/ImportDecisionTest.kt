@@ -93,11 +93,11 @@ class ImportDecisionTest {
         val gbk = File("src/test/resources/import-matrix/import-gbk.csv").readBytes()
         val table = (ImportDecision.decide("import-gbk.csv", gbk).getOrThrow() as ImportDecision.Table).table
         assertEquals(
-            "已导入《import-gbk.csv》：2 行 × 2 列，格式 csv；1 条提示：文件按 gb18030 解码（不是 UTF-8）",
+            "已导入《import-gbk.csv》：表格 1 张，格式 csv；1 条提示：文件按 gb18030 解码（不是 UTF-8）",
             ImportWording.table("import-gbk.csv", table),
         )
         val plain = (ImportDecision.decide("data.csv", text.toByteArray()).getOrThrow() as ImportDecision.Table).table
-        assertEquals("已导入《data.csv》：2 行 × 2 列，格式 csv", ImportWording.table("data.csv", plain))
+        assertEquals("已导入《data.csv》：表格 1 张，格式 csv", ImportWording.table("data.csv", plain))
     }
 
     @Test

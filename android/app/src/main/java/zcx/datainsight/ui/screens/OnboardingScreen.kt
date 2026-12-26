@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package zcx.datainsight.ui.screens
 
 import androidx.compose.animation.AnimatedContent
@@ -27,10 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.ui.AppTheme
 import zcx.datainsight.ui.SectionTone
 import zcx.datainsight.ui.TintedCard
@@ -128,7 +129,12 @@ private fun WelcomePage(onNext: () -> Unit) {
                 color = MaterialTheme.colorScheme.onPrimary,
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
+        zcx.datainsight.ui.DoodleIllustration(
+            doodle = zcx.datainsight.ui.AppDoodle.ReadingSide,
+            modifier = Modifier.width(200.dp).height(150.dp),
+        )
+        Spacer(Modifier.height(12.dp))
         Text(
             "欢迎使用 DataInsight",
             style = MaterialTheme.typography.headlineSmall,
@@ -179,7 +185,7 @@ private fun InitPage(localReady: Boolean, onNext: () -> Unit) {
                 Text("✓", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         } else {
-            CircularProgressIndicator(modifier = Modifier.size(56.dp))
+            LoadingIndicator(modifier = Modifier.size(56.dp))
         }
         Spacer(Modifier.height(20.dp))
         Text(
@@ -249,7 +255,7 @@ private fun ReadyPage(onComplete: () -> Unit, onImportSample: () -> Unit) {
                 )
                 }
                 Icon(
-                    Icons.Filled.ChevronRight,
+                    AppIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
                 )
@@ -286,7 +292,7 @@ private fun ReadyPage(onComplete: () -> Unit, onImportSample: () -> Unit) {
                     )
                 }
                 Icon(
-                    Icons.Filled.ChevronRight,
+                    AppIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
                 )
