@@ -40,4 +40,18 @@ class SessionImportTest {
         // 重新打开目录仍能读到新导入的会话文件
         assertEquals(2, SessionRepository(dir).list(true).length())
     }
+
+    @Test
+    fun `写盘失败的导入不计入新增也不留在内存冒充已恢复`() {
+        val root = Files.createTempDirectory("session-import-blocked").toFile()
+        val blocked = File(root, "not-a-dir")
+        blocked.writeText("occupied")
+        val repo = SessionRepository(blocked)
+        val result = repo.importSnapshot(JSONArray().put(session("sess_cccccccccccc", "写不进去")))
+        assertEquals(0, result.added)
+        assertEquals(1, result.skipped)
+        assertEquals(null, repo.get("sess_cccccccccccc"))
+        assertEquals(false, repo.status().isNull("lastWriteError"))
+        assertEquals(0, SessionRepository(blocked).list(true).length())
+    }
 }

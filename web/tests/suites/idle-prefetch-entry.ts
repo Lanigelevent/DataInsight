@@ -79,7 +79,24 @@ say('\n== ② 单项预取失败不阻塞后续，清理后不再响应 ==')
   cleanup()
 }
 
-say('\n== ③ 卸载清理：监听撤销、待执行空闲回调取消 ==')
+say('\n== ③ 同步抛错也只跳过该项并继续后续预取 ==')
+{
+  const w = new FakeWindow()
+  const calls: string[] = []
+  const cleanup = installIdlePrefetch([
+    () => { calls.push('sync-throw'); throw new Error('sync boom') },
+    () => { calls.push('after'); return Promise.resolve() },
+  ], w as unknown as Window)
+  w.fire('wheel')
+  while (w.idleCallbacks.length > 0) {
+    w.idleCallbacks.shift()!()
+    await flush()
+  }
+  ok('同步抛错的 loader 不阻断后续预取', calls.join(',') === 'sync-throw,after', calls.join(','))
+  cleanup()
+}
+
+say('\n== ④ 卸载清理：监听撤销、待执行空闲回调取消 ==')
 {
   const w = new FakeWindow()
   const calls: string[] = []

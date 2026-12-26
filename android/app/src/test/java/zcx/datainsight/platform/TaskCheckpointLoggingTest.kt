@@ -55,6 +55,11 @@ class TaskCheckpointLoggingTest {
         assertTrue(afterError.contains("\"taskId\":\"LOG:2\""))
         assertTrue(afterError.contains("\"code\":\"STORAGE\""))
         assertTrue(TaskCheckpoints.find("LOG:2")?.status == TaskCheckpoint.STATUS_FAILED)
+
+        TaskCheckpoints.awaitIdleForTest()
+        val onDisk = TaskCheckpointStore(File(app.filesDir, "task-checkpoints"))
+        assertTrue("异步落盘后重读应为已完成", onDisk.load("LOG:1")?.status == TaskCheckpoint.STATUS_COMPLETED)
+        assertTrue("失败分支同样落盘", onDisk.load("LOG:2")?.status == TaskCheckpoint.STATUS_FAILED)
     }
 
     @Test

@@ -105,8 +105,8 @@ object ReportBackup {
     }
 
     fun mergeReports(current: List<ArchivedReport>, incoming: List<ArchivedReport>): Pair<List<ArchivedReport>, BackupImportOutcome> {
-        val existingIds = current.map { it.id }.toSet()
-        val newOnes = incoming.filter { it.id.isNotBlank() && it.id !in existingIds }
+        val seen = current.mapTo(HashSet()) { it.id }
+        val newOnes = incoming.filter { it.id.isNotBlank() && seen.add(it.id) }
         val merged = (current + newOnes).sortedByDescending { it.savedAt }
         val skipped = incoming.size - newOnes.size
         return merged to BackupImportOutcome(newOnes.size, skipped, 0, 0)

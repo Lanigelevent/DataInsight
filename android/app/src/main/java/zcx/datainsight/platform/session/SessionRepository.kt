@@ -185,7 +185,12 @@ class SessionRepository(
         val stamp = parsed.optLong("updatedAt", 0L).takeIf { it > 0 } ?: now()
         storage.cache[id] = parsed
         storage.updatedAt[id] = stamp
-        storage.write(id, parsed)
+        if (!storage.write(id, parsed)) {
+            // 写盘失败的会话不能留在内存里冒充"已恢复"；下次重启它也不会存在。
+            storage.cache.remove(id)
+            storage.updatedAt.remove(id)
+            return false
+        }
         return true
     }
 

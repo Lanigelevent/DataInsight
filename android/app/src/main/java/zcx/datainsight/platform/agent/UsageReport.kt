@@ -1,6 +1,8 @@
 package zcx.datainsight.platform.agent
 
 import java.io.File
+import java.math.BigDecimal
+import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -83,20 +85,47 @@ object UsageReport {
         val json = JSONObject(line)
         val at = json.optLong("at", -1L)
         if (at < 0) return null
-        val tokens = if (json.isNull("tokens")) null else json.optInt("tokens").takeIf { json.has("tokens") }
-        val ttft = if (json.isNull("ttft")) null else json.optLong("ttft").takeIf { json.has("ttft") }
+        val tokens = nonNegativeInt(json.opt("tokens"))
+        val ttft = nonNegativeLong(json.opt("ttft"))
         val code = if (json.isNull("code")) null else json.optString("code").takeIf { it.isNotEmpty() }
+        // 显式 null 不继承 optString 的运行时差异（有的实现给 ""，有的给 "null"）。
+        val channel = if (json.isNull("channel")) "" else json.optString("channel")
+        val provider = if (json.isNull("provider")) "" else json.optString("provider")
+        val model = (if (json.isNull("model")) "" else json.optString("model")).ifBlank { "未标注" }
         return UsageEntry(
             at = at,
-            channel = json.optString("channel"),
-            provider = json.optString("provider"),
-            model = json.optString("model").ifBlank { "未标注" },
+            channel = channel,
+            provider = provider,
+            model = model,
             ok = json.optBoolean("ok", false),
             code = code,
             tokens = tokens,
-            ms = json.optLong("ms", 0L).coerceAtLeast(0L),
-            ttft = ttft?.takeIf { it >= 0L },
+            ms = nonNegativeLong(json.opt("ms")) ?: 0L,
+            ttft = ttft,
         )
+    }
+
+    /** 非负整数字段：字符串/负数/小数/溢出都按未上报处理，不截断成另一个数。 */
+    private fun nonNegativeInt(value: Any?): Int? =
+        nonNegativeLong(value)?.takeIf { it <= Int.MAX_VALUE }?.toInt()
+
+    private fun nonNegativeLong(value: Any?): Long? {
+        val number = value as? Number ?: return null
+        if (number is Byte) return number.toLong().takeIf { it >= 0 }
+        if (number is Short) return number.toLong().takeIf { it >= 0 }
+        if (number is Int) return number.toLong().takeIf { it >= 0 }
+        if (number is Long) return number.takeIf { it >= 0 }
+        if (number is BigInteger) {
+            if (number.signum() < 0 || number.bitLength() > 63) return null
+            return number.toLong()
+        }
+        if (number is BigDecimal) {
+            return runCatching { number.longValueExact() }.getOrNull()?.takeIf { it >= 0 }
+        }
+        val double = number.toDouble()
+        if (!double.isFinite() || double < 0) return null
+        if (double > Long.MAX_VALUE.toDouble() || double != kotlin.math.floor(double)) return null
+        return double.toLong()
     }
 
     fun summarize(

@@ -299,6 +299,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val snapshot = ReportBackup.decode(text, passphrase)
+                    val repo = localServices.sessionRepository ?: error("本机会话存储未接线，备份未恢复")
                     var reportAdded = 0
                     var reportSkipped = 0
                     val persisted = reportHistoryStore.mutate { current ->
@@ -308,7 +309,6 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
                         pair.first
                     }
                     if (!persisted) error("报告历史写入失败，备份未恢复")
-                    val repo = localServices.sessionRepository ?: error("本机会话存储未接线，备份未恢复")
                     val outcome = repo.importSnapshot(JSONArray().apply { snapshot.sessions.forEach { put(it) } })
                     val refreshed = localServices.listSessions(includeArchived = true) ?: JSONArray()
                     refreshSessionCache(refreshed)
@@ -329,7 +329,15 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     fun loadUsage(periodDays: Int = usage.value.periodDays) {
         val days = periodDays.coerceIn(1, 30)
         val request = ++usageRequest
-        usage.update { it.copy(periodDays = days, loading = true, error = null) }
+        usage.update {
+            it.copy(
+                periodDays = days,
+                loading = true,
+                error = null,
+                // 换窗口时旧汇总属于另一个天数，不能挂着旧数字配新选中态。
+                summary = if (it.periodDays == days) it.summary else null,
+            )
+        }
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val result = withContext(Dispatchers.IO) {
@@ -347,7 +355,10 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
             if (request != usageRequest) return@launch
             result.fold(
                 onSuccess = { summary -> usage.update { it.copy(loading = false, summary = summary, error = null) } },
-                onFailure = { error -> usage.update { it.copy(loading = false, error = error.message ?: "用量台账读取失败") } },
+                onFailure = { error ->
+                    // 读不出时清掉旧汇总：保留上一轮数字会与"读不到"同时出现，像一份当前读数。
+                    usage.update { it.copy(loading = false, summary = null, error = error.message ?: "用量台账读取失败") }
+                },
             )
         }
     }

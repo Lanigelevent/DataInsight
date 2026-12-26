@@ -43,17 +43,24 @@ internal class SessionStorage(val dir: File, private val legacyDir: File?) {
         }
     }
 
-    fun write(id: String, session: JSONObject) {
+    /** 返回是否真的落盘成功；调用方按自己的语义决定是否把失败计入回执。 */
+    fun write(id: String, session: JSONObject): Boolean {
         val file = SessionFiles.fileOf(dir, id)
-        try {
+        return try {
             dir.mkdirs()
             SessionFiles.writeAtomically(file, session.toString(2))
             lastWriteError = null
+            true
         } catch (e: IOException) {
             /* 与引擎同口径：本进程仍可用，重启后需要重建；错误留在状态里让 status 说得出。 */
             lastWriteError = e.message
+            false
         } catch (e: JSONException) {
             lastWriteError = e.message
+            false
+        } catch (e: SecurityException) {
+            lastWriteError = e.message
+            false
         }
     }
 

@@ -109,6 +109,21 @@ class SettingsSimplificationTest {
     }
 
     @Test
+    fun 备份恢复卡提供口令与导出恢复入口() {
+        compose.setContent {
+            DataInsightTheme { SettingsScreen(state = AppUiState()) }
+        }
+        val list = compose.onAllNodes(hasScrollAction()).onFirst()
+        list.performScrollToNode(hasText("备份与恢复"))
+        compose.onNodeWithText("备份与恢复").assertIsDisplayed()
+        compose.onNodeWithText("备份口令（可选）").assertIsDisplayed()
+        list.performScrollToNode(hasText("导出备份"))
+        compose.onNodeWithText("导出备份").assertIsDisplayed()
+        list.performScrollToNode(hasText("从备份恢复"))
+        compose.onNodeWithText("从备份恢复").assertIsDisplayed()
+    }
+
+    @Test
     fun 通知设置入口指向本应用通知设置() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val intent = notificationSettingsIntent(context)

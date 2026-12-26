@@ -33,7 +33,8 @@ export function installIdlePrefetch(
   const step = () => {
     if (cancelled || index >= loaders.length) return
     const loader = loaders[index++]
-    void loader()
+    void Promise.resolve()
+      .then(loader)
       .catch(() => { /* 预取失败不阻塞页面；真正导航时由 lazy 重试 */ })
       .finally(schedule)
   }

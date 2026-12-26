@@ -63,6 +63,11 @@ class ReportBackupTest {
         assertEquals(2, merged.size)
         assertEquals(1, outcome.reportsAdded)
         assertEquals(1, outcome.reportsSkipped)
+        // 同一备份内重复 id 也不能落两份
+        val (deduped, dupOutcome) = ReportBackup.mergeReports(emptyList(), listOf(report("r3", "a", "x"), report("r3", "b", "y")))
+        assertEquals(1, deduped.size)
+        assertEquals(1, dupOutcome.reportsAdded)
+        assertEquals(1, dupOutcome.reportsSkipped)
         assertEquals("旧标题", merged.first { it.id == "r1" }.title)
         assertEquals("新增", merged.first { it.id == "r2" }.title)
     }

@@ -294,7 +294,6 @@ fun runTextSummary(datasetId: String) {
             return@launch
         }
         val client = host.clientForRun(plan, access)
-        host.activeClients.register(ActiveClients.Slot.TEXT_SUMMARY, client as? CancellableLlmClient)
         val modelLabel = when (plan.channel) {
             Channel.LOCAL -> LocalModelStore.spec(app)?.id ?: "local"
             Channel.STUDIO -> access.model.ifBlank { "auto" }
@@ -315,6 +314,7 @@ fun runTextSummary(datasetId: String) {
         RunTraceStore.begin("text-${kind.id}-$datasetId")
         var textTrace = RunTrace()
         try {
+            host.activeClients.register(ActiveClients.Slot.TEXT_SUMMARY, client as? CancellableLlmClient)
             if (kind == TextReportKind.CHAPTER_REVIEW) {
                 reviewOutcome = withContext(Dispatchers.IO) {
                     val host = AgentHost(
@@ -649,7 +649,6 @@ fun runTextFollowup(datasetId: String, question: String) {
             return@launch
         }
         val client = host.clientForRun(plan, access)
-        host.activeClients.register(ActiveClients.Slot.TEXT_FOLLOWUP, client as? CancellableLlmClient)
         val modelLabel = when (plan.channel) {
             Channel.LOCAL -> LocalModelStore.spec(app)?.id ?: "local"
             Channel.STUDIO -> access.model.ifBlank { "auto" }
@@ -663,6 +662,7 @@ fun runTextFollowup(datasetId: String, question: String) {
         RunTraceStore.begin("text-followup-$datasetId")
         var followupTrace = RunTrace()
         val outcome = try {
+            host.activeClients.register(ActiveClients.Slot.TEXT_FOLLOWUP, client as? CancellableLlmClient)
             withContext(Dispatchers.IO) {
                 val host = AgentHost(File(app.filesDir, "agent"), client)
                 try {

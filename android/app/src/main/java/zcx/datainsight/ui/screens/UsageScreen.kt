@@ -121,7 +121,7 @@ fun UsageScreen(
             }
             item {
                 Text(
-                    "数据来源：本机 files/usage 台账；只含调用元数据，不含提示词、回答或凭据。",
+                    "数据来源：本机 files/usage 台账；只含调用元数据，不含提示词、回答或凭据。引擎台账只保留最近 14 天，30 天视图只汇总本机现存的台账文件。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

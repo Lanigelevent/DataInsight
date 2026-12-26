@@ -59,12 +59,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -214,7 +218,7 @@ private fun AppearanceCard(themeMode: ThemeMode, actions: SettingsActions) {
 
 @Composable
 private fun BackupCard(actions: SettingsActions) {
-    var passphrase by rememberSaveable { mutableStateOf("") }
+    var passphrase by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val onResult: (String?, String?) -> Unit = { message, err ->
@@ -245,8 +249,22 @@ private fun BackupCard(actions: SettingsActions) {
             BackupExportButton(actions, passphrase, onResult, Modifier.weight(1f))
             BackupRestoreButton(actions, passphrase, onResult, Modifier.weight(1f))
         }
-        if (notice.isNotBlank()) Text(notice, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+        if (notice.isNotBlank()) {
+            Text(
+                notice,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (error.isNotBlank()) {
+            Text(
+                error,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
     }
 }
 
@@ -265,10 +283,13 @@ private fun BackupExportButton(
         pendingText = null
         if (uri != null && text != null) {
             scope.launch {
-                val saved = writeBackupFile(context, uri, text)
-                if (saved) onResult("备份已保存（${text.length} 字节）", null)
+                val bytes = writeBackupFile(context, uri, text)
+                if (bytes != null) onResult("备份已保存（$bytes 字节）", null)
                 else onResult(null, "写入备份文件失败，请换一个保存位置重试")
             }
+        } else if (uri != null) {
+            // 选保存位置期间页面被重建时内存里的待写内容会丢，不能静默当成已保存。
+            onResult(null, "页面已重建，备份内容已失效，请重新点导出")
         }
     }
     OutlinedButton(
@@ -299,14 +320,17 @@ private fun BackupRestoreButton(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val text = readBackupFile(context, uri)
-            if (text == null) {
-                onResult(null, "读取备份文件失败")
-            } else {
-                actions.onRestoreBackup(text, passphrase) { message, err ->
-                    onResult(if (err == null) message ?: "备份已恢复" else null, err)
-                }
-            }
+            readBackupFile(context, uri).fold(
+                onSuccess = { text ->
+                    actions.onRestoreBackup(text, passphrase) { message, err ->
+                        onResult(if (err == null) message ?: "备份已恢复" else null, err)
+                    }
+                },
+                onFailure = { failure ->
+                    val message = failure.message?.takeIf { it.startsWith("备份文件过大") } ?: "读取备份文件失败"
+                    onResult(null, message)
+                },
+            )
         }
     }
     OutlinedButton(
@@ -318,20 +342,34 @@ private fun BackupRestoreButton(
     ) { Text("从备份恢复") }
 }
 
-private suspend fun writeBackupFile(context: Context, uri: Uri, text: String): Boolean =
+private suspend fun writeBackupFile(context: Context, uri: Uri, text: String): Int? =
     withContext(Dispatchers.IO) {
         runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 ?: error("无法打开输出文件")
-        }.isSuccess
+            bytes.size
+        }.getOrNull()
     }
 
-private suspend fun readBackupFile(context: Context, uri: Uri): String? =
+private const val MaxBackupFileBytes = 64 * 1024 * 1024
+
+private suspend fun readBackupFile(context: Context, uri: Uri): Result<String> =
     withContext(Dispatchers.IO) {
         runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                ?: error("无法读取备份文件")
-        }.getOrNull()
+            val input = context.contentResolver.openInputStream(uri) ?: error("无法读取备份文件")
+            input.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    if (out.size() + read > MaxBackupFileBytes) error("备份文件过大（超过 64MB 上限）")
+                    out.write(buffer, 0, read)
+                }
+                String(out.toByteArray(), Charsets.UTF_8)
+            }
+        }
     }
 
 private fun backupStamp(): String = SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())

@@ -190,27 +190,33 @@ internal object TaskCheckpoints {
         }
         synchronized(lock) {
             executor?.shutdownNow()
-            store = created
-            executor = exec
+            executor = null
+            store = null
             cache.clear()
             dirty.clear()
-        }
-        exec.submit {
-            val recovered = safe { created.recoverInterrupted() }.orEmpty()
-            val all = safe { created.list() }.orEmpty()
-            synchronized(lock) {
-                for (checkpoint in all) {
-                    if (checkpoint.taskId !in dirty) cache[checkpoint.taskId] = checkpoint
+            // 先把恢复/加载任务排进单线程队列，再发布新 store/executor：调用方一旦读到新 store，
+            // 其磁盘写必排在加载之后，不会出现「写先跑、随后被启动扫描误标为中断」的顺序。
+            exec.submit {
+                val recovered = safe { created.recoverInterrupted() }.orEmpty()
+                val all = safe { created.list() }.orEmpty()
+                synchronized(lock) {
+                    for (checkpoint in all) {
+                        if (checkpoint.taskId !in dirty) cache[checkpoint.taskId] = checkpoint
+                    }
+                    // dirty 只用于防止启动扫描覆盖扫描期间的新状态；加载完成后不再需要，避免长期累积任务号。
+                    dirty.clear()
+                }
+                AppRuntimeLog.log(
+                    "task_recovery_scan",
+                    tag = TAG,
+                    fields = mapOf("interrupted" to recovered.size, "total" to all.size),
+                )
+                for (checkpoint in recovered) {
+                    AppRuntimeLog.log("task_interrupted", level = "WARN", tag = TAG, fields = fieldsOf(checkpoint))
                 }
             }
-            AppRuntimeLog.log(
-                "task_recovery_scan",
-                tag = TAG,
-                fields = mapOf("interrupted" to recovered.size, "total" to all.size),
-            )
-            for (checkpoint in recovered) {
-                AppRuntimeLog.log("task_interrupted", level = "WARN", tag = TAG, fields = fieldsOf(checkpoint))
-            }
+            executor = exec
+            store = created
         }
     }
 
