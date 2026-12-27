@@ -40,8 +40,11 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 22
-        versionName "1.2.19"
+        versionCode 23
+        versionName "1.2.20"
+        // 1.2.20（2026-12-27）：本地 4B 简略报告（一页纸执行摘要+简要+高管摘要+经典引擎）与本地宽松门禁
+        // （未溯源数字≤2，算术/关系/字段/材料不完整仍拦）；JNI 输出 UTF-8→UTF-16 转换修复 emoji/4 字节
+        // 输出触发 NewStringUTF SIGABRT；构建指纹纳入 jniLibs/JNI 源码；device-check 模型接入页入口滚动修复。
         // 1.2.19（2026-12-27）：所有上传材料只展示表格张数/图片张数与 OCR 覆盖，不再展示行列数；
         // 端上 Canvas 渲染 WMF/EMF 矢量图（MathType 公式与工程示意图）并接入现有 ML Kit OCR，EMF 内嵌位图直接解码；
         // 小图空识别时放大重试；旧 DOCX 记录从保留原件补读表格/图片计数。

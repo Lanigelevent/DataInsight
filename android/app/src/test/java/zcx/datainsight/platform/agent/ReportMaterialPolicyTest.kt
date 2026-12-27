@@ -67,4 +67,13 @@ class ReportMaterialPolicyTest {
         assertEquals("report-standard", ReportMaterialPolicy.effective(false, "missing", declared))
         assertEquals(null, ReportMaterialPolicy.note(false))
     }
+
+    @Test
+    fun `本地模型只提供经典引擎即使纯表格`() {
+        val declared = listOf("report-deepdive", "editorial-deepdive")
+        assertEquals(listOf("classic"), ReportMaterialPolicy.available(false, declared, localBrief = true))
+        assertEquals("classic", ReportMaterialPolicy.effective(false, "report-deepdive", declared, localBrief = true))
+        assertTrue(ReportMaterialPolicy.note(false, localBrief = true)!!.contains("本地模型"))
+        assertTrue(ReportMaterialPolicy.note(true, localBrief = true)!!.contains("经典简略报告"))
+    }
 }

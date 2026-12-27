@@ -183,6 +183,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 - **接法**：进程内（D-062），本仓不走 MCP 工具面；App 直接调 `StrAgentPlugin.generateInsight / askFollowup` 与 core 确定性函数。宿主侧端口 `llm / prefs / kv / pluginDir / progressListener / bodyListener / checkpointDir` 均已接线。
 - **报告映射**：`InsightResult` 在 `platform/agent/ReportView.kt` 唯一映射；`engineId/engineFallback/engineFallbackReason` 必须到达界面；`gateFailed/gateIssues/gateRevisions` 与 verify 档位并列不折档；`sources/usedWeb/webFailed` 首期 `useWeb=false`；`agentPlan/agentFindings/agentCharts/agentTrace` 恒空。
 - **分析设定映射**：`analysis.industry`（47 个 id）、`analysis.reportType`、`analysis.style`、`analysis.depth`、`analysis.requirements`、`analysis.audience`；旧档六档中文映射 `通用/金融/医疗/零售/制造/教育` ⇒ `general/finance/healthcare/ecommerce/manufacturing/education`。
+- **本地模型简略报告策略**：选中本机模型时，报告类型/详尽程度锁定为一页纸执行摘要（`executive`）与简要（`brief`）、文风 `executive`、引擎 `classic`，界面只呈现唯一取值；宿主门禁启用本地宽松档（未溯源数字 ≤2、写作审计/篇幅/截断只记提示，算术/关系/字段错误与材料不完整仍失败），详见 records/local-brief-report-2026-12-27.md。
 - **执行体 slug**：`classic` / `deterministic` / `channel:openai|studio|amoo` / `fallback:<原因>`，界面按 slug 出中文，三条通道互不冒充。
 - **溯源档位**：`verifyReport` → `passed` / `failed` / `skipped`；`checked==0` 不许报通过（C-040）。
 - **列角色**：str-agent 无同名参数 ⇒ 缺口；答复前只作用于本仓事实账本，不传给模型（EX-06 用户确认环节已补）。

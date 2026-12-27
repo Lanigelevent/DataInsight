@@ -198,16 +198,27 @@ class AgentHost(
         datasetFromParsed(name, importedAt, Csv.limitRows(Csv.parseDelimited(csvText)))
 
     /** [styleOverrides]：`analysis.industry/reportType/style/depth/audience/requirements`（契约 v1 §3）；空 = 用 prefs 里的值。 */
+    @Suppress("LongParameterList")
     fun report(
         dataset: Dataset,
         styleOverrides: Map<String, String> = emptyMap(),
         cancelSignal: () -> Boolean = { false },
         context: ContextEnvelope? = null,
         engineId: String? = null,
+        localBrief: Boolean = false,
     ): AgentRunResult {
         val started = System.currentTimeMillis()
-        val selected = if (engineId.isNullOrBlank()) styleOverrides else styleOverrides + (ReportMaterialPolicy.ENGINE_KEY to engineId)
-        val requestedEngine = selected[ReportMaterialPolicy.ENGINE_KEY] ?: AgentEngine.getEngineId(prefsStore)
+        val effectiveOverrides = if (localBrief) LocalReportPolicy.forceOverrides(styleOverrides) else styleOverrides
+        val selected = if (engineId.isNullOrBlank()) {
+            effectiveOverrides
+        } else {
+            effectiveOverrides + (ReportMaterialPolicy.ENGINE_KEY to engineId)
+        }
+        val requestedEngine = if (localBrief) {
+            AgentEngine.CLASSIC
+        } else {
+            selected[ReportMaterialPolicy.ENGINE_KEY] ?: AgentEngine.getEngineId(prefsStore)
+        }
         val routedOverrides = ReportMaterialPolicy.route(dataset, requestedEngine, selected)
         val generated: InsightResult = plugin.generateInsight(
             dataset, useWeb = false, cancelSignal = cancelSignal,
@@ -220,22 +231,42 @@ class AgentHost(
             generated
         }
         val elapsedMs = System.currentTimeMillis() - started
-        val typeId = styleOverrides[ReportLib.TYPE_PREF_KEY] ?: ReportLib.getReportType(prefsStore).id
+        val typeId = effectiveOverrides[ReportLib.TYPE_PREF_KEY] ?: ReportLib.getReportType(prefsStore).id
         val length = ReportLengthPolicy.enforce(typeId, result.report)
         val brief = buildReportEvidenceBrief(dataset)
         val verification = verifyReport(length.text, brief)
         val reviewResult = review(dataset, length.text)
+        val gateFailed = if (localBrief) {
+            LocalReportPolicy.gateFailed(verification, reviewResult, result.qualityNotes)
+        } else {
+            result.gateFailed || length.truncated
+        }
+        val localNotes = if (localBrief) {
+            buildList {
+                addAll(result.qualityNotes)
+                LocalReportPolicy.gateNote(verification)?.let(::add)
+                if (length.truncated) add("本地简略报告超过篇幅上限，已按句读收短")
+            }
+        } else {
+            result.qualityNotes
+        }
+        val reviewOutcome = if (localBrief) {
+            reviewResult.copy(passed = !gateFailed)
+        } else {
+            reviewResult
+        }
+        val viewResult = if (localBrief) result.copy(gateFailed = gateFailed, qualityNotes = localNotes) else result
         return AgentRunResult(
             datasetName = dataset.name,
             rows = dataset.rows.size,
             report = length.text,
             engineId = result.engineId,
-            gateFailed = result.gateFailed || length.truncated,
+            gateFailed = gateFailed,
             verification = verification,
-            view = ReportView.of(result, provenanceVerdict(verification)),
+            view = ReportView.of(viewResult, provenanceVerdict(verification)),
             agentTrace = result.agentTrace,
             elapsedMs = elapsedMs,
-            review = reviewResult,
+            review = reviewOutcome,
         )
     }
 

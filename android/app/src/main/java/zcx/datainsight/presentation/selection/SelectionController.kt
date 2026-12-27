@@ -15,6 +15,7 @@ import zcx.datainsight.platform.Admission
 import zcx.datainsight.platform.AnalysisOption
 import zcx.datainsight.platform.agent.ActiveClients
 import zcx.datainsight.platform.agent.FilePrefsStore
+import zcx.datainsight.platform.agent.LocalReportPolicy
 import zcx.datainsight.platform.agent.ReportMaterialPolicy
 import zcx.datainsight.platform.ColumnProfiles
 import zcx.datainsight.platform.RequestKind
@@ -91,7 +92,8 @@ internal class SelectionController(private val host: SelectionHost) {
          * 迟到的那份回写一个字也改不动界面（EX-04 第 3、5 步）。 */
         onDatasetChanged()
         val hasText = stateFlow.value.datasets.firstOrNull { it.datasetId == datasetId }?.proseChars?.let { it > 0 } == true
-        val engine = ReportMaterialPolicy.effective(hasText, stateFlow.value.selectedReportEngineId, stateFlow.value.reportEngines)
+        val localBrief = LocalReportPolicy.isLocalSelected(stateFlow.value.selectedModelId)
+        val engine = ReportMaterialPolicy.effective(hasText, stateFlow.value.selectedReportEngineId, stateFlow.value.reportEngines, localBrief)
         stateFlow.update {
             it.copy(
                 selectedDatasetId = datasetId,
@@ -236,6 +238,7 @@ internal class SelectionController(private val host: SelectionHost) {
 
     /** 选择 str-agent 报告引擎（单 Agent / 编辑部）；换了就作废旧报告。 */
     fun selectReportEngine(engineId: String) {
+        if (LocalReportPolicy.isLocalSelected(stateFlow.value.selectedModelId) && engineId != "classic") return
         if ((engineId != "classic" && engineId !in stateFlow.value.reportEngines) || engineId == stateFlow.value.selectedReportEngineId) return
         onSelectionChanged()
         stateFlow.update {
@@ -252,9 +255,11 @@ internal class SelectionController(private val host: SelectionHost) {
     /** 第 2 步：分析设定（选项与可选值都来自报告能力的声明，客户端不写死）。 */
     fun selectAnalysisOption(name: String, value: String) {
         val snapshot = stateFlow.value
+        val spec = host.reportSpecs(snapshot).firstOrNull { it.name == name }
         // 已经是这个值就不动上一轮报告（点一下已选中的标签不该把报告清空）。
-        val current = host.reportSpecs(snapshot).firstOrNull { it.name == name }?.resolve(snapshot.analysisChoices[name])
+        val current = spec?.resolve(snapshot.analysisChoices[name])
         if (current == value) return
+        if (LocalReportPolicy.isLocalSelected(snapshot.selectedModelId) && spec != null && value !in spec.values) return
         /* S4-C：设定必须落到 prefs——发出口 InProcessSettings.overrides 读的是 prefs，
          * 只写 state 等于「界面选了没用」。名字→pref 键的映射只在此一处。 */
         val prefKey = when (name) {

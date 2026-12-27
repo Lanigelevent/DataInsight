@@ -336,7 +336,7 @@ fun runTextSummary(datasetId: String) {
                     try {
                         TextReviewRunner(
                             host = ReviewReportHost { dataset, cancel ->
-                                host.report(dataset, emptyMap(), cancelSignal = cancel)
+                                host.report(dataset, emptyMap(), cancelSignal = cancel, localBrief = plan.channel == Channel.LOCAL)
                             },
                             channelLabel = channelLabel,
                             modelLabel = modelLabel,

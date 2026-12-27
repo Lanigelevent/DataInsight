@@ -60,13 +60,15 @@ cmake -S android/prebuilt/mnn/jni -B <build> -G Ninja \
 
 2026-12-11 已准备 Qwen3.5-2B（1025.7 MiB）与 Qwen3.5-4B（2526.0 MiB）纯文本候选目录与逐文件清单；权重放在被忽略的 `android/build/models/`，不进入 APK。PZ261A 同题同参数真机 A/B 后默认切换为 Qwen3.5-4B；1.7B 保留速度优先选项。后续修正 `table-total` 期望为 3500、默认采样改为 greedy、补强计算/忠实度提示词并接通原生取消后，4B 在 10 用例 × 3 轮上达到 **30/30**，TTFT P50 **4.773s**、聚合 decode **15.79 tok/s**、VmHWM **3.895GB**；取消探针 **61ms** 停止且同句柄可继续生成。详细读数见 `records/local-model-benchmark-2026-12-11.md`。
 
-SHA-256（2026-12-24 起：libdilocal.so 换 `nativeGenerateWithPrefix` —— token 级前缀缓存（整段过一次
-chat 模板再按 token 切前缀/后缀；前缀缺失整段生成并写缓存、命中读回前缀 KV 只 prefill 后缀），
-取代 12-23 的文本级 `nativeSetPrefixCache`；libMNN.so 未动）：
+SHA-256（2026-12-27 起：libdilocal.so 输出改为 `newJavaString` 标准 UTF-8→UTF-16 转换——MNN 输出的
+emoji 等 4 字节 UTF-8 直接交给 `NewStringUTF` 会被 CheckJNI 以 illegal continuation byte 中止；
+同时把非法/截断字节替换为 U+FFFD；libMNN.so 未动）：
 
 ```
 ee33bdee3ce9f19cc9be78e1113bbfb3e710390d955e2ed458bce3563c9f24a1  arm64-v8a/libMNN.so
 3ba4358ebfb5a41cb1e74bdde43937d108e085d97225a82c70fc206e26a4c748  x86_64/libMNN.so
-0f911cf33cb5c142b30d15e59345685108a4a2202cbee540bbf985c2fe9c0d31  arm64-v8a/libdilocal.so
-45d44c20a386a4d164a492884a6678bad3b3a9eb5f3dd968f78c8406c6d6e46b  x86_64/libdilocal.so
+51761d547e6e07e46fe92f2e25ec28582d4593e304c0e4de7db262fc4b798be5  arm64-v8a/libdilocal.so
+2656001868f722064fe1a5374f40229813508deb00fe282efe65013bcc109d00  x86_64/libdilocal.so
 ```
+
+（上一版 2026-12-24 libdilocal.so 哈希：`0f911cf3…` arm64 / `45d44c20…` x86_64；已由本轮 UTF-8 修复替代。）

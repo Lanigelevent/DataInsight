@@ -7,6 +7,7 @@ import zcx.datainsight.platform.InProcessRequest
 import zcx.datainsight.platform.InProcessRunContext
 import zcx.datainsight.platform.agent.ChannelPlan
 import zcx.datainsight.platform.agent.ChannelReadiness
+import zcx.datainsight.platform.agent.LocalReportPolicy
 import zcx.datainsight.platform.agent.ReportMaterialPolicy
 import zcx.datainsight.platform.context.AnalysisContextInput
 import zcx.datainsight.platform.context.ProductionContextBuilder
@@ -28,6 +29,9 @@ internal class AnalysisRequestFactory(
     ): InProcessRequest {
         val runStartedAt = System.currentTimeMillis()
         val hasText = snapshot.datasets.firstOrNull { it.datasetId == datasetId }?.proseChars?.let { it > 0 } == true
+        val localBrief = LocalReportPolicy.isLocal(access.chosen)
+        val brief = if (localBrief) LocalReportPolicy.forceBrief(snapshot.analysisChoices) else snapshot.analysisChoices
+        val effectiveOverrides = if (localBrief) LocalReportPolicy.forceOverrides(overrides()) else overrides()
         return InProcessRequest(
             datasetId = datasetId,
             chosen = access.chosen,
@@ -37,22 +41,22 @@ internal class AnalysisRequestFactory(
                 datasetDigest = datasetDigest,
                 goal = snapshot.agentGoal,
                 generatedAt = formatEngineTime(Instant.now().toString()),
-                brief = snapshot.analysisChoices,
+                brief = brief,
                 model = access.model,
                 plan = plan,
                 roles = emptyMap(),
                 rolesSource = "",
-                overrides = overrides(),
+                overrides = effectiveOverrides,
                 usageLine = { usageLine(runStartedAt) },
             ),
-            engineId = ReportMaterialPolicy.effective(hasText, snapshot.selectedReportEngineId, snapshot.reportEngines),
+            engineId = ReportMaterialPolicy.effective(hasText, snapshot.selectedReportEngineId, snapshot.reportEngines, localBrief),
             context = ProductionContextBuilder.analysis(
                 AnalysisContextInput(
                     datasetId = datasetId,
                     datasetDigest = datasetDigest,
                     datasetName = snapshot.datasets.firstOrNull { it.datasetId == datasetId }?.name ?: datasetId,
                     goal = snapshot.agentGoal,
-                    brief = snapshot.analysisChoices,
+                    brief = brief,
                     channel = access.chosen,
                     model = access.model,
                 ),

@@ -5773,15 +5773,26 @@ if (!manifestToggle) {
  * 判据一字未动（仍是"设置页点得到模型后端入口"）。 */
 /* P6.3：设置页只剩一个「模型与接入」入口；Studio 登录在同页的 Step Studio 签页。 */
 const STUDIO_LABELS = ['打开模型与接入'];
+const reachModelsEntry = async () => {
+  const frame = await reveal(STUDIO_LABELS[0], { exact: true, maxSwipes: 12, ratio: 0.22 });
+  let node = findNodes(frame, STUDIO_LABELS[0], { exact: true })[0];
+  if (node && actionXY(node).y > size.h - 350) {
+    swipeUp(size, 0.25);
+    await new Promise((r) => setTimeout(r, 900));
+    const next = uiDump();
+    node = findNodes(next, STUDIO_LABELS[0], { exact: true })[0];
+    return { frame: next, node };
+  }
+  return { frame, node };
+};
 let studioFrame = await revealTop();
-let studioEntry = STUDIO_LABELS.flatMap((t) => findNodes(studioFrame, t, { exact: true }))[0];
-let studioRef = studioEntry ? captureStableRef(studioEntry, parseFrameNodes(studioFrame)) : null;
+let studioEntry = findNodes(studioFrame, STUDIO_LABELS[0], { exact: true })[0];
 if (!studioEntry) {
-  const brought = await bringActionIntoBand(STUDIO_LABELS, { exact: true, maxSwipes: 10, ratio: 0.2 });
-  studioFrame = brought.frame;
-  studioEntry = brought.node;
-  studioRef = brought.ref;
+  const reached = await reachModelsEntry();
+  studioFrame = reached.frame;
+  studioEntry = reached.node;
 }
+let studioRef = studioEntry ? captureStableRef(studioEntry, parseFrameNodes(studioFrame)) : null;
 xml = studioFrame;
 evidence('设置页给出「模型与接入」入口',
   judgePresence({
@@ -5806,6 +5817,18 @@ if (studioEntry) {
   adb(['shell', 'input', 'tap', String(p.x), String(p.y)], 30000);
   await new Promise((r) => setTimeout(r, 2200));
   xml = uiDump();
+  /* 设置页卡片较长时按钮可能只露半颗，首击会落在底栏上：回到顶部重新滚进可点带再点一次。 */
+  if (!findNodes(xml, 'Step Studio', { exact: true })[0] && !xml.includes('配置 API 服务商')) {
+    console.log('  · [重试] 入口首击后仍在设置页：回顶重新滚入可点带再点一次');
+    await revealTop();
+    const again = await reachModelsEntry();
+    if (again.node) {
+      const xy = actionXY(again.node);
+      adb(['shell', 'input', 'tap', String(xy.x), String(xy.y)], 30000);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    xml = uiDump();
+  }
   /* P6.3：统一页默认落在「接入」签页；切到「Step Studio」签页看登录与开关。 */
   const studioTab = findNodes(xml, 'Step Studio', { exact: true })[0];
   if (studioTab) {

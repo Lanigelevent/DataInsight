@@ -78,6 +78,7 @@ import zcx.datainsight.platform.agent.CredentialRules
 import zcx.datainsight.platform.agent.CredentialStore
 import zcx.datainsight.platform.agent.FilePrefsStore
 import zcx.datainsight.platform.agent.FollowupHistory
+import zcx.datainsight.platform.agent.LocalReportPolicy
 import zcx.datainsight.platform.agent.InProcessAgents
 import zcx.datainsight.platform.agent.InProcessSettings
 import zcx.datainsight.platform.agent.KeyReceipt
@@ -211,7 +212,8 @@ import zcx.datainsight.platform.SessionRestore
 
 internal fun AppViewModel.reportSpecsOf(snapshot: AppUiState): List<AnalysisOption> {
     val profile = snapshot.agents.firstOrNull { it.id == snapshot.selectedAgentId } ?: return emptyList()
-    return AnalysisOptions.specs(snapshot.catalog.byMethod(profile.reportMethod))
+    val specs = AnalysisOptions.specs(snapshot.catalog.byMethod(profile.reportMethod))
+    return LocalReportPolicy.forSelection(specs, snapshot.selectedModelId)
 }
 
 internal fun AppViewModel.inProcessRequest(

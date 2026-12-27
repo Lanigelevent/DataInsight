@@ -26,16 +26,20 @@ object ReportMaterialPolicy {
         else -> ""
     }
 
-    /** 含正文的材料只提供能消费全文的经典综述；纯表格保留引擎声明。 */
-    fun available(hasText: Boolean, declared: List<String>): List<String> =
-        if (hasText) listOf(AgentEngine.CLASSIC) else declared
+    /** 含正文的材料、或本地模型：只提供经典引擎；纯表格且非本地保留引擎声明。 */
+    fun available(hasText: Boolean, declared: List<String>, localBrief: Boolean = false): List<String> =
+        if (hasText || localBrief) listOf(AgentEngine.CLASSIC) else declared
 
-    fun effective(hasText: Boolean, selected: String?, declared: List<String>): String = when {
-        hasText -> AgentEngine.CLASSIC
+    fun effective(hasText: Boolean, selected: String?, declared: List<String>, localBrief: Boolean = false): String = when {
+        hasText || localBrief -> AgentEngine.CLASSIC
         selected != null && selected in declared -> selected
         else -> declared.firstOrNull() ?: AgentEngine.CLASSIC
     }
 
-    fun note(hasText: Boolean): String? =
-        if (hasText) "当前材料含正文，已使用经典综述；多 Agent 引擎仅支持纯表格。" else null
+    fun note(hasText: Boolean, localBrief: Boolean = false): String? = when {
+        hasText && localBrief -> "当前材料含正文且选中本地模型：仅使用经典简略报告；多 Agent 引擎不用于本地模型。"
+        hasText -> "当前材料含正文，已使用经典综述；多 Agent 引擎仅支持纯表格。"
+        localBrief -> "本地模型仅支持经典简略报告；多 Agent 引擎不用于本地模型。"
+        else -> null
+    }
 }

@@ -574,4 +574,11 @@ class ChatScreenRunStateTest {
         compose.onNodeWithText("数字证据", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Insufficient", substring = true).assertIsDisplayed()
     }
+
+    @Test
+    fun localModel_showsBriefOnlyNote() {
+        render(AppUiState(selectedDatasetId = "ds-1", selectedModelId = "local"))
+        reveal("本地模型仅支持简略报告", substring = true)
+        compose.onNodeWithText("本地模型仅支持简略报告", substring = true).assertIsDisplayed()
+    }
 }

@@ -15,6 +15,7 @@ import zcx.datainsight.platform.agent.DeterministicNarration
 import zcx.datainsight.platform.agent.FactFollowup
 import zcx.datainsight.platform.agent.FactLedger
 import zcx.datainsight.platform.agent.FactLedgerBuilder
+import zcx.datainsight.platform.agent.LocalReportPolicy
 import zcx.datainsight.platform.agent.ModelChannels
 import zcx.datainsight.platform.agent.ProvenanceVerdict
 import zcx.datainsight.platform.agent.DatasetIdentity
@@ -171,7 +172,14 @@ class InProcessAnalysis(
         cancel: () -> Boolean,
         context: ContextEnvelope?,
     ): InProcessOutcome {
-        val run = host.report(dataset, ctx.overrides, cancelSignal = cancel, context = context, engineId = ctx.reportEngineId)
+        val run = host.report(
+            dataset,
+            ctx.overrides,
+            cancelSignal = cancel,
+            context = context,
+            engineId = ctx.reportEngineId,
+            localBrief = LocalReportPolicy.isLocal((ctx.plan as? ChannelPlan.Classic)?.channel),
+        )
         val cleaned = ReportResponseSanitizer.sanitize(run.view.body.markdown, requireReportShape = true)
         if (!cleaned.isValid) {
             val reason = "模型正文未形成可交付报告，已按事实叙述给出"

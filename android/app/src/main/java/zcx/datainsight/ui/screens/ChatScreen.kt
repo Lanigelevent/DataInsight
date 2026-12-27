@@ -64,6 +64,7 @@ import zcx.datainsight.platform.AnalysisOptions
 import zcx.datainsight.platform.DatasetSummary
 import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.ExportFormat
+import zcx.datainsight.platform.agent.LocalReportPolicy
 import zcx.datainsight.platform.agent.ReportMaterialPolicy
 import zcx.datainsight.platform.RestoredSession
 import zcx.datainsight.platform.RestoredMessage
@@ -795,8 +796,9 @@ private fun chatRoleAndOptions(
     hasText: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val engines = ReportMaterialPolicy.available(hasText, state.reportEngines)
-        val selectedEngine = ReportMaterialPolicy.effective(hasText, state.selectedReportEngineId, state.reportEngines)
+        val localBrief = LocalReportPolicy.isLocalSelected(state.selectedModelId)
+        val engines = ReportMaterialPolicy.available(hasText, state.reportEngines, localBrief)
+        val selectedEngine = ReportMaterialPolicy.effective(hasText, state.selectedReportEngineId, state.reportEngines, localBrief)
         if (engines.isNotEmpty()) {
             DropdownPicker(
                 spec = DropdownSpec("报告引擎", selectedEngine, engines),
@@ -806,8 +808,9 @@ private fun chatRoleAndOptions(
                     onNote("报告引擎改为 ${reportEngineLabel(id)}")
                 },
             )
-            ReportMaterialPolicy.note(hasText)?.let { NoteBanner(it) }
+            ReportMaterialPolicy.note(hasText, localBrief)?.let { NoteBanner(it) }
         }
+        if (localBrief) NoteBanner(LocalReportPolicy.NOTE)
         for (spec in specs) {
             DropdownPicker(
                 spec = DropdownSpec(spec.label, spec.resolve(state.analysisChoices[spec.name]), spec.values),
@@ -930,13 +933,24 @@ private fun rememberChatBasics(
      * 这句承诺当场破功。收窄之后，B 那边就是它自己的设置气泡（待设置）。 */
     /* 批次C：从历史打开时只认这条会话的归档，不拿全局最近一轮报告顶位。 */
     val report = if (sessionId == null) state.agentReport?.takeIf { it.datasetId == dataset.datasetId } else null
-    val specs = remember(state.catalog, state.agents, state.selectedAgentId) {
+    val localBrief = LocalReportPolicy.isLocalSelected(state.selectedModelId)
+    val specs = remember(state.catalog, state.agents, state.selectedAgentId, state.selectedModelId) {
         val profile = state.agents.firstOrNull { it.id == state.selectedAgentId }
-        AnalysisOptions.specs(state.catalog.byMethod(profile?.reportMethod ?: ""))
+        LocalReportPolicy.forSelection(
+            AnalysisOptions.specs(state.catalog.byMethod(profile?.reportMethod ?: "")),
+            state.selectedModelId,
+        )
     }
+    val summaryChoices = if (localBrief) AnalysisOptions.resolve(specs, state.analysisChoices) else state.analysisChoices
+    val engineId = ReportMaterialPolicy.effective(
+        dataset.proseChars > 0,
+        state.selectedReportEngineId,
+        state.reportEngines,
+        localBrief,
+    )
     val briefLine = listOf(
-        reportEngineLabel(ReportMaterialPolicy.effective(dataset.proseChars > 0, state.selectedReportEngineId, state.reportEngines)),
-        AnalysisOptions.summary(specs, state.analysisChoices),
+        reportEngineLabel(engineId),
+        AnalysisOptions.summary(specs, summaryChoices),
     ).filter { it.isNotBlank() }.joinToString(" · ")
     // 还没有报告时设置气泡默认展开（"自动弹出分析设置入口"）；出过报告后收起成一行，可点开改。
     val settingsOpenState = rememberSaveable(dataset.datasetId, report?.generatedAt) { mutableStateOf(report == null) }

@@ -70,6 +70,72 @@ size_t completeUtf8Prefix(const std::string& s) {
     return last;
 }
 
+/* 标准 UTF-8 -> Java String（UTF-16）。不能直接 NewStringUTF：
+ * MNN 输出是标准 UTF-8，emoji 等补充平面字符是 4 字节，而 JNI Modified UTF-8 不接受
+ * 4 字节序列（CheckJNI 会以 illegal continuation byte 直接 SIGABRT）；非法/截断字节
+ * 统一替换为 U+FFFD，避免模型输出尾部截断时把进程带走。 */
+jstring newJavaString(JNIEnv* env, const std::string& utf8) {
+    if (env == nullptr) return nullptr;
+    std::vector<jchar> out;
+    out.reserve(utf8.size());
+    size_t i = 0;
+    while (i < utf8.size()) {
+        const unsigned char c = static_cast<unsigned char>(utf8[i]);
+        unsigned int cp = 0;
+        size_t len = 0;
+        if (c < 0x80) {
+            cp = c;
+            len = 1;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            len = 2;
+            cp = c & 0x1F;
+        } else if (c >= 0xE0 && c <= 0xEF) {
+            len = 3;
+            cp = c & 0x0F;
+        } else if (c >= 0xF0 && c <= 0xF4) {
+            len = 4;
+            cp = c & 0x07;
+        } else {
+            out.push_back(static_cast<jchar>(0xFFFD));
+            ++i;
+            continue;
+        }
+        if (i + len > utf8.size()) {
+            out.push_back(static_cast<jchar>(0xFFFD));
+            break;
+        }
+        bool ok = true;
+        for (size_t k = 1; k < len; ++k) {
+            const unsigned char cc = static_cast<unsigned char>(utf8[i + k]);
+            if ((cc & 0xC0) != 0x80) {
+                ok = false;
+                break;
+            }
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        if (ok) {
+            if (len == 2 && cp < 0x80) ok = false;
+            else if (len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) ok = false;
+            else if (len == 4 && (cp < 0x10000 || cp > 0x10FFFF)) ok = false;
+        }
+        if (!ok) {
+            out.push_back(static_cast<jchar>(0xFFFD));
+            ++i;
+            continue;
+        }
+        if (cp <= 0xFFFF) {
+            out.push_back(static_cast<jchar>(cp));
+        } else {
+            cp -= 0x10000;
+            out.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
+            out.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
+        }
+        i += len;
+    }
+    if (out.empty()) return env->NewStringUTF("");
+    return env->NewString(out.data(), static_cast<jsize>(out.size()));
+}
+
 /* MNN 每解码出一段就 << 到 ostream 并 flush。
  * 非流式调用只要整段；流式调用每切出一个完整 UTF-8 段就回调 Java 侧一次。 */
 class ChunkBuffer : public std::streambuf {
@@ -135,7 +201,7 @@ private:
 
     void emit(const std::string& text) {
         if (text.empty() || mEnv == nullptr || mCallback == nullptr || mOnToken == nullptr) return;
-        jstring chunk = mEnv->NewStringUTF(text.c_str());
+        jstring chunk = newJavaString(mEnv, text);
         if (chunk != nullptr) {
             mEnv->CallVoidMethod(mCallback, mOnToken, chunk);
             mEnv->DeleteLocalRef(chunk);
@@ -201,7 +267,7 @@ Java_zcx_datainsight_platform_agent_NativeLocalLlm_nativeGenerate(
     auto* llm = reinterpret_cast<MNN::Transformer::Llm*>(handle);
     if (llm == nullptr) {
         writeReadings(env, readings, out);
-        return env->NewStringUTF("");
+        return newJavaString(env, "");
     }
     const std::string text = readString(env, prompt);
     ChunkBuffer buffer(env, nullptr);
@@ -216,7 +282,7 @@ Java_zcx_datainsight_platform_agent_NativeLocalLlm_nativeGenerate(
         out[3] = static_cast<jlong>(context->output_tokens.size());
     }
     writeReadings(env, readings, out);
-    return env->NewStringUTF(buffer.takeAll().c_str());
+    return newJavaString(env, buffer.takeAll());
 }
 
 /* 流式：每切出一段完整 UTF-8 就回调 tokenCallback.onToken(String)；
@@ -229,7 +295,7 @@ Java_zcx_datainsight_platform_agent_NativeLocalLlm_nativeGenerateStream(
     auto* llm = reinterpret_cast<MNN::Transformer::Llm*>(handle);
     if (llm == nullptr) {
         writeReadings(env, readings, out);
-        return env->NewStringUTF("");
+        return newJavaString(env, "");
     }
     const std::string text = readString(env, prompt);
     ChunkBuffer buffer(env, tokenCallback);
@@ -244,7 +310,7 @@ Java_zcx_datainsight_platform_agent_NativeLocalLlm_nativeGenerateStream(
         out[3] = static_cast<jlong>(context->output_tokens.size());
     }
     writeReadings(env, readings, out);
-    return env->NewStringUTF(buffer.takeAll().c_str());
+    return newJavaString(env, buffer.takeAll());
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -287,7 +353,7 @@ Java_zcx_datainsight_platform_agent_NativeLocalLlm_nativeGenerateWithPrefix(
     auto* llm = reinterpret_cast<MNN::Transformer::Llm*>(handle);
     if (llm == nullptr) {
         writeReadings(env, readings, out);
-        return env->NewStringUTF("");
+        return newJavaString(env, "");
     }
     const std::string packed = readString(env, payload);
     std::string cacheName;
@@ -367,7 +433,7 @@ Java_zcx_datainsight_platform_agent_NativeLocalLlm_nativeGenerateWithPrefix(
         }
     }
     writeReadings(env, readings, out);
-    return env->NewStringUTF(buffer.takeAll().c_str());
+    return newJavaString(env, buffer.takeAll());
 }
 
 extern "C" JNIEXPORT void JNICALL

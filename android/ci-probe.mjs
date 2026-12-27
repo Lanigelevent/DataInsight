@@ -4847,7 +4847,7 @@ const CHECKS = [
     run: async (ctx) => {
       /* 这一段全部喂**造的** info/fp：不落盘、不哈希。ci-probe 全量要跑一百多次（正向一次 +
        * 每条变异一次），而 build-fingerprint 自己的 `--selftest` 一次 1.5 秒；落盘级的行为
-       * （排除清单、秘密守卫、锁、真包配对）归那 41 条自证管，探针这边只钉住"五态怎么走"
+       * （排除清单、秘密守卫、锁、真包配对）归 build-fingerprint --selftest 那套自证管，探针这边只钉住"五态怎么走"
        * 与"谁必须调谁"。同一条断言不在两处各写一遍（M3-C-036）。 */
       const bad = []
       const m = await import(pathToFileURL(join(ctx.android, 'build-fingerprint.mjs')).href)
@@ -9913,6 +9913,13 @@ const CHECKS = [
       const jni = ctx.read('prebuilt/mnn/jni/local_llm_jni.cpp')
       if (!/firstWriteUs/.test(jni) || !/SetLongArrayRegion/.test(jni)) bad.push('JNI 不再记首写出时刻（TTFT 退回 llm_bench 代理口径）')
       if (!/getContext\(\)/.test(jni) || !/output_tokens\.size\(\)/.test(jni)) bad.push('JNI 不再取 MNN 上下文读数（prefill/decode/产出 token 数）')
+      /* 2026-12-27 真机 4B 管廊全链：输出含 4 字节 UTF-8（emoji），直接 NewStringUTF 被 CheckJNI 判非法并以 SIGABRT 中止。 */
+      if (!/jstring newJavaString\(/.test(jni) || !/NewString\(out\.data\(\)/.test(jni)) {
+        bad.push('JNI 输出没走 UTF-8→UTF-16 转换：4 字节 UTF-8（emoji）会让 NewStringUTF 在 CheckJNI 下 SIGABRT')
+      }
+      if (/NewStringUTF\((?:text\.c_str\(\)|buffer\.takeAll\(\)\.c_str\(\)|mPending\.c_str\(\))/.test(jni)) {
+        bad.push('JNI 仍把模型输出直接交给 NewStringUTF：标准 UTF-8 4 字节/非法字节不被 Modified UTF-8 接受')
+      }
       /* 5.3 起运行时选项从 C++ 常量搬到 LocalRuntimeOptions（可覆盖、可 A/B）；
        * 钉住的内容不许变：low 精度 / low 内存 / 4 线程 = llm_bench 真机口径。 */
       const runtimeOptions = ctx.read('app/src/main/java/zcx/datainsight/platform/agent/LocalRuntimeOptions.kt')
@@ -10804,11 +10811,11 @@ const CHECKS = [
       const chat = stripComments(ctx.read(P + 'ui/screens/ChatScreen.kt'))
       const requestFactory = stripComments(ctx.read(P + 'AnalysisRequestFactory.kt'))
       const engineTest = stripComments(ctx.read('app/src/test/java/zcx/datainsight/platform/agent/ReportMaterialPolicyTest.kt'))
-      for (const needle of ['fun available(', 'fun effective(', 'if (hasText) listOf(AgentEngine.CLASSIC) else declared', 'hasText -> AgentEngine.CLASSIC', 'fun label(']) {
+      for (const needle of ['fun available(', 'fun effective(', 'if (hasText || localBrief) listOf(AgentEngine.CLASSIC) else declared', 'hasText || localBrief -> AgentEngine.CLASSIC', 'fun label(']) {
         if (!enginePolicy.includes(needle)) bad.push(`材料感知引擎策略缺失：${needle}`)
       }
-      if (!chat.includes('ReportMaterialPolicy.available(hasText, state.reportEngines)') ||
-          !chat.includes('ReportMaterialPolicy.effective(hasText, state.selectedReportEngineId, state.reportEngines)') ||
+      if (!chat.includes('ReportMaterialPolicy.available(hasText, state.reportEngines, localBrief)') ||
+          !chat.includes('ReportMaterialPolicy.effective(hasText, state.selectedReportEngineId, state.reportEngines, localBrief)') ||
           !requestFactory.includes('ReportMaterialPolicy.effective(')) {
         bad.push('分析设定或请求出口没有按材料纠正引擎：正文仍会静默改道')
       }
@@ -14642,6 +14649,13 @@ async function main() {
       expect: 'local-llm-runtime',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/agent/ResidentLocalLlm.kt',
         'engine.resetCancel(active)', 'Unit'),
+    },
+    {
+      name: '本机 JNI 输出退回直接 NewStringUTF（emoji/4 字节 UTF-8 触发 CheckJNI abort）⇒ local-llm-runtime 红',
+      expect: 'local-llm-runtime',
+      apply: (dir) => patch(dir, 'android/prebuilt/mnn/jni/local_llm_jni.cpp',
+        '    ChunkBuffer buffer(env, nullptr);\n    std::ostream os(&buffer);\n    llm->response(text, &os, nullptr, static_cast<int>(maxTokens));\n    buffer.flushPending();\n    const auto* context = llm->getContext();\n    if (buffer.firstWriteUs() >= 0) out[0] = buffer.firstWriteUs() / 1000;\n    if (context != nullptr) {\n        out[1] = context->prefill_us / 1000;\n        out[2] = context->decode_us / 1000;\n        out[3] = static_cast<jlong>(context->output_tokens.size());\n    }\n    writeReadings(env, readings, out);\n    return newJavaString(env, buffer.takeAll());',
+        '    ChunkBuffer buffer(env, nullptr);\n    std::ostream os(&buffer);\n    llm->response(text, &os, nullptr, static_cast<int>(maxTokens));\n    buffer.flushPending();\n    const auto* context = llm->getContext();\n    if (buffer.firstWriteUs() >= 0) out[0] = buffer.firstWriteUs() / 1000;\n    if (context != nullptr) {\n        out[1] = context->prefill_us / 1000;\n        out[2] = context->decode_us / 1000;\n        out[3] = static_cast<jlong>(context->output_tokens.size());\n    }\n    writeReadings(env, readings, out);\n    return env->NewStringUTF(buffer.takeAll().c_str());'),
     },
     {
       name: '本机默认模型偷偷切成未验收候选 ⇒ local-model-catalog 红',
@@ -21930,8 +21944,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '进程内那路把取消位丢了（形参回默认恒 false）⇒ 按停止只断得掉 Node 那侧',
       expect: 'report-view-contract',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/InProcessAnalysis.kt',
-        'host.report(dataset, ctx.overrides, cancelSignal = cancel, context = context, engineId = ctx.reportEngineId)',
-        'host.report(dataset, ctx.overrides, context = context, engineId = ctx.reportEngineId)'),
+        '            cancelSignal = cancel,\n            context = context,\n            engineId = ctx.reportEngineId,\n            localBrief = LocalReportPolicy.isLocal((ctx.plan as? ChannelPlan.Classic)?.channel),',
+        '            context = context,\n            engineId = ctx.reportEngineId,\n            localBrief = LocalReportPolicy.isLocal((ctx.plan as? ChannelPlan.Classic)?.channel),'),
     },
     {
       name: 'ViewModel 交的取消位写死成 false（形状在、值恒假）⇒ 取消位那格红',
@@ -22292,8 +22306,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '把显示串 brief 当引擎入参发出去 ⇒ 中文轴值被当 id 用，静默回退默认包（in-process-settings-authority 红）',
       expect: 'in-process-settings-authority',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/InProcessAnalysis.kt',
-        'host.report(dataset, ctx.overrides, cancelSignal = cancel, context = context, engineId = ctx.reportEngineId)',
-        'host.report(dataset, ctx.brief, cancelSignal = cancel, context = context, engineId = ctx.reportEngineId)'),
+        '            ctx.overrides,\n            cancelSignal = cancel,',
+        '            ctx.brief,\n            cancelSignal = cancel,'),
     },
     {
       name: '发出口改成空表（接了但没接上）⇒ 设定不再从落盘存储现取（in-process-settings-authority 红）',
@@ -22658,7 +22672,7 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '正文材料引擎列表又退回全部 Agent 选项（静默改道复发）',
       expect: 'text-chain-t1b',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/agent/ReportMaterialPolicy.kt',
-        'if (hasText) listOf(AgentEngine.CLASSIC) else declared',
+        'if (hasText || localBrief) listOf(AgentEngine.CLASSIC) else declared',
         'declared'),
     },
     {
@@ -22672,7 +22686,7 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '请求出口绕过材料感知引擎策略（界面选了经典但实跑仍按残留 Agent id）',
       expect: 'text-chain-t1b',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/AnalysisRequestFactory.kt',
-        'engineId = ReportMaterialPolicy.effective(hasText, snapshot.selectedReportEngineId, snapshot.reportEngines),',
+        'engineId = ReportMaterialPolicy.effective(hasText, snapshot.selectedReportEngineId, snapshot.reportEngines, localBrief),',
         'engineId = snapshot.selectedReportEngineId,'),
     },
     {

@@ -147,6 +147,7 @@ class DocumentAnalysisProbeActivity : Activity() {
                             "analysis.depth" to "standard",
                         ),
                         engineId = "report-deepdive",
+                        localBrief = true,
                     )
                     Log.i(TAG, "DOCX_ANALYSIS_REPORT_END chars=${result.report.length}")
                     File(outDir, "$stem.md").writeText(result.report)

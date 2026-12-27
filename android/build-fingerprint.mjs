@@ -15,7 +15,7 @@
  *   的写法与核验、assets 的串行锁——四红的**最小修复**在卡片后续步骤里落进各自脚本。
  *
  * 口径（卡片第 1–2 步；**批 CU 2026-11-15 把 payload / runtime 两组退役，6→4**）：
- *   分组：`shell`（Kotlin / Manifest / res / Gradle 与版本配置 / ProGuard / detekt /
+ *   分组：`shell`（Kotlin / Manifest / res / 原生库 jniLibs / JNI 源码 / Gradle 与版本配置 / ProGuard / detekt /
  *   打包脚本）、`capability`（根插件声明）、`upstream`（编进 classes.dex 的 str-agent 源码）、
  *   `criteria`（判据与闸门：ci-probe / 台账 / device-check / audit-apk / gates / 行尾归一）。
  *   **stepx 不再进任何进包组**：app.zip 退役后它是 PC 侧门禁夹具，只有 `stepx/test/gates.js`
@@ -141,7 +141,8 @@ const PRIVATE_KEY_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----/
  */
 const GROUPS = {
   shell: {
-    dirs: ['android/app/src/main/java', 'android/app/src/main/res'],
+    /* 2026-12-27：原生库 jniLibs 与 JNI 源码也是真进包的运行字节，之前漏在指纹外（改 .so 聚合不变）。 */
+    dirs: ['android/app/src/main/java', 'android/app/src/main/res', 'android/app/src/main/jniLibs', 'android/prebuilt/mnn/jni'],
     files: [
       'android/app/src/main/AndroidManifest.xml',
       'android/app/build.gradle',
@@ -660,6 +661,16 @@ export function selfTest(log = console.log) {
     fs.rmSync(path.join(e2, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'))
     const f7 = fingerprint({ root: e2 }).fp
     check('shell 删一个文件 ⇒ 指纹变', f7.groups.shell !== f1.groups.shell)
+    const soTree = fresh()
+    const soBase = fingerprint({ root: soTree }).fp
+    put(soTree, 'android/app/src/main/jniLibs/arm64-v8a/libdilocal.so', 'so-v1')
+    const fso = fingerprint({ root: soTree }).fp
+    check('改原生库 .so ⇒ shell 与聚合变（jniLibs 不能漏出构建来源）',
+      fso.groups.shell !== soBase.groups.shell && fso.aggregate !== soBase.aggregate)
+    put(soTree, 'android/prebuilt/mnn/jni/local_llm_jni.cpp', '// jni v2')
+    const fjni = fingerprint({ root: soTree }).fp
+    check('改 JNI 源码 ⇒ shell 与聚合变（prebuilt/mnn/jni 在 shell 组）',
+      fjni.groups.shell !== fso.groups.shell && fjni.aggregate !== fso.aggregate)
 
     /* 时间戳不参与：抹新旧 mtime 判不出任何东西（红③）。 */
     const g = fresh()
