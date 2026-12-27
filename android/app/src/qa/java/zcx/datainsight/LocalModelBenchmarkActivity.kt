@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import org.json.JSONObject
+import zcx.datainsight.platform.agent.LocalBenchmarkDiscipline
 import zcx.datainsight.platform.agent.LocalRuntimeOptions
 import zcx.datainsight.platform.agent.LocalTokenSink
 import zcx.datainsight.platform.agent.NativeLocalLlm
@@ -239,14 +240,10 @@ class LocalModelBenchmarkActivity : Activity() {
         }
     }
 
-    private fun benchmarkPrompt(case: Case): String {
-        /* 2026-12-25：缺数字格式纪律时，repetition_penalty 1.2 下 `2,000` 千分位 / 中文数字两例会失分；
-         * 在含数字的题面给系统提示补一条格式纪律（与 LocalPromptBudget 旧门控版同文同构，题面无数字的不加）。 */
-        val rule = if (case.prompt.any { it.isDigit() }) "\n" + NUMBER_FORMAT_RULE else ""
-        return budgetedLocalPrompt(
-            listOf("system" to (ReportWritingPolicy.REQUIREMENTS + rule), "user" to case.prompt),
+    private fun benchmarkPrompt(case: Case): String =
+        budgetedLocalPrompt(
+            listOf("system" to (ReportWritingPolicy.REQUIREMENTS + LocalBenchmarkDiscipline.suffixFor(case.prompt)), "user" to case.prompt),
         )
-    }
 
     private fun readCases(text: String): List<Case> {
         val array = JSONArray(text)
@@ -334,6 +331,5 @@ class LocalModelBenchmarkActivity : Activity() {
 
     private companion object {
         const val TAG = "LocalModelBenchmark"
-        const val NUMBER_FORMAT_RULE = "本地数字格式纪律：数字一律用阿拉伯数字原样书写（如 2000、700），不要写成中文数字（如两千、七百），不要加千分位逗号（如 2,000）。"
     }
 }

@@ -70,7 +70,11 @@ internal object StudioPayloads {
     fun verification(json: JSONObject?): StudioVerification? {
         if (json == null) return null
         val studio = json.opt("studio")
-        val text = if (studio is Boolean) studio.toString() else studio?.toString() ?: "unknown"
+        val text = when {
+            studio is Boolean -> studio.toString()
+            studio == null || studio === JSONObject.NULL -> "unknown"
+            else -> studio.toString()
+        }
         return StudioVerification(
             loginHost = json.optBooleanOr("loginHost", false),
             studio = text,

@@ -2,6 +2,7 @@ package zcx.datainsight
 
 import com.stragent.core.csv.ColumnType
 import com.stragent.core.dataset.Dataset
+import com.stragent.core.ai.ChatResult
 import com.stragent.core.ports.LlmClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +54,10 @@ class AnalysisRunCoordinatorTest {
         var outcome: InProcessOutcome = InProcessOutcome.Unavailable("未配置"),
     ) : AnalysisRunPort {
         var runCalls = 0
+        var followupCalls = 0
         var lastCall: AnalysisRunCall? = null
+        var followupOutcome: InProcessFollowup = InProcessFollowup.Unavailable("not used")
+        var followupFailure: Throwable? = null
         val finished = CompletableDeferred<Unit>()
         override suspend fun run(call: AnalysisRunCall): InProcessOutcome {
             runCalls += 1
@@ -63,8 +67,11 @@ class AnalysisRunCoordinatorTest {
             return result
         }
 
-        override suspend fun followup(call: FollowupRunCall): InProcessFollowup =
-            InProcessFollowup.Unavailable("not used")
+        override suspend fun followup(call: FollowupRunCall): InProcessFollowup {
+            followupCalls += 1
+            followupFailure?.let { throw it }
+            return followupOutcome
+        }
     }
 
     private class FakeHost(
@@ -281,6 +288,20 @@ class AnalysisRunCoordinatorTest {
         assertTrue("确定性子任务没登记停止槽位，收尾不得清掉别人登记的停止目标", host.activeClients.current(ActiveClients.Slot.ANALYSIS) === other)
     }
 
+    private fun reportFixture(report: String = "旧轮正文") = AgentReport(
+        agentId = AnalysisPaths.IN_PROCESS_AGENT_ID,
+        agentName = "AI 生成（进程内）",
+        datasetId = "ds_1",
+        datasetName = "样例",
+        goal = "看趋势",
+        report = report,
+        steps = emptyList(),
+        calls = 0,
+        failed = 0,
+        degraded = false,
+        generatedAt = "2026-12-26 00:00",
+    )
+
     @Test
     fun `迟到结果不发布不覆盖新一轮运行位`() = runBlocking {
         val report = AgentReport(
@@ -310,6 +331,56 @@ class AnalysisRunCoordinatorTest {
         assertNull(host.state.value.agentReport)
         assertTrue("迟到旧结果不能关掉新轮运行位", host.state.value.agentRunning)
         assertTrue(host.state.value.agentStreamText.isEmpty())
+    }
+
+    @Test
+    fun `确定性追问成功发布回答并复位上一轮取消位且清空停止槽`() = runBlocking {
+        val initial = snapshot()
+        val host = FakeHost(MutableStateFlow(initial), plan = ChannelPlan.Deterministic(null))
+        host.inProcessCanceled = true
+        host.analysisRunPort.followupOutcome = InProcessFollowup.Answered(ChatResult("因为促销", 12, false), null, "原始稿")
+        AnalysisRunCoordinator(host).runInProcessFollowup(reportFixture(), "为什么下降？", initial)
+        val done = withTimeout(3_000) { host.state.first { it.followupAnswer != null || it.followupError != null } }
+        assertEquals(1, host.analysisRunPort.followupCalls)
+        assertEquals("因为促销", done.followupAnswer?.answer)
+        assertEquals("为什么下降？", done.followupAnswer?.question)
+        assertFalse(done.followupRunning)
+        assertNull(done.followupError)
+        assertTrue(done.followupStreamText.isEmpty())
+        assertEquals(1, host.beginForegroundCalls)
+        assertEquals(1, host.endForegroundCalls)
+        assertNull(host.activeClients.current(ActiveClients.Slot.FOLLOWUP))
+    }
+
+    @Test
+    fun `追问外发未同意时不调端口并交回可读原因`() = runBlocking {
+        val initial = snapshot()
+        val host = FakeHost(MutableStateFlow(initial), consent = false, plan = ChannelPlan.Classic(Channel.OPENAI))
+        AnalysisRunCoordinator(host).runInProcessFollowup(reportFixture(), "问一下", initial)
+        val done = withTimeout(3_000) { host.state.first { it.followupError != null } }
+        assertEquals(0, host.analysisRunPort.followupCalls)
+        assertEquals(1, host.consentPreviews.size)
+        assertTrue(done.followupError.orEmpty().contains("未同意外发"))
+        assertFalse(done.followupRunning)
+        assertTrue(done.followupStreamText.isEmpty())
+        assertEquals(0, host.beginForegroundCalls)
+    }
+
+    @Test
+    fun `追问端口抛错映射为可读失败并清空运行位`() = runBlocking {
+        val initial = snapshot()
+        val host = FakeHost(MutableStateFlow(initial), plan = ChannelPlan.Deterministic(null))
+        host.analysisRunPort.followupFailure = IllegalStateException("模型超时")
+        AnalysisRunCoordinator(host).runInProcessFollowup(reportFixture(), "问一下", initial)
+        val done = withTimeout(3_000) { host.state.first { it.followupError != null } }
+        assertEquals(1, host.analysisRunPort.followupCalls)
+        assertTrue("失败原因应保留原文：${done.followupError}", done.followupError.orEmpty().contains("这一轮追问没成功：模型超时"))
+        assertFalse(done.followupRunning)
+        assertTrue(done.followupStreamText.isEmpty())
+        assertNull(done.followupAnswer)
+        assertEquals(1, host.beginForegroundCalls)
+        assertEquals(1, host.endForegroundCalls)
+        assertNull(host.activeClients.current(ActiveClients.Slot.FOLLOWUP))
     }
 
     companion object {

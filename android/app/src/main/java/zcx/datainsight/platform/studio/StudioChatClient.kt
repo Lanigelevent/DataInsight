@@ -14,10 +14,11 @@ class StudioChatClient(
     private val env: StudioEnv,
     private val store: StudioSessionStore,
     private val transport: StudioTransport,
+    chatTransportOverride: StudioChatTransport? = null,
 ) : StudioChatPort {
 
     private val projectCache = LinkedHashMap<String, String>(16, 0.75f, true)
-    private val chatTransport: StudioChatTransport by lazy { OkHttpStudioChatTransport() }
+    private val chatTransport: StudioChatTransport by lazy { chatTransportOverride ?: OkHttpStudioChatTransport() }
 
     /** 会话 cookie：只交内存给 WS 握手；空串 = 未登录。 */
     fun sessionCookie(): String = store.readSession().cookie
@@ -73,7 +74,8 @@ class StudioChatClient(
         val status = reply?.status ?: -1
         val doc = reply?.let { runCatching { JSONObject(it.text) }.getOrNull() }
         val id = doc?.let { d ->
-            d.optJSONObject("project")?.optString("id", "")?.ifEmpty { d.optString("id", "") } ?: ""
+            val projectId = d.optJSONObject("project")?.optString("id", "").orEmpty()
+            projectId.ifEmpty { d.optString("id", "") }
         } ?: ""
         val problem = when {
             reply == null -> "连不上 Step Studio（创建项目失败）"

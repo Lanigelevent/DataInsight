@@ -13,6 +13,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import zcx.datainsight.platform.agent.LocalBenchmarkDiscipline
 import zcx.datainsight.platform.agent.LocalRuntimeOptions
 import zcx.datainsight.platform.agent.LocalTokenSink
 import zcx.datainsight.platform.agent.NativeLocalLlm
@@ -121,7 +122,7 @@ class LocalModelBenchmarkDeviceTest {
     }
 
     private fun benchmarkPrompt(case: Case): String = budgetedLocalPrompt(
-        listOf("system" to ReportWritingPolicy.REQUIREMENTS, "user" to case.prompt),
+        listOf("system" to (ReportWritingPolicy.REQUIREMENTS + LocalBenchmarkDiscipline.suffixFor(case.prompt)), "user" to case.prompt),
     )
 
     private fun readCases(text: String): List<Case> {

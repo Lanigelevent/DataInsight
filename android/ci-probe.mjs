@@ -10722,6 +10722,7 @@ const CHECKS = [
       /* T3-b2a：阅读页交表格形状行＋统一分析入口；跳转走既有聊天动线。 */
       const record = stripComments(ctx.read(P + 'platform/text/TextRecordView.kt'))
       if (!record.includes('val mixedTable: String? = null')) bad.push('阅读视图不再带表格形状格')
+      if (!vm.includes('val mixed = mixedShapeOf(stored)')) bad.push('阅读页混合形状不再从 stored 现取（混合记录只剩正文半边）')
       if (!vm.includes('DatasetMetricsWording.structure(')) bad.push('阅读页不再现取表格/图片计数（混合记录只剩正文半边）')
       const screenT = stripComments(ctx.read(P + 'ui/screens/TextRecordScreen.kt'))
       if (!screenT.includes('view.mixedTable?.let')) bad.push('阅读页不再摆混合说明行')
@@ -23542,8 +23543,10 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
     },
     {
       /* 2026-12-26：平台层分母增至 139、宽泛 17（12.2%）后，退回三条只到 20/139≈14.4% <15%，
-       * 仍不构成"越过阈值"的回归；按当前分母改为同时退回四条（21/139≈15.1% >15%）。 */
-      name: 'P3.1 平台层把四条具体 catch 退回宽泛（棘轮逆转）⇒ exception-breadth 红',
+       * 仍不构成"越过阈值"的回归；按当前分母改为同时退回四条（21/139≈15.1% >15%）。
+       * 2026-12-27 全量变异暴露：平台层现为 147 条 catch / 宽泛 16（10.9%），退回四条只有 20/147≈13.6% <15%，
+       * 按当前分母改为同时退回七条（23/147≈15.6% >15%）。 */
+      name: 'P3.1 平台层把七条具体 catch 退回宽泛（棘轮逆转）⇒ exception-breadth 红',
       expect: 'exception-breadth',
       apply: (dir) => {
         patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/studio/StudioPrivateFiles.kt',
@@ -23554,6 +23557,12 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
           '} catch (_: AtomicMoveNotSupportedException) {', '} catch (_: Exception) {')
         patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/studio/StudioPrivateFiles.kt',
           '    } catch (_: UnsupportedOperationException) {', '    } catch (_: Exception) {')
+        patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/action/ActionEffectLedgerCodec.kt',
+          '        } catch (_: JSONException) {', '        } catch (_: Exception) {')
+        patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/action/DataActionCodec.kt',
+          '} catch (_: JSONException) {', '} catch (_: Exception) {')
+        patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/agent/ModelConnection.kt',
+          '        } catch (e: IllegalStateException) {', '        } catch (e: Exception) {')
       },
     },
     {

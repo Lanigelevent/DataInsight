@@ -1,6 +1,8 @@
 package zcx.datainsight.platform.agent
 
 import com.stragent.core.csv.Csv
+import com.stragent.core.dataset.TextContent
+import com.stragent.core.dataset.TextSegment
 import com.stragent.core.dataset.datasetFromParsed
 import com.stragent.core.report.AnomalySeverity
 import org.junit.Assert.assertEquals
@@ -108,5 +110,37 @@ class DeterministicNarrationTest {
         val ledger = ledgerOf(channelCsv, "渠道表")
         val out = DeterministicNarration.withAmooNarration(ledger, "这份数据的金额增长了 999 倍。")
         assertEquals("编出来的数必须被同一把尺子抓到", ProvenanceVerdict.FAILED, out.provenance)
+    }
+
+    @Test
+    fun 正文材料走原文抽取且不给已核对结论() {
+        val content = TextContent(
+            listOf(
+                TextSegment(1, "监测频率为每日一次，预警等级为二级。", TextSegment.Kind.PARAGRAPH),
+                TextSegment(2, "全自动全站仪用于围护结构顶部水平位移监测。", TextSegment.Kind.PARAGRAPH),
+            ),
+        )
+        val prose = datasetFromParsed("材料", 0L, Csv.parseDelimited("月份,金额\n")).copy(text = content)
+        val out = DeterministicNarration.forMaterial(prose, reason = " ")
+        assertTrue(out.markdown.contains("## 材料概况"))
+        assertTrue(out.markdown.contains("## 正文材料"))
+        assertTrue(out.markdown.contains("原文要点") || out.markdown.contains("没有抽取到长度适宜的原文句子"))
+        assertEquals("纯正文没有可核算的表格数字，只能报 SKIPPED", ProvenanceVerdict.SKIPPED, out.provenance)
+        assertTrue(out.diagnostics.contains("这一轮没有选择模型通道"))
+
+        val mixed = datasetFromParsed("渠道表", 0L, Csv.parseDelimited(channelCsv)).copy(text = content)
+        val both = DeterministicNarration.forMaterial(mixed, "选了模型但不可用")
+        assertTrue(both.markdown.contains("## 关键数字"))
+        assertTrue(both.markdown.contains("## 正文材料"))
+        assertTrue(both.diagnostics.contains("选了模型但不可用"))
+    }
+
+    @Test
+    fun 正文为空时也可交出一份不补写的材料概况() {
+        val empty = datasetFromParsed("空", 0L, Csv.parseDelimited("月份,金额\n")).copy(text = TextContent(emptyList()))
+        val out = DeterministicNarration.forMaterial(empty, null)
+        assertTrue(out.markdown.contains("本材料为正文或文字型内容，共 0 字"))
+        assertTrue(out.markdown.contains("不补写观点"))
+        assertEquals(ProvenanceVerdict.SKIPPED, out.provenance)
     }
 }
