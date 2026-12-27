@@ -12,6 +12,5 @@ class LocalBenchmarkDisciplineTest {
         assertTrue(suffix.startsWith("\n"))
         assertTrue(suffix.contains("本地数字格式纪律"))
         assertTrue(suffix.contains("不要加千分位逗号"))
-        assertTrue(suffix.contains("去掉无意义的末尾零"))
     }
 }

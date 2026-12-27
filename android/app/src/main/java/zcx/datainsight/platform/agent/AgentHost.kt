@@ -197,6 +197,16 @@ class AgentHost(
     fun datasetOf(name: String, csvText: String, importedAt: Long): Dataset =
         datasetFromParsed(name, importedAt, Csv.limitRows(Csv.parseDelimited(csvText)))
 
+    private fun selectedEngineOverrides(
+        overrides: Map<String, String>,
+        engineId: String?,
+        localBrief: Boolean,
+    ): Map<String, String> = when {
+        localBrief -> overrides + (ReportMaterialPolicy.ENGINE_KEY to AgentEngine.CLASSIC)
+        engineId.isNullOrBlank() -> overrides
+        else -> overrides + (ReportMaterialPolicy.ENGINE_KEY to engineId)
+    }
+
     /** [styleOverrides]：`analysis.industry/reportType/style/depth/audience/requirements`（契约 v1 §3）；空 = 用 prefs 里的值。 */
     @Suppress("LongParameterList")
     fun report(
@@ -209,11 +219,7 @@ class AgentHost(
     ): AgentRunResult {
         val started = System.currentTimeMillis()
         val effectiveOverrides = if (localBrief) LocalReportPolicy.forceOverrides(styleOverrides) else styleOverrides
-        val selected = if (engineId.isNullOrBlank()) {
-            effectiveOverrides
-        } else {
-            effectiveOverrides + (ReportMaterialPolicy.ENGINE_KEY to engineId)
-        }
+        val selected = selectedEngineOverrides(effectiveOverrides, engineId, localBrief)
         val requestedEngine = if (localBrief) {
             AgentEngine.CLASSIC
         } else {

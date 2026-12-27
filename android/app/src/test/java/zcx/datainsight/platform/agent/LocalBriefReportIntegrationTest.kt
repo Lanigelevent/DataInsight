@@ -52,6 +52,31 @@ class LocalBriefReportIntegrationTest {
     }
 
     @Test
+    fun `本地简略模式忽略调用方传入的非经典引擎并强制经典`() {
+        val (host, llm) = hostWith("## 总体概览\n\n本报告给出 999 的结论。\n")
+        try {
+            val dataset = host.datasetOf("orders.csv", "渠道,金额\n线上,120\n", importedAt = 1)
+            val result = host.report(
+                dataset,
+                styleOverrides = mapOf(
+                    "analysis.reportType" to "standard",
+                    "analysis.depth" to "deep",
+                    ReportMaterialPolicy.ENGINE_KEY to "report-deepdive",
+                ),
+                engineId = "report-deepdive",
+                localBrief = true,
+            )
+            assertEquals("classic", result.engineId)
+            assertFalse(result.view.gate.gateFailed)
+            assertTrue(result.view.qualityNotes.any { it.contains("宽松档") })
+            val prompt = llm.prompts.joinToString("\n")
+            assertTrue(prompt.contains("一页纸执行摘要"))
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
     fun `非本地模式保持严格门禁`() {
         val (host, _) = hostWith("## 总体概览\n\n本报告给出 999 的结论。\n")
         try {
