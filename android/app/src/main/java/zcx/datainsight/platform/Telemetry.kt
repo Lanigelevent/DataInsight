@@ -2,6 +2,7 @@ package zcx.datainsight.platform
 
 import android.content.Context
 import java.io.File
+import androidx.core.content.edit
 
 /**
  * 崩溃/核心指标的 opt-in 本地队列入口（默认关闭）。
@@ -21,9 +22,7 @@ internal object Telemetry {
 
     fun setOptIn(context: Context, optIn: Boolean) {
         context.getSharedPreferences(TelemetryPolicy.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(TelemetryPolicy.KEY_OPT_IN, TelemetryPolicy.encode(optIn))
-            .apply()
+            .edit { putString(TelemetryPolicy.KEY_OPT_IN, TelemetryPolicy.encode(optIn)) }
         enabled = optIn
         if (!optIn) runCatching { queue?.clear() }
     }

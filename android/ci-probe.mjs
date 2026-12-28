@@ -2188,7 +2188,7 @@ const CHECKS = [
       const bad = []
       const has = (s, n) => s.includes(n)
       for (const [ok, why] of [
-        [has(ds, 'val compactHeight = LocalConfiguration.current.screenHeightDp < 480'), '横屏闸没了：矮屏又回到"0 条记录可见"'],
+        [has(ds, 'val compactHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }'), '横屏闸没了：矮屏又回到"0 条记录可见"'],
         [has(ds, 'HistoryEntryButtons('), '历史入口没有收成可复用件（两种摆放会各写一份）'],
         [has(ds, 'modifier = Modifier.weight(1.4f),') && has(ds, 'modifier = Modifier.weight(1.6f),'), '横屏那一行里历史入口与搜索不再分宽'],
         [has(ds, 'ImportTableButton('), '表格导入没有收成可复用件'],
@@ -21849,7 +21849,7 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'S2 横屏闸写成恒假（矮屏又回到 0 条记录可见）⇒ compact-landscape 红',
       expect: 'compact-landscape',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/DatasetsScreen.kt',
-        'val compactHeight = LocalConfiguration.current.screenHeightDp < 480',
+        'val compactHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }',
         'val compactHeight = false'),
     },
     {

@@ -208,4 +208,82 @@ class LocalLlmClientTest {
         unprefixed.chat("m", listOf("system" to system, "user" to "任务B"), 0.0, 64)
         assertEquals("未开 kvcache_mmap 不碰前缀通道", 0, engine.prefixRequests.size)
     }
+
+    /** 模拟 2026-12-28 真机：map 输出完整 JSON 后继续输出说明/重写，支持从回调线程取消。 */
+    private class MapJsonStreamingEngine(private val json: String, private val trailing: String) : LocalLlmEngine {
+        var cancelCalled = false
+        private var cancelled = false
+        override fun create(modelDir: String): Long = 7L
+        override fun generate(handle: Long, prompt: String, maxTokens: Int, readings: LongArray): String =
+            throw AssertionError("map 观察器应走流式路径")
+
+        override fun generateStream(
+            handle: Long,
+            prompt: String,
+            maxTokens: Int,
+            readings: LongArray,
+            onToken: (String) -> Unit,
+        ): String {
+            val sb = StringBuilder()
+            val chunks = listOf(json.take(json.length / 2), json.drop(json.length / 2), trailing)
+            for (c in chunks) {
+                if (cancelled) break
+                sb.append(c)
+                onToken(c)
+            }
+            longArrayOf(120, 80, 40, 42).copyInto(readings)
+            return sb.toString()
+        }
+
+        override fun cancel(handle: Long) {
+            cancelCalled = true
+            cancelled = true
+        }
+
+        override fun wasCancelled(handle: Long): Boolean = cancelled
+        override fun destroy(handle: Long) = Unit
+    }
+
+    @Test
+    fun `map 提示词见到完整 JSON 后提前取消并只返回干净 JSON`() {
+        val json = """{"points":[{"text":"要点","quote":"原文","segment":1}],"keyNumbers":["12"],"summary":"概述"}"""
+        val engine = MapJsonStreamingEngine(json, "\n```\n**注意：** 后面又重写了一大段")
+        val streaming = LocalLlmClient(dir, runtime = ResidentLocalLlm(engine))
+        val result = streaming.chat(
+            "m",
+            listOf("system" to "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON", "user" to "块正文"),
+            0.0,
+            512,
+        )
+        assertEquals("只返回完整 JSON 对象，不带尾部说明/重写", json, result.text)
+        assertTrue("见到完整 JSON 应取消后续生成", engine.cancelCalled)
+        assertFalse(result.truncated)
+        assertEquals(42, result.totalTokens)
+    }
+
+    @Test
+    fun `map 输出长时间不闭合到字符上限也提前取消并保留片段`() {
+        val prefix = """{"points":[{"text":" """ + "很长".repeat(3200)
+        val engine = MapJsonStreamingEngine(prefix, "")
+        val streaming = LocalLlmClient(dir, runtime = ResidentLocalLlm(engine))
+        val result = streaming.chat(
+            "m",
+            listOf("system" to "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON", "user" to "块正文"),
+            0.0,
+            512,
+        )
+        assertTrue(engine.cancelCalled)
+        assertTrue("应保留已生成片段：${result.text.length}", result.text.startsWith("""{"points":["""))
+        assertTrue(result.text.length >= MapJsonStopWatcher.DEFAULT_MAX_CHARS)
+    }
+
+    @Test
+    fun `非 map 提示词即使出现 JSON 也不提前取消`() {
+        val json = """{"points":[],"keyNumbers":[]}"""
+        val engine = FakeEngine().apply { response = json + "后续正文" }
+        val streaming = LocalLlmClient(dir, runtime = ResidentLocalLlm(engine))
+        val result = streaming.chat("m", listOf("user" to "普通报告"), 0.0, 64)
+        assertFalse(engine.cancelled)
+        assertEquals(json + "后续正文", result.text)
+    }
 }

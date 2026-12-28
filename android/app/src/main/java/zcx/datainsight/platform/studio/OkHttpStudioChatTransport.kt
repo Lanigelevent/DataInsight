@@ -97,7 +97,7 @@ class OkHttpStudioChatTransport(
                     turnMs,
                     TimeUnit.MILLISECONDS,
                 )
-                timers += scheduler.scheduleAtFixedRate({
+                timers += scheduler.scheduleWithFixedDelay({
                     if (done.count > 0L) runCatching { webSocket.send(StudioChatProtocol.ping()) }
                 }, pingMs, pingMs, TimeUnit.MILLISECONDS)
             }

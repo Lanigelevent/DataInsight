@@ -269,9 +269,11 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 以下为**可复跑命令**，由维护者在每轮发布后/月度窗口执行；写操作保留人工确认闸门，不自动推送：
 
 - **离线供应链+SBOM+许可基线**（只读/本地产物）：
+  - 一键入口：`node android/maintenance-check.mjs --with-oss --with-mirror`（本地先生成三份依赖图日志：`gradle -p android :app:dependencies --configuration debugRuntimeClasspath` / `qaUnitTestRuntimeClasspath`（AGP9 仅注册受测 qa 变体）与 `:benchmark:dependencies --configuration debugRuntimeClasspath`，输出 `android/build/logs/ma51-deps-{runtime,unit,benchmark}.log`；缺日志/工具返回 exit 2 不作数）
   - `node android/supply-chain-audit.mjs`（生成 `android/build/sbom/cyclonedx.json`，拒绝已知高危版本；CI `web` 班已覆盖）
-  - `node android/oss-audit.mjs --self-test`（纯函数正反例；全量审计需先按脚本头部生成 `android/build/logs/ma51-deps-*.log`）
-  - `node android/slsa-provenance.mjs --selftest`；正式包按 §7.4 用 `release-verify.mjs` 复核 provenance/SBOM
+  - `node android/oss-audit.mjs --self-test` / 全量 `node android/oss-audit.mjs --deps-dir android/build/logs`（登记表默认 `records/open-source-tracking.md`）
+  - `node android/slsa-provenance.mjs --selftest`、`node android/release-verify.mjs --selftest`；正式包按 §7.4 复核 provenance/SBOM
+  - 周期任务：`.gitea/workflows/maintenance.yml`（每月 1 日 03:00 UTC + `workflow_dispatch`）跑依赖图→OSS 全量→SBOM/自证→镜像导出 dry-run；只读不上传
 - **公开镜像同步（人工闸门）**：
   1. 内部/记录/镜像脚本先提交到 `master` 并确认工作树静止；确认无在途 CI run（本机 runner 同机）。
   2. 导出：`python records/evidence/github-mirror-2026-12-24/sanitize.py export HEAD <临时导出目录>`（排除 `records/`、`.gitea/`、`web/.diag/`、`android/real-wipe-allowance.json`）。

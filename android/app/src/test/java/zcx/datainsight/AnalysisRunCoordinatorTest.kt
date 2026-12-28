@@ -438,6 +438,40 @@ class AnalysisRunCoordinatorTest {
         assertNull(host.activeClients.current(ActiveClients.Slot.ANALYSIS))
     }
 
+
+    @Test
+    fun `分析结果不可用映射错误文案且不发布报告`() = runBlocking {
+        val host = FakeHost(MutableStateFlow(snapshot()), plan = ChannelPlan.Deterministic(null))
+        host.analysisRunPort.outcome = InProcessOutcome.Unavailable("模型不可用")
+        val ctx = context(host)
+        AnalysisRunCoordinator(host).runInProcessAnalysis("ds_1", host.state.value, ctx)
+        val state = withTimeout(3_000) { host.state.first { !it.agentRunning && it.agentError != null } }
+        assertEquals(1, host.analysisRunPort.runCalls)
+        assertEquals(0, host.rememberCalls)
+        assertNull(state.agentReport)
+        assertTrue("失败原因应透传：${state.agentError}", state.agentError.orEmpty().contains("模型不可用"))
+        assertEquals(1, host.beginForegroundCalls)
+        assertEquals(1, host.endForegroundCalls)
+        assertNull(host.runIdentity.openRun(RequestKind.Analysis))
+        assertNull(host.activeClients.current(ActiveClients.Slot.ANALYSIS))
+    }
+
+    @Test
+    fun `追问结果不可用映射错误文案并清空运行位`() = runBlocking {
+        val initial = snapshot()
+        val host = FakeHost(MutableStateFlow(initial), plan = ChannelPlan.Deterministic(null))
+        host.analysisRunPort.followupOutcome = InProcessFollowup.Unavailable("模型不可用")
+        AnalysisRunCoordinator(host).runInProcessFollowup(reportFixture(), "问一下", initial)
+        val done = withTimeout(3_000) { host.state.first { it.followupError != null && !it.followupRunning } }
+        assertEquals(1, host.analysisRunPort.followupCalls)
+        assertTrue("失败原因应透传：${done.followupError}", done.followupError.orEmpty().contains("模型不可用"))
+        assertNull(done.followupAnswer)
+        assertTrue(done.followupStreamText.isEmpty())
+        assertEquals(1, host.beginForegroundCalls)
+        assertEquals(1, host.endForegroundCalls)
+        assertNull(host.activeClients.current(ActiveClients.Slot.FOLLOWUP))
+    }
+
     companion object {
         private fun dataset(): Dataset = Dataset(
             name = "样例",

@@ -5,6 +5,7 @@ import com.stragent.core.ports.ChatResult
 import com.stragent.core.ports.LlmClient
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import zcx.datainsight.platform.AppRuntimeLog
 
 /**
@@ -17,6 +18,7 @@ import zcx.datainsight.platform.AppRuntimeLog
  * 5.3：流式不再是"跑完再整段交出去"——原生侧每切出一段完整 UTF-8 就回调一次，
  * 这里原样转给 `onToken`。整段仍是权威（ChatResult.text），增量只用于展示。
  */
+@Suppress("TooManyFunctions")
 internal class LocalLlmClient(
     private val modelDir: File,
     private val modelId: String = "qwen3-1.7b",
@@ -98,6 +100,9 @@ internal class LocalLlmClient(
         val prompt = budgetedLocalPrompt(messages, MAX_PROMPT_CHARS)
         val requestedMax = MAX_NEW_TOKENS
         val startedAt = System.currentTimeMillis()
+        val mapWatcher = mapWatcherFor(messages)
+        val earlyStop = AtomicBoolean(false)
+        val nativeToken = mapTokenSink(mapWatcher, earlyStop, onToken)
         /* prefix cache（2026-12-24 token 级）：仅开 kvcache_mmap 才走；命中省前缀 prefill，缺失整段生成并写缓存。 */
         val prefixChars = if (runtime.prefixCacheEnabled) stablePrefixChars(prompt) else 0
         AppRuntimeLog.log(
@@ -108,37 +113,88 @@ internal class LocalLlmClient(
             ),
         )
         val result = runCatching {
-            if (prefixChars > 0) {
-                val spec = PrefixCacheSpec(prefixCacheName(prompt, prefixChars), prefixChars)
-                runtime.generate(modelDir, prompt, requestedMax, onToken, spec)
-            } else {
-                runtime.generate(modelDir, prompt, requestedMax, onToken)
-            }
+            generateWithPrefix(prompt, requestedMax, nativeToken, prefixChars)
         }.getOrElse { error ->
-            val code = if (error is GenerationCancelled) "local_cancelled" else "local_error"
-            AppRuntimeLog.log(
-                "local_model_failed",
-                level = if (error is GenerationCancelled) "INFO" else "ERROR",
-                fields = mapOf(
-                    "modelId" to modelId,
-                    "promptChars" to prompt.length,
-                    "maxTokens" to requestedMax,
-                    "elapsedMs" to System.currentTimeMillis() - startedAt,
-                    "code" to code,
-                ),
-                error = error,
-            )
-            /* 失败也落账（ok=false + code），把读不到的首 token/token 数留空，不折成零。 */
-            onUsage?.invoke(modelId, null, false, code, startedAt, System.currentTimeMillis(), null)
-            throw when (error) {
-                is GenerationCancelled -> error
-                is LlmTransportException -> error
-                else -> LlmTransportException("本机模型生成失败：${error.message ?: error.javaClass.simpleName}", error)
+            throw logFailure(error, prompt.length, requestedMax, startedAt)
+        }
+        return finishInvoke(result, prompt, prefixChars, startedAt, mapWatcher, earlyStop)
+    }
+
+    /** 2026-12-28：本地 map 块在写出完整 JSON 后可能继续重写说明直到 16K 上限；只对 map 提示词收口。 */
+    private fun mapWatcherFor(messages: List<Pair<String, String>>): MapJsonStopWatcher? =
+        if (messages.any { (_, content) -> content.contains("从给定文本块中提取要点") }) {
+            MapJsonStopWatcher()
+        } else {
+            null
+        }
+
+    private fun mapTokenSink(
+        watcher: MapJsonStopWatcher?,
+        earlyStop: AtomicBoolean,
+        onToken: ((String) -> Unit)?,
+    ): ((String) -> Unit)? {
+        if (watcher == null) return onToken
+        return { token ->
+            if (!earlyStop.get()) {
+                if (watcher.feed(token)) {
+                    earlyStop.set(true)
+                    runtime.cancelActive()
+                } else {
+                    onToken?.invoke(token)
+                }
             }
         }
+    }
+
+    private fun generateWithPrefix(
+        prompt: String,
+        requestedMax: Int,
+        nativeToken: ((String) -> Unit)?,
+        prefixChars: Int,
+    ): LocalGenResult =
+        if (prefixChars > 0) {
+            val spec = PrefixCacheSpec(prefixCacheName(prompt, prefixChars), prefixChars)
+            runtime.generate(modelDir, prompt, requestedMax, nativeToken, spec)
+        } else {
+            runtime.generate(modelDir, prompt, requestedMax, nativeToken)
+        }
+
+    private fun logFailure(error: Throwable, promptChars: Int, requestedMax: Int, startedAt: Long): Throwable {
+        val code = if (error is GenerationCancelled) "local_cancelled" else "local_error"
+        AppRuntimeLog.log(
+            "local_model_failed",
+            level = if (error is GenerationCancelled) "INFO" else "ERROR",
+            fields = mapOf(
+                "modelId" to modelId,
+                "promptChars" to promptChars,
+                "maxTokens" to requestedMax,
+                "elapsedMs" to System.currentTimeMillis() - startedAt,
+                "code" to code,
+            ),
+            error = error,
+        )
+        /* 失败也落账（ok=false + code），把读不到的首 token/token 数留空，不折成零。 */
+        onUsage?.invoke(modelId, null, false, code, startedAt, System.currentTimeMillis(), null)
+        return when (error) {
+            is GenerationCancelled -> error
+            is LlmTransportException -> error
+            else -> LlmTransportException("本机模型生成失败：${error.message ?: error.javaClass.simpleName}", error)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun finishInvoke(
+        result: LocalGenResult,
+        prompt: String,
+        prefixChars: Int,
+        startedAt: Long,
+        watcher: MapJsonStopWatcher?,
+        earlyStop: AtomicBoolean,
+    ): ChatResult {
         val finishedAt = System.currentTimeMillis()
         val readings = result.readings
-        if (result.cancelled) {
+        val earlyJson = if (earlyStop.get()) watcher?.output else null
+        if (result.cancelled && earlyJson == null) {
             AppRuntimeLog.log(
                 "local_model_cancelled",
                 fields = mapOf(
@@ -151,29 +207,37 @@ internal class LocalLlmClient(
             onUsage?.invoke(modelId, readings.tokens, false, "local_cancelled", startedAt, finishedAt, readings.ttftMs)
             throw GenerationCancelled("本机模型生成已取消")
         }
-        val capped = readings.tokens >= requestedMax
-        AppRuntimeLog.log(
-            "local_model_finished",
-            fields = mapOf(
-                "modelId" to modelId,
-                "promptChars" to prompt.length,
-                "prefixChars" to prefixChars,
-                "tokens" to readings.tokens, "ttftMs" to readings.ttftMs,
-                "prefillMs" to readings.prefillMs,
-                "decodeMs" to readings.decodeMs,
-                "elapsedMs" to finishedAt - startedAt,
-                "capped" to capped,
-            ),
-        )
-        if (capped) logOutputCapped(readings.tokens)
+        logFinished(prompt.length, prefixChars, readings, startedAt, finishedAt, watcher?.stopReason)
         onUsage?.invoke(modelId, readings.tokens, true, null, startedAt, finishedAt, readings.ttftMs)
         rememberPrompt(prompt)
-        return ChatResult(
-            result.text,
-            readings.tokens,
-            truncated = false,
-            model = modelId,
-        )
+        return ChatResult(earlyJson ?: result.text, readings.tokens, truncated = false, model = modelId)
+    }
+
+    @Suppress("LongParameterList")
+    private fun logFinished(
+        promptChars: Int,
+        prefixChars: Int,
+        readings: LocalGenReadings,
+        startedAt: Long,
+        finishedAt: Long,
+        earlyStopReason: String?,
+    ) {
+        val earlyStopped = earlyStopReason != null
+        val capped = readings.tokens >= MAX_NEW_TOKENS && !earlyStopped
+        val fields = buildMap {
+            put("modelId", modelId)
+            put("promptChars", promptChars)
+            put("prefixChars", prefixChars)
+            put("tokens", readings.tokens)
+            put("ttftMs", readings.ttftMs)
+            put("prefillMs", readings.prefillMs)
+            put("decodeMs", readings.decodeMs)
+            put("elapsedMs", finishedAt - startedAt)
+            put("capped", capped)
+            if (earlyStopReason != null) put("earlyStop", "map_$earlyStopReason")
+        }
+        AppRuntimeLog.log("local_model_finished", fields = fields)
+        if (capped) logOutputCapped(readings.tokens)
     }
 
     internal companion object {

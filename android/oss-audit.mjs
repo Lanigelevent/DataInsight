@@ -9,7 +9,7 @@
  * 输入（全部本机现取，不联网）：
  *   - 依赖图：`gradle :app:dependencies --configuration <cfg>` 的三份日志（默认 android/build/logs/ma51-deps-*.log）
  *   - 许可证：本机 Gradle 缓存里的 POM；Web 侧读 web/node_modules/<pkg>/package.json
- *   - 登记表：docs/07-tasks/open-source-tracking.md
+ *   - 登记表：records/open-source-tracking.md（旧路径 docs/07-tasks/… 可用 --doc 指定）
  *
  * 用法：
  *   node android/oss-audit.mjs            # 全量审计（需要先跑出三份依赖图日志）
@@ -42,6 +42,9 @@ const PROJECT_RULES = [
   [/^com\.squareup\.wire/, 'Wire'],
   [/^com\.squareup\.moshi/, 'Moshi'],
   [/^com\.squareup$/, 'javawriter'],
+  [/^com\.tom-roush/, 'PDFBox Android'],
+  [/^org\.apache\.poi/, 'Apache POI'],
+  [/^io\.github\.takahirom\.roborazzi/, 'Roborazzi'],
   [/^com\.stragent/, 'str-agent'],
   [/^com\.google\.mlkit|^com\.google\.android\.gms|^com\.google\.android\.odml|^com\.google\.firebase|^com\.google\.android\.datatransport/, 'ML Kit / Google 专有 SDK'],
   [/^com\.google\.guava/, 'Guava'],
@@ -57,6 +60,13 @@ const PROJECT_RULES = [
   [/^org\.bouncycastle/, 'Bouncy Castle'],
   [/^org\.conscrypt/, 'Conscrypt'],
   [/^com\.almworks\.sqlite4java/, 'sqlite4java'],
+  [/^com\.google\.dagger/, 'Dagger'],
+  [/^jakarta\.inject/, 'Jakarta Inject'],
+  [/^org\.checkerframework/, 'Checker Framework'],
+  [/^commons-codec|^commons-io|^org\.apache\.commons/, 'Apache Commons'],
+  [/^com\.zaxxer/, 'SparseBitSet'],
+  [/^org\.apache\.logging\.log4j/, 'Apache Log4j'],
+  [/^com\.dropbox\.differ/, 'Dropbox Differ'],
   [/^javax\.annotation/, 'javax.annotation-api'],
   [/^javax\.inject/, 'javax.inject'],
 ]
@@ -91,6 +101,16 @@ const DOC_ANCHORS = {
   'javawriter': 'javawriter',
   '测试传递闭包': '测试传递闭包',
   'str-agent': 'str-agent',
+  'Dagger': 'Dagger',
+  'Jakarta Inject': 'Jakarta Inject',
+  'Checker Framework': 'Checker Framework',
+  'Apache Commons': 'Apache Commons',
+  'SparseBitSet': 'SparseBitSet',
+  'Apache Log4j': 'Apache Log4j',
+  'Dropbox Differ': 'Dropbox Differ',
+  'PDFBox Android': 'PDFBox Android',
+  'Apache POI': 'Apache POI',
+  'Roborazzi': 'Roborazzi',
 }
 
 /** POM 没有 license 标签时的回退（每一项都必须是上游公开事实，不是"看着像"）。 */
@@ -102,6 +122,26 @@ const NO_TAG_FALLBACK = {
   'org.hamcrest:hamcrest-core': { license: 'BSD-3-Clause', why: 'Hamcrest 1.3，POM 无 license 标签' },
   'org.hamcrest:hamcrest-library': { license: 'BSD-3-Clause', why: 'Hamcrest 1.3，POM 无 license 标签' },
   'org.hamcrest:hamcrest-integration': { license: 'BSD-3-Clause', why: 'Hamcrest 1.3，POM 无 license 标签' },
+  'androidx.tracing:tracing-perfetto': { license: 'Apache-2.0', why: 'AndroidX Tracing，POM 无 license 标签' },
+  'androidx.tracing:tracing-perfetto-binary': { license: 'Apache-2.0', why: 'AndroidX Tracing 二进制，POM 无 license 标签' },
+  'androidx.test.uiautomator:uiautomator-shell-android': { license: 'Apache-2.0', why: 'AndroidX Test UIAutomator，POM 无 license 标签' },
+  'androidx.test.uiautomator:uiautomator': { license: 'Apache-2.0', why: 'AndroidX Test UIAutomator，POM 无 license 标签' },
+  'androidx.test.uiautomator:uiautomator-shell': { license: 'Apache-2.0', why: 'AndroidX Test UIAutomator，POM 无 license 标签' },
+  'androidx.tracing:tracing-perfetto-handshake': { license: 'Apache-2.0', why: 'AndroidX Tracing，POM 无 license 标签' },
+  'androidx.benchmark:benchmark-macro': { license: 'Apache-2.0', why: 'AndroidX Benchmark，POM 无 license 标签' },
+  'androidx.benchmark:benchmark-traceprocessor-android': { license: 'Apache-2.0', why: 'AndroidX Benchmark，POM 无 license 标签' },
+  'androidx.benchmark:benchmark-traceprocessor': { license: 'Apache-2.0', why: 'AndroidX Benchmark，POM 无 license 标签' },
+  'androidx.benchmark:benchmark-common': { license: 'Apache-2.0', why: 'AndroidX Benchmark，POM 无 license 标签' },
+  'androidx.benchmark:benchmark-macro-junit4': { license: 'Apache-2.0', why: 'AndroidX Benchmark，POM 无 license 标签' },
+  'commons-codec:commons-codec': { license: 'Apache-2.0', why: 'Apache Commons Codec，POM 无 license 标签' },
+  'commons-io:commons-io': { license: 'Apache-2.0', why: 'Apache Commons IO，POM 无 license 标签' },
+  'org.apache.commons:commons-collections4': { license: 'Apache-2.0', why: 'Apache Commons Collections 4，POM 无 license 标签' },
+  'org.apache.commons:commons-math3': { license: 'Apache-2.0', why: 'Apache Commons Math 3，POM 无 license 标签' },
+  'org.apache.logging.log4j:log4j-api': { license: 'Apache-2.0', why: 'Apache Log4j API，POM 无 license 标签' },
+  'com.squareup.wire:wire-runtime': { license: 'Apache-2.0', why: 'Square Wire，POM 无 license 标签' },
+  'com.squareup.wire:wire-runtime-jvm': { license: 'Apache-2.0', why: 'Square Wire，POM 无 license 标签' },
+  'com.squareup.okio:okio': { license: 'Apache-2.0', why: 'Square Okio，POM 无 license 标签' },
+  'com.squareup.okio:okio-jvm': { license: 'Apache-2.0', why: 'Square Okio，POM 无 license 标签' },
 }
 
 /** 测试/工具栈里允许出现的 GPL 家族；运行时一律不许。 */
@@ -131,6 +171,7 @@ const WEB_PROJECTS = {
   '@types/react': 'DefinitelyTyped',
   '@types/react-dom': 'DefinitelyTyped',
   'stepai-vite-config': 'stepai-vite-config',
+  'esbuild': 'esbuild',
 }
 
 /** ---------------------------------------------------------------- 纯函数 */
@@ -490,7 +531,7 @@ det = { id = "io.gitlab.arturbosch.detekt", version = "1.23.7" }
 function main() {
   const depsDir = path.resolve(ROOT, argValue('--deps-dir', 'android/build/logs'))
   const cache = argValue('--cache', path.join(os.homedir(), '.gradle', 'caches', 'modules-2', 'files-2.1'))
-  const docFile = path.resolve(ROOT, argValue('--doc', 'docs/07-tasks/open-source-tracking.md'))
+  const docFile = path.resolve(ROOT, argValue('--doc', 'records/open-source-tracking.md'))
   const reasons = []
   if (!fs.existsSync(cache)) reasons.push(`Gradle 缓存不在：${cache}`)
   if (!fs.existsSync(docFile)) reasons.push(`登记表不在：${docFile}`)

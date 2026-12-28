@@ -19,6 +19,8 @@
 | AndroidX Window（`window-core` 1.5.0） | https://developer.android.com/jetpack/androidx/releases/window | 直接依赖 | 官方 `WindowSizeClass` 自适应断点（600/840/1200dp） | `android/app/src/main/java/zcx/datainsight/ui/AppWindow.kt` | Apache-2.0 | `libs.versions.toml`；`android/app/build.gradle`；版本 1.5.0 本机 Gradle 缓存已有，离线可构建；未引 `material3-adaptive` |
 | CameraX（core/camera2/lifecycle/view） | https://developer.android.com/media/camera/camerax | 直接依赖 | 拍纸面表格 → OCR 预览链 | 原生应用 | Apache-2.0 | libs.versions.toml |
 | OkHttp + mockwebserver3 | https://github.com/square/okhttp | 直接依赖 | HTTP/SSE/WebSocket；mock 仅测试 | 网络层 | Apache-2.0 | libs.versions.toml |
+| PDFBox Android 2.0.27.0 | https://github.com/TomRoush/PdfBox-Android | 直接依赖 | PDF 文本抽取（统一材料解析） | `android/app/build.gradle` | Apache-2.0 | libs.versions.toml；平台解析器 |
+| Apache POI 5.4.1（poi-scratchpad） | https://poi.apache.org/ | 直接依赖 | 旧版 DOC/PPT 读取 | `android/app/build.gradle` | Apache-2.0 | libs.versions.toml；旧 Office 解析路径 |
 | JUnit4 / JSON-java / Robolectric / androidx.test / benchmark / Compose UI Test | https://github.com/junit-team/junit4 | 直接依赖（测试） | JVM 单测、渲染测试、设备测试、宏基准 | 测试（不进 APK） | EPL-1.0 / JSON License / Apache-2.0 | libs.versions.toml；build.gradle |
 | Roborazzi 1.84.0 | https://github.com/takahirom/roborazzi | 直接依赖（测试） | 设置页截图基线录制/校验（Robolectric 原生图形） | 测试（不进 APK） | Apache-2.0 | libs.versions.toml；SettingsScreenshotTest |
 | detekt | https://github.com/detekt/detekt | 直接依赖 | Kotlin 静态检查 | 门禁 | Apache-2.0 | libs.versions.toml |

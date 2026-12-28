@@ -15,6 +15,7 @@ import zcx.datainsight.platform.amoo.FallbackVerdict
 import zcx.datainsight.platform.amoo.Lease
 import zcx.datainsight.platform.amoo.LeaseDecision
 import java.io.File
+import androidx.core.net.toUri
 
 /** 一次租约现读：readable=false 时 lease 为 null，error 写第一行原因（不含任何内容）。 */
 data class LeaseRead(val readable: Boolean, val lease: Lease?, val error: String?)
@@ -70,7 +71,7 @@ object AmooBridgeProbe {
         (text ?: "unknown").replace('\n', ' ').replace('\r', ' ').take(120)
 
     fun read(context: Context, authority: String): LeaseRead = try {
-        val cursor = context.contentResolver.query(Uri.parse("content://$authority"), COLUMNS, null, null, null)
+        val cursor = context.contentResolver.query("content://$authority".toUri(), COLUMNS, null, null, null)
         cursor.use { c ->
             if (c == null) {
                 LeaseRead(false, null, "cursor=null")

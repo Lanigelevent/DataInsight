@@ -1,5 +1,6 @@
 package zcx.datainsight
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -215,6 +216,7 @@ import zcx.datainsight.platform.setSessionReport
 import zcx.datainsight.platform.readSession
 import zcx.datainsight.platform.RestoredSession
 import zcx.datainsight.platform.SessionRestore
+import androidx.core.content.edit
 
 /** 界面总状态。 */
 /**
@@ -271,7 +273,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
         MutableStateFlow(zcx.datainsight.platform.ThemeMode.parse(prefs.getString(KEY_THEME_MODE, null)))
 
     fun setThemeMode(mode: zcx.datainsight.platform.ThemeMode) {
-        prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
+        prefs.edit { putString(KEY_THEME_MODE, mode.id) }
         themeMode.value = mode
     }
 
@@ -388,7 +390,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     private val egressGate by lazy {
         zcx.datainsight.platform.agent.EgressConsentGate(
             granted = prefs.getStringSet(KEY_EGRESS_CONSENTS, emptySet()).orEmpty(),
-            persist = { keys -> prefs.edit().putStringSet(KEY_EGRESS_CONSENTS, HashSet(keys)).apply() },
+            persist = { keys -> prefs.edit { putStringSet(KEY_EGRESS_CONSENTS, HashSet(keys)) } },
         )
     }
     val egressPrompt: StateFlow<zcx.datainsight.platform.agent.EgressPrompt?> get() = egressGate.prompt
@@ -736,7 +738,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     internal val reportHistoryStore: zcx.datainsight.platform.data.ReportHistoryStore by lazy {
         zcx.datainsight.platform.data.ReportHistoryStore(
             load = { stateFlow.value.reportHistory },
-            persist = { next -> prefs.edit().putString(KEY_REPORT_HISTORY, ReportArchive.encode(next)).commit() },
+            persist = { next -> commitReportHistory(ReportArchive.encode(next)) },
             onChanged = { next -> stateFlow.update { it.copy(reportHistory = next) } },
         )
     }
@@ -744,13 +746,17 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
         StoredReportRepository(
             load = { stateFlow.value.reportHistory },
             store = { next ->
-                prefs.edit().putString(KEY_REPORT_HISTORY, ReportArchive.encode(next)).commit()
+                commitReportHistory(ReportArchive.encode(next))
                 stateFlow.update { it.copy(reportHistory = next) }
             },
             toArchive = { report, now -> report.toArchived(now) },
             history = reportHistoryStore,
         )
     }
+    @SuppressLint("UseKtx")
+    private fun commitReportHistory(encoded: String): Boolean =
+        prefs.edit().putString(KEY_REPORT_HISTORY, encoded).commit()
+
     internal val saveReportUseCase: SaveReportUseCase by lazy { SaveReportUseCase(reportRepository) }
 
     override val actionExecutor: DataActionExecutor by lazy { actions.createActionExecutor() }

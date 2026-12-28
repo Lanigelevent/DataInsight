@@ -6,6 +6,7 @@ import java.io.File
 import zcx.datainsight.platform.agent.LocalModelCatalog
 import zcx.datainsight.platform.agent.LocalModelSpec
 import zcx.datainsight.platform.agent.LocalModelStatus
+import androidx.core.content.edit
 
 /** 端侧模型目录、选中项与落点；模型权重仍按需下载到 `files/models/<id>`。 */
 object LocalModelStore {
@@ -35,7 +36,7 @@ object LocalModelStore {
     fun select(context: Context, id: String): Boolean {
         val catalog = catalog(context) ?: return false
         if (catalog.models.none { it.id == id }) return false
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELECTED, id).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_SELECTED, id) }
         return true
     }
 

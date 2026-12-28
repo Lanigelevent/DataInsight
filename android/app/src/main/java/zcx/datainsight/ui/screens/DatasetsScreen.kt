@@ -77,6 +77,8 @@ import zcx.datainsight.ui.TintedCard
 import zcx.datainsight.ui.SectionTone
 import zcx.datainsight.ui.AppTheme
 import zcx.datainsight.ui.Tone
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 
 @Composable
 fun DatasetsScreen(
@@ -86,7 +88,7 @@ fun DatasetsScreen(
     onConsumeOpenChat: () -> Unit = {},
 ) {
     val ui = rememberDsUi(state, actions, LocalContext.current, openChat, onConsumeOpenChat)
-    val compactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val compactHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
     val listState = ui.listState
 
     if (DsChildPages(state, actions, ui)) return

@@ -24,9 +24,10 @@
 | 包同源 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 全四组指纹 `current` | 否 |
 | 发布物离线复核 | `node android/release-verify.mjs`（`--selftest` 负控自证） | APK↔sidecar 摘要/组指纹、provenance subject/提交祖先、SBOM 组件、`audit-apk` 复核；签名按个人自用暂缓并如实告警 | 否 |
 | `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖交接包外 xlsx 夹具缺席时显式记跳过）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 否（改动时必跑） |
-| Web CWV 探针 | `node android/web-cwv-probe.mjs`（先构建 client；需本机 Edge）；真机 `ANDROID_ADB_SERVER_PORT=<端口> node android/web-cwv-probe.mjs --device <serial>`（需解锁、adb reverse 可用） | 本机：无头 Edge 本机回环测 LCP/CLS/FCP/TBT 与一次点击导航 event duration；真机：adb reverse + 浏览器/WebView 壳（可用 `DEVICE_BROWSER_COMPONENT=com.android.browser/.BrowserActivity` 指定）同源注入采集 LCP/CLS/FCP/TBT/CSP 违规/错误与点击后读数；均为回环，不替代真实网络/真实用户字段 CWV | 否 |
+| Web CWV 探针 | `node android/web-cwv-probe.mjs`（先构建 client；需本机 Edge）；真机 `ANDROID_ADB_SERVER_PORT=<端口> node android/web-cwv-probe.mjs --device <serial>`（需解锁、adb reverse 可用） | 本机：无头 Edge 本机回环测 LCP/CLS/FCP/TBT 与一次点击导航 event duration；真机：`--device <serial>`（默认 adb reverse 回环；`--lan` 改走本机局域网 IP；`--trusted-tap` 用 adb input tap 发可信点击测 INP/CLS；`DEVICE_BROWSER_COMPONENT` 可指定系统浏览器或 `android/webview-harness` 测试壳 `zcx.di.webviewtest/.MainActivity`）同源注入采集 LCP/CLS/FCP/TBT/CSP 违规/错误与点击后读数；受控局域网/adb 触摸仍非真人字段采样 | 否 |
 | 中文 120 例评测集形状 | `:app:testQaUnitTest`（`LocalModelBenchmarkSuiteTest`） | 校验 120 例 / 12 维 / 82 tune + 38 holdout / 判据字段 / 字节摘要冻结；不跑模型，不等于模型质量验收 | 否（随单测） |
 | 截图回归 | `:app:verifyRoborazziQa`（基线 `android/app/src/test/screenshots/`；首次重录用 `:app:recordRoborazziQa`） | Roborazzi + Robolectric 原生图形覆盖设置页、概览、数据空态/列表/错误、聊天报告/宽屏、用量/空态、引导、条形/折线图与 900/1200dp 宽屏（`VisualBaselineScreenshotTest` + `SettingsScreenshotTest`）；截图异常先人工确认是设计变更再重录 | CI android-build 班 |
+| 周期维护检查 | `node android/maintenance-check.mjs --with-oss --with-mirror`（本地先备三份 Gradle 依赖图日志；CI 见 `.gitea/workflows/maintenance.yml`） | SBOM/供应链、OSS 全量许可（运行时 GPL 0/直接声明零未登记/抄件署名/Web 许可）、SLSA 与发布复核自证、公开镜像导出 dry-run（本地脱敏+排除+文本残留扫描；二进制计入 skipped）；只读不上传 | 定时/手动 `maintenance` 班；本地发布前可复跑 |
 | 外部评测工具（可选） | `node evals/run-offline.mjs`（离线目录 12 例 + promptfoo mock 三配置；有工具目录才跑 promptfoo）；真实模型需 `evals/promptfoo/` 外部地址/凭据 | 离线/替身红队 harness 与接线；`DI_EVAL_MOCK=1` 仅验接线不判模型质量；garak 需外部 Python 环境与模型端点（`evals/garak/README.md`） | 离线目录检查进 CI gates 班；真实模型否（外部窗口） |
 
 ## 2. Node 契约闸门（十八道）
@@ -71,8 +72,9 @@
 - **模拟器回归** `node android/emulator/run-check.mjs`：先核目标身份，再复用/启动 AVD，装 `-emu.apk`，推 4 份合成样本，跑 `device-check --emulator`，`finally` 只删本轮推出、推前不在场的文件。
 - **本机模型基准** `LocalModelBenchmarkDeviceTest`（androidTest，非默认 CI）：接受任意 `modelDir/modelId/runs/warmup/options/suite`，逐轮输出 JSONL 与 `LOCAL_MODEL_BENCH_SUMMARY|`，采集 TTFT/prefill/decode/tokens/VmHWM/质量判定。仅在 PZ261A 真机授权窗口运行；构建成功或模拟器结果不替代候选模型验收。
 - **QA 真机基准入口** `LocalModelBenchmarkActivity`（仅 `qa` source set）：androidTest APK 被系统安装限制拒绝时，安装 QA 主包后通过 adb 启动同一 NativeLocalLlm/JNI 路径；输出位于 `files/benchmarks/`。该入口不进入 debug/release，不绕过系统安装限制。传 `cancelAfterMs` 可运行取消探针：首 token 后取消，记录停止时延、取消前 tokens/字符数，并复验同句柄可继续生成。
-- **本机默认运行时**：`LocalRuntimeOptions.DEFAULT_JSON` 固定 low/low/4 线程、`use_mmap=false`、`reuse_kv=false`、`prompt_cache=false`、`sampler_type="greedy"`；覆盖文件 `files/agent/local-runtime.json` 仍可显式改档，改档会重建常驻句柄。
+- **本机默认运行时**：`LocalRuntimeOptions.DEFAULT_JSON` 固定 low/low/4 线程、`use_mmap=false`、`reuse_kv=false`、`prompt_cache=false`、`sampler_type="mixed"` + `mixed_samplers=["penalty","greedy"]` + `repetition_penalty=1.2`；覆盖文件 `files/agent/local-runtime.json` 仍可显式改档，改档会重建常驻句柄。
 - **控制台前端行为**：`console-check.js` 验 schema/ARIA/分页纯函数与静态接线；`browser-check.js` 用真实无头浏览器验结果 tabs 键盘切换、长表格分页、窄屏交互与文字对比度。静态通过不替代浏览器行为通过。
+- **flaky=0 政策**：未解释的抖动＝红，禁止靠重试/放宽断言/改期望刷绿；环境或采证缺口（共享 runner 端口、设备离线/被抢、装配缺件）按 exit 2/不作数单独记账并保留历史红账，不用后代提交的绿覆盖；修复后同源码重跑取绿。详见 `records/tt53-reliability-adr-2026-12-28.md` §D-TT53-5。
 - **出包审计**：必带资产 / 禁带材料 / 包内 `lib/` ABI 面与 `abiFilters` 一致；审计不过禁止分发。
 - **包同源**：`build-fingerprint.mjs --check-build-info` 比全四组指纹；任一组漂移即 `stale`。
 

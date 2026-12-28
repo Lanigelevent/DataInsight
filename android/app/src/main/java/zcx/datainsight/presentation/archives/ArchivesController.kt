@@ -24,6 +24,7 @@ import zcx.datainsight.platform.SessionStore
 import zcx.datainsight.platform.listSessions
 import zcx.datainsight.platform.readSession
 import zcx.datainsight.platform.sessions
+import androidx.core.content.edit
 
 internal class ArchivesController(
     private val stateFlow: MutableStateFlow<AppUiState>,
@@ -88,7 +89,7 @@ internal class ArchivesController(
 
     /** 标记引导已完成，写入 SharedPreferences，后续启动跳过引导页。 */
     fun completeOnboarding() {
-        prefs.edit().putBoolean(AppViewModel.KEY_ONBOARDING, true).apply()
+        prefs.edit { putBoolean(AppViewModel.KEY_ONBOARDING, true) }
         stateFlow.update { it.copy(onboardingCompleted = true) }
     }
 
@@ -100,20 +101,20 @@ internal class ArchivesController(
      */
     fun refreshSessionCache(jsonArrayOfSessions: JSONArray) {
         val sessions = SessionStore.decode(jsonArrayOfSessions)
-        prefs.edit().putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(sessions)).apply()
+        prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(sessions)) }
         stateFlow.update { it.copy(sessionCache = sessions, sessionListLoaded = true, sessionListError = null) }
     }
 
     /** 从缓存中移除一个会话（本地删除；引擎侧需另调 /sessions delete）。 */
     fun removeSessionFromCache(sessionId: String) {
         val next = stateFlow.value.sessionCache.filter { it.id != sessionId }
-        prefs.edit().putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(next)).apply()
+        prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(next)) }
         stateFlow.update { it.copy(sessionCache = next) }
     }
 
     /** 清空会话缓存。 */
     fun clearSessionCache() {
-        prefs.edit().putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(emptyList())).apply()
+        prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(emptyList())) }
         stateFlow.update { it.copy(sessionCache = emptyList()) }
     }
 

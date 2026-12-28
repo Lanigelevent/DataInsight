@@ -101,6 +101,7 @@ import zcx.datainsight.ui.SectionUi
 import zcx.datainsight.ui.StatusPill
 import zcx.datainsight.ui.TagChip
 import zcx.datainsight.ui.Tone
+import android.annotation.SuppressLint
 
 /**
  * 设置页：存储、模型服务、诊断包与识别原图、
@@ -542,6 +543,7 @@ private fun NotificationPermissionCard() {
     }
 }
 
+@SuppressLint("InlinedApi")
 private fun notificationPermissionGranted(context: Context): Boolean =
     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 

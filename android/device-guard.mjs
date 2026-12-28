@@ -2871,6 +2871,8 @@ export const PARSE_TARGETS = [
   'supply-chain-audit.mjs',
   'slsa-provenance.mjs',
   'release-verify.mjs',
+  /* PLAN-SUP-02 周期维护只读检查（SBOM/许可证/来源证明/镜像导出 dry-run）。 */
+  'maintenance-check.mjs',
   'coverage-check.mjs',
   'web-cwv-probe.mjs',
   'crlf-probe.mjs',

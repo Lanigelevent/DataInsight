@@ -3,16 +3,18 @@
  *
  * 用法：先在 web/ 执行 node scripts/build.mjs --client
  *   本机：   node android/web-cwv-probe.mjs
- *   真机：   ANDROID_ADB_SERVER_PORT=<端口> node android/web-cwv-probe.mjs --device <serial>
+ *   真机：   ANDROID_ADB_SERVER_PORT=<端口> node android/web-cwv-probe.mjs --device <serial> [--trusted-tap] [--lan]
  * 读取：
  *   本机：无头 Edge（EDGE_BIN 可覆盖）打开本地静态服务上的构建产物，记录首屏
  *        LCP / CLS / FCP / TBT、一次真实鼠标点击导航的 event duration，以及 layout-shift 来源。
  *   真机：adb reverse 把本机静态服务映射到设备 127.0.0.1，浏览器打开（默认系统 VIEW 解析；
  *        可用 DEVICE_BROWSER_COMPONENT=com.android.browser/.BrowserActivity 指定 WebView 壳）；
  *        通过同源注入脚本采集 LCP / CLS / FCP / TBT / CSP 违规 / 错误 + 路由点击后的读数，
- *        回传本机服务。ADB_BIN 可覆盖 adb 路径；需设备已解锁且 `adb reverse` 可用。
- * 边界：本机模式是回环 + 无头 Edge + 合成移动视口，只作回归趋势；真机模式是 USB 本地回环 +
- *       系统浏览器，不是真实网络/真实用户字段 CWV，也不代表生产流量分布。
+ *        回传本机服务。--trusted-tap 用 adb input tap 发可信点击（测 INP/CLS），默认合成 click；
+ *        --lan 监听 0.0.0.0 并让设备访问本机局域网 IP（不依赖 adb reverse，需防火墙放行）。
+ *        ADB_BIN 可覆盖 adb 路径；需设备已解锁且（默认）`adb reverse` 可用。
+ * 边界：本机模式是回环 + 无头 Edge + 合成移动视口，只作回归趋势；真机模式即使 --lan 也是受控局域网，
+ *       不是公网真实流量；--trusted-tap 仍是 adb 模拟触摸，不是真人字段采样。
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -30,9 +32,11 @@ const args = process.argv.slice(2)
 const deviceIdx = args.indexOf('--device')
 const deviceSerial = deviceIdx >= 0 ? args[deviceIdx + 1] : null
 if (deviceIdx >= 0 && (!deviceSerial || deviceSerial.startsWith('--'))) {
-  console.error('用法：node android/web-cwv-probe.mjs --device <adb serial>')
+  console.error('用法：node android/web-cwv-probe.mjs --device <adb serial> [--trusted-tap] [--lan]')
   process.exit(2)
 }
+const trustedTap = args.includes('--trusted-tap')
+const lanMode = args.includes('--lan')
 const EDGE = process.env.EDGE_BIN || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const ADB = process.env.ADB_BIN || 'adb'
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' }
@@ -69,9 +73,17 @@ const DEVICE_PROBE = String.raw`
     });
     window.addEventListener('error', (e) => { cwv.errors.push(String(e.message || e.error)); });
     window.addEventListener('unhandledrejection', (e) => { cwv.errors.push(String(e.reason)); });
+    document.addEventListener('click', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('a,button,[role="tab"]') : null;
+      if (el) window.__trustedClick = (el.textContent || '').trim();
+    }, true);
   } catch (e) { cwv.err = String(e); }
+  const target = () => [...document.querySelectorAll('a,button,[role="tab"]')]
+    .find((e) => /分析|设置/.test((e.textContent || '').trim()));
   const snap = (phase) => {
     const n = performance.getEntriesByType('navigation')[0];
+    const t = target();
+    const r = t ? t.getBoundingClientRect() : null;
     fetch('/__report', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -81,8 +93,9 @@ const DEVICE_PROBE = String.raw`
         ua: navigator.userAgent,
         dpr: window.devicePixelRatio,
         viewport: [window.innerWidth, window.innerHeight],
+        targetRect: r ? { x: r.x, y: r.y, width: r.width, height: r.height, text: (t.textContent || '').trim(), tag: t.tagName } : null,
         text: (document.body ? document.body.innerText : '').slice(0, 240),
-        clicked: window.__cwvClick || null,
+        clicked: window.__cwvClick || window.__trustedClick || null,
         nav: n ? { domContentLoaded: n.domContentLoadedEventEnd, load: n.loadEventEnd, transferSize: n.transferSize } : null,
       }),
       keepalive: true,
@@ -90,11 +103,11 @@ const DEVICE_PROBE = String.raw`
   };
   setTimeout(() => {
     snap('initial');
-    const el = [...document.querySelectorAll('a,button,[role="tab"]')]
-      .find((e) => /分析|设置/.test((e.textContent || '').trim()));
+    if (__TRUSTED_TAP__) return;
+    const el = target();
     if (el) { window.__cwvClick = (el.textContent || '').trim(); el.click(); }
   }, 4000);
-  setTimeout(() => snap('after'), 8000);
+  setTimeout(() => snap('after'), __TRUSTED_TAP__ ? 11000 : 8000);
 })();
 `
 
@@ -103,7 +116,7 @@ const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0])
   if (deviceSerial && urlPath === '/__cwv-injected.js') {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' })
-    res.end(DEVICE_PROBE)
+    res.end(DEVICE_PROBE.replaceAll('__TRUSTED_TAP__', trustedTap ? 'true' : 'false'))
     return
   }
   if (deviceSerial && urlPath === '/__report' && req.method === 'POST') {
@@ -130,29 +143,72 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' })
   fs.createReadStream(file).pipe(res)
 })
-await new Promise((r) => server.listen(0, '127.0.0.1', r))
+function detectLanHost() {
+  if (process.env.PROBE_LAN_HOST) return process.env.PROBE_LAN_HOST
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const it of list || []) {
+      if (it.family === 'IPv4' && !it.internal && /^(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(it.address)) return it.address
+    }
+  }
+  return null
+}
+const lanHost = lanMode ? detectLanHost() : null
+if (lanMode && !lanHost) {
+  console.error(' --lan 需要可用的局域网 IPv4（可用 PROBE_LAN_HOST 指定）')
+  server.close()
+  process.exit(2)
+}
+await new Promise((r) => server.listen(0, lanMode ? '0.0.0.0' : '127.0.0.1', r))
 const appPort = server.address().port
 
 if (deviceSerial) {
   const adb = (adbArgs) => spawnSync(ADB, ['-s', deviceSerial, ...adbArgs], { encoding: 'utf8', timeout: 30000 })
-  const reverse = adb(['reverse', `tcp:${appPort}`, `tcp:${appPort}`])
+  const baseUrl = lanMode ? `http://${lanHost}:${appPort}/` : `http://127.0.0.1:${appPort}/`
+  const reverse = lanMode ? { status: 0, stderr: '' } : adb(['reverse', `tcp:${appPort}`, `tcp:${appPort}`])
   let launch = { status: 1, stdout: '', stderr: '' }
   if (reverse.status === 0) {
-    const launchArgs = ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `http://127.0.0.1:${appPort}/`]
+    const launchArgs = ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', baseUrl]
     if (process.env.DEVICE_BROWSER_COMPONENT) {
       launchArgs.push('-n', process.env.DEVICE_BROWSER_COMPONENT)
     }
     launch = adb(launchArgs)
   }
+  let tap = null
   if (reverse.status === 0 && launch.status === 0) {
-    for (let i = 0; i < 120 && !deviceReports.some((r) => r.phase === 'after'); i++) await sleep(250)
+    let screen = null
+    for (let i = 0; i < 140 && !deviceReports.some((r) => r.phase === 'after'); i++) {
+      if (trustedTap && !tap && deviceReports.some((r) => r.phase === 'initial')) {
+        const init = deviceReports.find((r) => r.phase === 'initial')
+        const rect = init && init.targetRect
+        if (rect) {
+          if (!screen) {
+            const wm = adb(['shell', 'wm', 'size'])
+            const m = /(\d+)x(\d+)/.exec(wm.stdout || '')
+            screen = m ? { w: Number(m[1]), h: Number(m[2]) } : { w: 0, h: 0 }
+          }
+          const dpr = init.dpr || 1
+          const vp = init.viewport || [0, 0]
+          const offX = Math.max(0, (screen.w - vp[0] * dpr) / 2)
+          const offY = Math.max(0, (screen.h - vp[1] * dpr) / 2)
+          const x = Math.round((rect.x + rect.width / 2) * dpr + offX)
+          const y = Math.round((rect.y + rect.height / 2) * dpr + offY)
+          const r = adb(['shell', 'input', 'tap', String(x), String(y)])
+          tap = { x, y, screen, dpr, viewport: init.viewport, text: rect.text, status: r.status, stderr: (r.stderr || '').trim() }
+        }
+      }
+      await sleep(250)
+    }
   }
-  adb(['reverse', '--remove', `tcp:${appPort}`])
+  if (!lanMode) adb(['reverse', '--remove', `tcp:${appPort}`])
   const last = deviceReports[deviceReports.length - 1] || null
   console.log(JSON.stringify({
     mode: 'device-webview',
+    network: lanMode ? 'lan' : 'usb-loopback',
     serial: deviceSerial,
+    url: baseUrl,
     appPort,
+    trustedTap,
+    tap,
     reverse: { status: reverse.status, stderr: (reverse.stderr || '').trim() },
     launch: { status: launch.status, stdout: (launch.stdout || '').trim(), stderr: (launch.stderr || '').trim() },
     reports: deviceReports,

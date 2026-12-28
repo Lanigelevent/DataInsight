@@ -24,6 +24,7 @@ import zcx.datainsight.platform.RoleStore
 import zcx.datainsight.platform.RunIdentityCoordinator
 import zcx.datainsight.platform.Settled
 import zcx.datainsight.platform.WorkflowErrors
+import androidx.core.content.edit
 
 interface SelectionHost {
     val stateFlow: MutableStateFlow<AppUiState>
@@ -204,7 +205,7 @@ internal class SelectionController(private val host: SelectionHost) {
             roleMemory, datasetId, role, column, stateFlow.value.roleColumns,
         )
         roleMemory = nextMemory
-        prefs.edit().putString(AppViewModel.KEY_ROLE_MEMORY, RoleStore.encode(nextMemory)).apply()
+        prefs.edit { putString(AppViewModel.KEY_ROLE_MEMORY, RoleStore.encode(nextMemory)) }
         stateFlow.update {
             it.copy(
                 roleMemoryDecision = decision.note,
