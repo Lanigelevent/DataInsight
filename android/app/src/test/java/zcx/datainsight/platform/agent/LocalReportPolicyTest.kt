@@ -122,8 +122,12 @@ class LocalReportPolicyTest {
     }
 
     @Test
-    fun `宽松档只对可容忍的未溯源数字给出注记`() {
-        assertNull(LocalReportPolicy.gateNote(verification()))
+    fun `宽松档对未溯源数字给出注记，对零数字明确 SKIPPED`() {
+        val skipped = LocalReportPolicy.gateNote(verification())
+        assertNotNull("checked=0 不许静默放行：必须说明溯源未执行", skipped)
+        assertTrue(skipped!!.contains("SKIPPED"))
+        assertTrue(skipped.contains("不代表通过"))
+        assertFalse(LocalReportPolicy.gateFailed(verification(), review(), emptyList()))
         val note = LocalReportPolicy.gateNote(verification(unsourced = 1))
         assertNotNull(note)
         assertTrue(note!!.contains("宽松档"))

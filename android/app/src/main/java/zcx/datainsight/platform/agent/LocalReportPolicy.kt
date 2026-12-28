@@ -67,6 +67,9 @@ object LocalReportPolicy {
     }
 
     fun gateNote(verification: VerificationResult): String? {
+        if (verification.checked == 0) {
+            return "本地简略报告门禁（宽松档）：正文没有可核对的数字，溯源核对 SKIPPED（不代表通过）"
+        }
         val n = verification.unsourced.size
         if (n == 0 || n > MAX_UNSOURCED) return null
         return "本地简略报告门禁（宽松档）：未溯源数字 $n 条（允许 ≤$MAX_UNSOURCED）；算术/关系/字段错误仍须为 0"

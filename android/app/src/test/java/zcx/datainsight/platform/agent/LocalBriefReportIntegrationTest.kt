@@ -77,6 +77,28 @@ class LocalBriefReportIntegrationTest {
     }
 
     @Test
+    fun `本地简略模式零数字正文明确标注 SKIPPED 而不是静默通过`() {
+        val (host, _) = hostWith("## 总体概览\n\n本报告没有可核对的数字。\n")
+        try {
+            val dataset = host.datasetOf("orders.csv", "渠道,金额\n线上,120\n", importedAt = 1)
+            val result = host.report(
+                dataset,
+                styleOverrides = mapOf("analysis.reportType" to "standard"),
+                localBrief = true,
+            )
+            assertEquals("classic", result.engineId)
+            assertFalse("零数字不触发宽松硬拦，但必须留下 SKIPPED 注记", result.gateFailed)
+            assertEquals(0, result.verification.checked)
+            assertEquals(ProvenanceVerdict.SKIPPED, result.verdict)
+            assertTrue(
+                result.view.qualityNotes.any { it.contains("SKIPPED") && it.contains("不代表通过") },
+            )
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
     fun `非本地模式保持严格门禁`() {
         val (host, _) = hostWith("## 总体概览\n\n本报告给出 999 的结论。\n")
         try {

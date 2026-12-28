@@ -173,6 +173,8 @@ object ReportLines {
         if (cursor < lines.size && isSeparatorRow(lines[cursor])) {
             header = first
             cursor++
+        } else {
+            rows.add(first)
         }
         while (cursor < lines.size) {
             val row = pipeRow(lines[cursor]) ?: break
