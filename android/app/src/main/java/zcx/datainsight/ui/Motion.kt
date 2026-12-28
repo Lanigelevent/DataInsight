@@ -63,7 +63,7 @@ fun Modifier.pressScale(
  */
 @Composable
 fun Reveal(
-    delayIndex: Int = 0,
+    delayIndex: Int,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {

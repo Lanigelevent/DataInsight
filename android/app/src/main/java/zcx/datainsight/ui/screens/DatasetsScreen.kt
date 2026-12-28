@@ -91,7 +91,7 @@ fun DatasetsScreen(
     val compactHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
     val listState = ui.listState
 
-    if (DsChildPages(state, actions, ui)) return
+    if (dsChildPages(state, actions, ui)) return
 
     LazyColumn(
         state = listState,

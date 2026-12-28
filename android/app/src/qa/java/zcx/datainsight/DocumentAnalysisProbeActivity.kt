@@ -89,8 +89,10 @@ class DocumentAnalysisProbeActivity : Activity() {
                 val modelId = intent.getStringExtra("modelId") ?: modelDir.name
                 val lastProgress = AtomicLong(System.currentTimeMillis())
                 // 2026-12-23：与生产同口径读运行时选项（覆盖文件 files/agent/local-runtime.json 可切 kvcache_mmap 等）
-                // 2026-12-24 第二刀：本探针走本地通道——与 AccessController 同口径置语义审查跳过属性
-                System.setProperty("stragent.skip.semantic.review", "1")
+                // 2026-12-24 第二刀：本探针走本地通道——默认与 AccessController 同口径跳过语义审查；
+                // QA 对照实验可通过 semanticReview=true 显式开启（不改变产品默认策略）。
+                val semanticReview = intent.getBooleanExtra("semanticReview", false)
+                System.setProperty("stragent.skip.semantic.review", if (semanticReview) "0" else "1")
                 zcx.datainsight.platform.agent.residentLocalLlm.setOptions(
                     zcx.datainsight.platform.agent.LocalRuntimeOptions.load(filesDir),
                 )
@@ -191,6 +193,7 @@ class DocumentAnalysisProbeActivity : Activity() {
                             JSONObject().put("kind", issue.kind).put("quote", issue.quote.take(120)).put("why", issue.why.take(160))
                         }))
                         .put("qualityNotes", JSONArray(result.view.qualityNotes.take(40)))
+                        .put("semanticReviewRequested", semanticReview)
                 } finally {
                     Log.i(TAG, "DOCX_ANALYSIS_HOST_CLOSE_BEGIN")
                     host.close()

@@ -58,10 +58,10 @@ fun OverviewScreen(
     state: AppUiState,
     onOpenAnalyze: () -> Unit,
     onOpenModels: () -> Unit,
+    modifier: Modifier = Modifier,
     onOpenReports: () -> Unit = {},
     onOpenSessions: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     val readyModels = remember(state.modelChoices) {
         state.modelChoices.filter { it.ready && it.channel != null }

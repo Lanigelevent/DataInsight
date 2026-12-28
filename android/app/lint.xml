@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- BouncyCastle 1.72 是缓存内第三方 jar，其 TLS trust manager 告警不在本仓源码可控范围；
+         不改第三方字节，只按 jar 文件精确忽略，避免把依赖噪声冒充产品告警。 -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore regexp="bcpkix-jdk15to18-1\.72\.jar" />
+    </issue>
+    <!-- 自适应图标背景层按 Android 设计必须铺满 108dp 画布（由启动器裁切形状）；
+         IconLauncherShape 的“不要填满方块”针对旧式位图启动图标，这里按文件精确忽略。 -->
+    <issue id="IconLauncherShape">
+        <ignore regexp="ic_launcher_bg\.png$" />
+    </issue>
+</lint>

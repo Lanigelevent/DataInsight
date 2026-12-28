@@ -207,7 +207,8 @@ internal class LocalLlmClient(
             onUsage?.invoke(modelId, readings.tokens, false, "local_cancelled", startedAt, finishedAt, readings.ttftMs)
             throw GenerationCancelled("本机模型生成已取消")
         }
-        logFinished(prompt.length, prefixChars, readings, startedAt, finishedAt, watcher?.stopReason)
+        val earlyStopChars = if (earlyStop.get()) watcher?.output?.length else null
+        logFinished(prompt.length, prefixChars, readings, startedAt, finishedAt, watcher?.stopReason, earlyStopChars)
         onUsage?.invoke(modelId, readings.tokens, true, null, startedAt, finishedAt, readings.ttftMs)
         rememberPrompt(prompt)
         return ChatResult(earlyJson ?: result.text, readings.tokens, truncated = false, model = modelId)
@@ -221,6 +222,7 @@ internal class LocalLlmClient(
         startedAt: Long,
         finishedAt: Long,
         earlyStopReason: String?,
+        earlyStopChars: Int?,
     ) {
         val earlyStopped = earlyStopReason != null
         val capped = readings.tokens >= MAX_NEW_TOKENS && !earlyStopped
@@ -234,7 +236,10 @@ internal class LocalLlmClient(
             put("decodeMs", readings.decodeMs)
             put("elapsedMs", finishedAt - startedAt)
             put("capped", capped)
-            if (earlyStopReason != null) put("earlyStop", "map_$earlyStopReason")
+            if (earlyStopReason != null) {
+                put("earlyStop", "map_$earlyStopReason")
+                if (earlyStopChars != null) put("earlyStopChars", earlyStopChars)
+            }
         }
         AppRuntimeLog.log("local_model_finished", fields = fields)
         if (capped) logOutputCapped(readings.tokens)

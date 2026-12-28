@@ -83,7 +83,7 @@ import zcx.datainsight.ui.TagChip
 import zcx.datainsight.ui.Tone
 
 @Composable
-internal fun DsChildPages(state: AppUiState, actions: DatasetsActions, ui: DsUi): Boolean {
+internal fun dsChildPages(state: AppUiState, actions: DatasetsActions, ui: DsUi): Boolean {
         val chatDataset = ui.chatTargetState.value?.let { id -> state.datasets.firstOrNull { it.datasetId == id } }
         /* T1b：正文记录先分流到阅读页（表格记录仍走下面的聊天）。 */
         val textDataset = ui.textTargetState.value?.let { id -> state.datasets.firstOrNull { it.datasetId == id } }

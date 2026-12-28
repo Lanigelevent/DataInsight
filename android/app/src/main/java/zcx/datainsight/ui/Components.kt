@@ -135,8 +135,8 @@ fun toneColors(tone: Tone): Pair<Color, Color> {
 fun StatusPill(
     text: String,
     tone: Tone,
-    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
 ) {
     val (fg, bg) = toneColors(tone)
@@ -825,7 +825,7 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** 小标签（只读标记：类型、必填、通道……）。 */
 @Composable
-fun TagChip(text: String, tone: Tone = Tone.NEUTRAL, modifier: Modifier = Modifier) {
+fun TagChip(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.NEUTRAL) {
     val (fg, bg) = toneColors(tone)
     Box(modifier.background(bg, RoundedCornerShape(999.dp)).border(1.dp, fg.copy(alpha = 0.10f), RoundedCornerShape(999.dp))) {
         Text(

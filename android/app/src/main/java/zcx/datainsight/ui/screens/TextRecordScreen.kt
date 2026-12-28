@@ -63,6 +63,7 @@ import zcx.datainsight.ui.Tone
 fun TextRecordScreen(
     ui: TextRecordUi,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     /** T1c：导出成文件（与预览 / 复制 / 分享同一份 Markdown）。 */
     onExport: (TextRecordView, ExportFormat) -> Unit = { _, _ -> },
     onShareText: ((String, String) -> Unit)? = null,
@@ -75,7 +76,6 @@ fun TextRecordScreen(
     onStopFollowup: () -> Unit = {},
     /** T3-b：混合记录的统一分析入口（打开聊天页；结构化统计与正文语义分析共同进入报告链）。 */
     onOpenTableAnalysis: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     val view = ui.view
     val loading = ui.loading

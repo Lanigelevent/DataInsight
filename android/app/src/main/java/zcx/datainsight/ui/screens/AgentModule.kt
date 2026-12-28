@@ -102,8 +102,8 @@ import zcx.datainsight.ui.Tone
 fun AgentReportCard(
     report: AgentReport,
     options: List<AnalysisOption>,
-    extras: ReportCardExtras = ReportCardExtras(),
     modifier: Modifier = Modifier,
+    extras: ReportCardExtras = ReportCardExtras(),
     onExport: (AgentReport, ExportFormat) -> Unit = { _, _ -> },
 ) {
     val briefLine = AnalysisOptions.summary(options, report.brief)

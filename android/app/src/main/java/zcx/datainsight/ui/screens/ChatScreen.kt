@@ -159,9 +159,9 @@ private class ChatView(
 fun ChatScreen(
     state: AppUiState,
     dataset: DatasetSummary,
+    modifier: Modifier = Modifier,
     actions: ChatActions = ChatActions(),
     session: ChatSession = ChatSession(),
-    modifier: Modifier = Modifier,
 ) {
     val sessionId = session.sessionId
     val restored = session.restored
@@ -689,8 +689,8 @@ private fun LazyListScope.chatSettingsItem(
                         agent = state.agents.firstOrNull { it.id == state.selectedAgentId },
                         catalog = state.catalog,
                     )
-                    chatRoleAndOptions(state, specs, actions, onNote, dataset.proseChars > 0)
-                    chatModelAndRun(state, actions, onNote)
+                    ChatRoleAndOptions(state, specs, actions, onNote, dataset.proseChars > 0)
+                    ChatModelAndRun(state, actions, onNote)
                 }
             }
             }
@@ -788,7 +788,7 @@ private fun rememberChatView(
 private fun reportEngineLabel(id: String): String = ReportMaterialPolicy.label(id)
 
 @Composable
-private fun chatRoleAndOptions(
+private fun ChatRoleAndOptions(
     state: AppUiState,
     specs: List<AnalysisOption>,
     actions: ChatActions,
@@ -833,7 +833,7 @@ private fun chatRoleAndOptions(
 }
 
 @Composable
-private fun chatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (String) -> Unit) {
+private fun ChatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         /* 由谁生成就在这一屏里换（旧工作台的「选模型」那一步）：

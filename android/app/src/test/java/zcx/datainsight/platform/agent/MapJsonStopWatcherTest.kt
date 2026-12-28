@@ -15,7 +15,9 @@ class MapJsonStopWatcherTest {
         assertFalse(watcher.feed("```json\n" + full.substring(0, cut)))
         assertNull(watcher.output)
         assertTrue(watcher.feed(full.substring(cut) + "\n```<|endoftext|>后面说明"))
+        assertEquals("json", watcher.stopReason)
         assertEquals(full, watcher.output)
+        assertEquals(full.length, watcher.output!!.length)
     }
 
     @Test
@@ -41,5 +43,6 @@ class MapJsonStopWatcherTest {
         assertTrue(watcher.feed("的片段继续写继续写继续写继续写继续写"))
         assertEquals("char_cap", watcher.stopReason)
         assertTrue(watcher.output!!.startsWith("{\"points\":["))
+        assertTrue(watcher.output!!.length >= 30)
     }
 }
