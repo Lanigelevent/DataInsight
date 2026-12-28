@@ -1,5 +1,6 @@
 package zcx.datainsight.benchmark
 
+import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
@@ -31,6 +32,19 @@ class StartupBenchmark {
         /* API 36 模拟器上 profileinstaller 的基线安装会拒跑（设备 SDK 36 不在它支持表里，
          * 首跑 a-55-bench-adb-1.log 抓到）。趋势基线不依赖 profile 安装 ⇒ 用 None，如实记在读数旁。 */
         compilationMode = CompilationMode.None(),
+        setupBlock = { pressHome() },
+    ) {
+        startActivityAndWait()
+    }
+
+    /** 正式 Baseline Profile 对照：要求安装 APK 自带 baseline.prof；设备/系统不支持时如实失败。 */
+    @Test
+    fun coldStartupWithBaselineProfile() = rule.measureRepeated(
+        packageName = "zcx.datainsight",
+        metrics = listOf(StartupTimingMetric()),
+        iterations = 5,
+        startupMode = StartupMode.COLD,
+        compilationMode = CompilationMode.Partial(BaselineProfileMode.Require),
         setupBlock = { pressHome() },
     ) {
         startActivityAndWait()

@@ -40,8 +40,8 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 25
-        versionName "1.2.22"
+        versionCode 26
+        versionName "1.2.23"
         // 1.2.22（2026-12-28）：1.2.21 提示词回归热修——撤销 REPORT REQUIREMENTS/NUMBER_FORMAT_RULE 尾零改动
         // （真机 30 例基准 81/90→恢复 90/90；120 例尾零思路待另行 A/B）；本地简略模式在调用方显式传 engineId 时
         // 仍强制经典引擎（AgentHost.selected 覆盖）+ 回归测试。
@@ -152,6 +152,14 @@ android {
     testOptions {
         unitTests.returnDefaultValues = true
         unitTests.includeAndroidResources = true
+        unitTests.all {
+            jacoco {
+                // Robolectric 的 SandboxClassLoader 加载应用类时无 CodeSource 位置；默认 JaCoCo 会跳过，
+                // 导致 Compose/Robolectric UI 测试覆盖率恒 0。打开 no-location classes 采集并排除 JDK 内部类。
+                includeNoLocationClasses = true
+                excludes = ['jdk.internal.*']
+            }
+        }
     }
 }
 

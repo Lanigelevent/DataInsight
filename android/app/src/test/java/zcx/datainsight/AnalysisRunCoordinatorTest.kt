@@ -58,10 +58,14 @@ class AnalysisRunCoordinatorTest {
         var lastCall: AnalysisRunCall? = null
         var followupOutcome: InProcessFollowup = InProcessFollowup.Unavailable("not used")
         var followupFailure: Throwable? = null
+        var runFailure: Throwable? = null
+        var onRun: (() -> Unit)? = null
         val finished = CompletableDeferred<Unit>()
         override suspend fun run(call: AnalysisRunCall): InProcessOutcome {
             runCalls += 1
             lastCall = call
+            onRun?.invoke()
+            runFailure?.let { throw it }
             val result = outcome
             finished.complete(Unit)
             return result
@@ -381,6 +385,57 @@ class AnalysisRunCoordinatorTest {
         assertEquals(1, host.beginForegroundCalls)
         assertEquals(1, host.endForegroundCalls)
         assertNull(host.activeClients.current(ActiveClients.Slot.FOLLOWUP))
+    }
+
+    @Test
+    fun `分析端口抛错映射为可读失败并清空运行位`() = runBlocking {
+        val host = FakeHost(MutableStateFlow(snapshot()), plan = ChannelPlan.Deterministic(null))
+        host.analysisRunPort.runFailure = IllegalStateException("模型超时")
+        val ctx = context(host)
+        AnalysisRunCoordinator(host).runInProcessAnalysis("ds_1", host.state.value, ctx)
+        val state = withTimeout(3_000) { host.state.first { !it.agentRunning && it.agentError != null } }
+        assertEquals(1, host.analysisRunPort.runCalls)
+        assertEquals(0, host.rememberCalls)
+        assertTrue("错误应带原失败信息：${state.agentError}", state.agentError.orEmpty().contains("这一轮模型调用没成功：模型超时"))
+        assertNull(state.agentReport)
+        assertNull(state.agentStopped)
+        assertEquals(1, host.beginForegroundCalls)
+        assertEquals(1, host.endForegroundCalls)
+        assertNull(host.runIdentity.openRun(RequestKind.Analysis))
+        assertNull(host.activeClients.current(ActiveClients.Slot.ANALYSIS))
+    }
+
+    @Test
+    fun `读取数据集为空时不调端口并交回运行位`() = runBlocking {
+        val host = FakeHost(MutableStateFlow(snapshot()), dataset = null, plan = ChannelPlan.Deterministic(null))
+        val ctx = context(host)
+        AnalysisRunCoordinator(host).runInProcessAnalysis("ds_1", host.state.value, ctx)
+        val state = withTimeout(2_000) { host.state.first { !it.agentRunning && it.agentError != null } }
+        assertTrue("应说清取不到材料：${state.agentError}", state.agentError.orEmpty().contains("取不到分析材料"))
+        assertEquals(0, host.analysisRunPort.runCalls)
+        assertEquals(0, host.rememberCalls)
+        assertEquals(0, host.beginForegroundCalls)
+        assertNull(host.runIdentity.openRun(RequestKind.Analysis))
+    }
+
+    @Test
+    fun `运行中取消位生效时不发布结果并写停止文案`() = runBlocking {
+        val host = FakeHost(MutableStateFlow(snapshot()), plan = ChannelPlan.Deterministic(null))
+        host.analysisRunPort.outcome = InProcessOutcome.Narrated(reportFixture("不该落地的正文"))
+        host.analysisRunPort.onRun = { host.inProcessCanceled = true }
+        val ctx = context(host)
+        AnalysisRunCoordinator(host).runInProcessAnalysis("ds_1", host.state.value, ctx)
+        val state = withTimeout(3_000) { host.state.first { !it.agentRunning && it.agentStopped != null } }
+        assertEquals(1, host.analysisRunPort.runCalls)
+        assertEquals(0, host.rememberCalls)
+        assertNull(state.agentReport)
+        assertNull(state.agentError)
+        assertTrue(state.agentStopped.orEmpty().contains("已停止：这一轮的结果没有落地成报告"))
+        assertTrue(state.agentStreamText.isEmpty())
+        assertEquals(1, host.beginForegroundCalls)
+        assertEquals(1, host.endForegroundCalls)
+        assertNull(host.runIdentity.openRun(RequestKind.Analysis))
+        assertNull(host.activeClients.current(ActiveClients.Slot.ANALYSIS))
     }
 
     companion object {

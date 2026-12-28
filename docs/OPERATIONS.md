@@ -66,7 +66,7 @@ gradle -p android "-PstrAgentDir=$pin" -I "$init" :app:testQaUnitTest :app:qaCov
 
 `-I` 在 `-p android` 下按 `android/` 解析，写相对路径 `android/gradle/...` 会变成 `android/android/gradle/...` 报错（2026-12-25 实测）；`DI_STR_AGENT_DIR` 与 `-PstrAgentDir` 要给同一个 clean pin 路径，`ANDROID_HOME` 也要就位。
 
-detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥46%、BRANCH ≥29%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
+detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥60%、BRANCH ≥40%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
 
 ### 2.5 控制台浏览器验收与降级场景
 
@@ -236,7 +236,7 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 
 - **gates 班**：push（master / main）与 PR 触发；`android/ci-probe.mjs --no-mutations` + `node stepx/test/gates.js`；跨仓两项在未配置变量时跳过。
 - **web 班**：push / PR / 手动触发；`web/` 依赖自愈 → `tsc --noEmit` → `node tests/run.mjs`（打包失败/夹具跳过分开计数）→ `node scripts/build.mjs --client`（含 CSP/dev 标记门禁）→ `node android/supply-chain-audit.mjs`（SBOM + 已知漏洞版本拒绝）；PR checkout 按 `GITHUB_SHA` 优先 fetch（兼容 `N/merge`），失败回退 HEAD_REF/REF_NAME。
-- **android-build 班**：push / PR / 手动触发；拉取 str-agent base、离线重建 v4 pin、编译 Kotlin、跑 JVM 单测（只读本轮新 XML）、生成 JaCoCo 覆盖率报告并执行 `coverage-check.mjs` 下限门禁（LINE ≥46% / BRANCH ≥29%）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红。
+- **android-build 班**：push / PR / 手动触发；拉取 str-agent base、离线重建 v4 pin、编译 Kotlin、跑 JVM 单测（只读本轮新 XML）、生成 JaCoCo 覆盖率报告并执行 `coverage-check.mjs` 下限门禁（LINE ≥60% / BRANCH ≥40%）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红。
 - **eval-baseline 班**：手动 / 定时触发；拉取 pin 分支并跑评测基线测试。
 - **mutations 班**：定时（每日 18:00 UTC）或 `workflow_dispatch`；10 片并行，每片 `DI_PROBE_MUTATION_SHARD=$i DI_PROBE_MUTATION_SHARDS=10 node android/ci-probe.mjs`，写 `SHARD_<i>_EXIT=<code>`，随后 `node android/ci-probe-union.mjs android/build/logs/ci-shards/shard-*.log`。
 - 并集器 fail-closed：缺退出标记 / 片退出码非零 / 汇总非全绿 / 变异名重复 / 唯一数 ≠ 合计 ⇒ `exit 1`；不许加 `|| true`。
@@ -263,6 +263,22 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 - **签名不可逆提醒**：debug 与 release 签名互不覆盖；跨签名切换需备份/导出→卸载→重装→导入，且 AndroidKeyStore 中的模型 Key/Studio 会话密钥不会随备份恢复（需重新配置/登录）。
 - **发布后**：核对新包 `audit-apk.mjs` 通过、`provenance.json` subject sha256 与 APK 一致、SBOM 生成；在内部→稳定两个通道分批放量，出现崩溃/ANR 升高或核心任务失败率异常立即停止放量并按上一条回滚。
 - **可观测性边界**：不默认上传用户数据；崩溃/ANR 采集须 opt-in 且走脱敏白名单；离线诊断包仍是主要取证通道。
+
+### 7.5 周期维护清单（PLAN-SUP-02 起步口径）
+
+以下为**可复跑命令**，由维护者在每轮发布后/月度窗口执行；写操作保留人工确认闸门，不自动推送：
+
+- **离线供应链+SBOM+许可基线**（只读/本地产物）：
+  - `node android/supply-chain-audit.mjs`（生成 `android/build/sbom/cyclonedx.json`，拒绝已知高危版本；CI `web` 班已覆盖）
+  - `node android/oss-audit.mjs --self-test`（纯函数正反例；全量审计需先按脚本头部生成 `android/build/logs/ma51-deps-*.log`）
+  - `node android/slsa-provenance.mjs --selftest`；正式包按 §7.4 用 `release-verify.mjs` 复核 provenance/SBOM
+- **公开镜像同步（人工闸门）**：
+  1. 内部/记录/镜像脚本先提交到 `master` 并确认工作树静止；确认无在途 CI run（本机 runner 同机）。
+  2. 导出：`python records/evidence/github-mirror-2026-12-24/sanitize.py export HEAD <临时导出目录>`（排除 `records/`、`.gitea/`、`web/.diag/`、`android/real-wipe-allowance.json`）。
+  3. 导出目录先自检：`stepx/test/gates.js`、`android/parse-check.mjs`、README 检查与残留扫描（内网地址/本机路径/串号/凭据关键字）；全绿才进入上传。
+  4. 上传必须由维护者确认后手动执行（`upload_incremental_del.py` 或等价增量 API，token 只读入环境变量、不落盘不入库）；随后 `verify_remote.py` 回读 `remote==local`。
+- **依赖升级（B3）**：按 `records/dependency-upgrade-pre-research-2026-12-21.md` 触发条件检查；触发未满足时只更新复核记录，不改版本号（2026-12-28 复核：Kotlin 2.6 计划 2027-06，离线缓存无目标版本）。
+- **CI 定时班**：每日 18:00 UTC 的 `mutations` 班在跑，18:00–20:00 UTC 禁推；周期任务结果与失败归因记入记录，不以“过了”覆盖历史红账。
 
 ## 8. 远程设备轮（tailnet）
 
