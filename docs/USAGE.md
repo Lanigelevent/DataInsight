@@ -8,7 +8,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
 > **复核期限**：2026-12-31（常用层 30 天）
 > **主导模式**：操作指南
-> **上次复核**：2026-12-03
+> **上次复核**：2026-12-29
 
 ## 1. 前置与启动
 
@@ -117,7 +117,7 @@ node stepx/server.js
 - 模型服务商在设置页配置，Key 经 AndroidKeyStore 加密保存；分析页自动列出已配置且就绪的后端模型，由用户选择本轮执行体。未就绪来源只说明缺项，不静默替换。
 - 删除即时生效、盘上文件同步消失，不代管回收站。
 - 诊断包：设置 → 运行诊断 → 导出诊断包；七项白名单、先脱敏后落盘、最多 10 份，回执写明抹掉几条凭据。
-- 共享机器上开回环鉴权：`STEPX_HOST_TOKEN=sign`；`/health` 与 `/console/` 不受影响。
+- 回环鉴权缺省 `sign`：设置 `STEPX_HOST_TOKEN_VALUE` 后在控制台首次调用时输入同一令牌（只存当前会话），或仅本机开发显式 `STEPX_HOST_TOKEN=off`；`/health` 与 `/console/` 不受影响。POST `/search` `/sessions` `/exec` 另校验 Host 回环 / Origin 同源 / `application/json`，`insight_import_file` 只读 cwd 的 `inbox/`。
 
 ### 6.1 60 秒快速上手
 

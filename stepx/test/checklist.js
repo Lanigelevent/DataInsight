@@ -982,7 +982,8 @@ const checks = [
       insight_list_rows: (id) => ({ datasetId: id, limit: 2 }),
       insight_export_table: (id) => ({ datasetId: id }),
       // 多格式导入 / 导出（批 F）：文件走仓库内的小夹具，导出落进 tmp-store 隔离的 outbox。
-      insight_import_file: () => ({ path: 'stepx/test/fixtures/commit-check.csv' }),
+      // I-4（2026-12-29）：import_file 只接受 cwd/inbox/ 下的文件；夹具在跑前拷进 inbox，收场清理。
+      insight_import_file: () => ({ path: 'inbox/commit-check.csv' }),
       insight_export_file: () => ({ format: 'md', markdown: '# 承诺核对\n\n正文一行。', title: '承诺核对' }),
       insight_list_datasets: () => ({}),
       insight_delete_dataset: () => ({ datasetId: sacrificeId, confirm: true, confirmId: sacrificeId }),
@@ -1041,6 +1042,11 @@ const checks = [
 ];
 
 (async () => {
+  const inboxDir = path.join(process.cwd(), 'inbox')
+  const inboxFixture = path.join(inboxDir, 'commit-check.csv')
+  const sourceFixture = path.join(__dirname, 'fixtures', 'commit-check.csv')
+  fs.mkdirSync(inboxDir, { recursive: true })
+  fs.copyFileSync(sourceFixture, inboxFixture)
   await ensureServer();
   let fail = 0;
   for (const [name, fn] of checks) {
@@ -1054,6 +1060,8 @@ const checks = [
     }
   }
   if (spawned) spawned.kill();
+  try { fs.unlinkSync(inboxFixture) } catch { /* 已清理 */ }
+  try { if (fs.readdirSync(inboxDir).length === 0) fs.rmdirSync(inboxDir) } catch { /* 非空或已不存在 */ }
   console.log('');
   console.log(`结果：${checks.length - fail}/${checks.length} 通过`);
   if (!fail) {

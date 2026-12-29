@@ -5,7 +5,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名，不写个人昵称）
 > **复核期限**：2026-12-12（常用层 30 天 / 专题层 90 天；到期只提醒不阻断，规则见 `docs/INDEX.md`）
 > **主导模式**：参考
-> **上次复核**：2026-11-12
+> **上次复核**：2026-12-29
 
 > 本目录属于 **DataInsight** 独立项目。原产品代号 `shudu`（数读）单体已拆分为 **DataInsight**（宿主，本仓）+ **str-agent**（独立插件仓；现形态 JVM 插件库 + 无头 MCP 桥，见 D3-D-009）；str-agent 通过 `contract/` 定义的宿主↔插件契约随时接入。本环境是 DataInsight 能力契约的本地 mock 测试场。
 
@@ -18,14 +18,14 @@
 stepx/
 ├── server.js          mock 能力服务器（无依赖，127.0.0.1:7788，端口可用 STEPX_PORT 换）+ 同源提供宿主控制台 /console/
 │                      **能力面只有一个**（D3-D-034）：abilities/ 的宿主能力 + host/manifests/ 的插件能力在 /search、/exec 上同构
-│                      **批 G 新增端点**：`POST /exec/stream`（SSE 流式执行，text/event-stream）、`POST /sessions`（会话管理 9 种 action）、`POST /plugin-config`（插件配置 7 种 action）
+│                      **批 G 新增端点**：`POST /exec/stream`（SSE 流式执行，text/event-stream）、`POST /sessions`（会话管理 9 种 action）
 ├── host/             宿主侧插件注册/分发运行时（「万物皆插件」宿主端落地）
 │   ├── registry.js   HostRegistry：动态注册插件 + search/exec 分发 + `listAgents()`（智能体档案来自插件清单）+ `buildContext()`（给插件能力的窄接口：call / describe / agents / transport）；**MCP 加载是一个事务**（EX-10：取目录 → 缺声明工具一致性校验 → 能力映射整段进同一个 `try`，客户端所有权只在**全部成功之后**移交 `stdioClients`——登记点即移交点；失败分支 `await close()` 并把清理结论**并进归因**而不是咽下去）
 │   └── manifests/    宿主侧插件注册目录（丢一份 plugin-manifest 即自动发现注册）；`str-agent.json` 另声明 **agents 段**（4 份智能体档案）
 ├── abilities/         能力声明区：一个 .js 一个能力，保存即热加载
 │   ├── _template.js   声明模板（§10），_ 开头不加载
 │   ├── _str_agent_dev/ 插件 DEV 替身（`stragent_*` 6 条：4 条基础动作 + **2 条智能体工具** `stragent_generate_report` / `stragent_ask_followup`）
-│   ├── demo_*.js      §8.4 各测试目的的夹具能力（超时/分页/危险操作）
+│   ├── examples/      §8.4 各测试目的的夹具能力（超时/分页/危险操作；2026-12-29 现读实际位置）
 │   └── insight_*.js   DataInsight 首批 **14** 条能力（走真实 web/ 统计代码；批 F 增 `insight_import_file` / `insight_export_file`，D3-D-053）
 │                      每条能力自报 **`displayName`（中文名）** 与 **`surface`（界面落位）**（D3-D-034）：界面照声明渲染，不从 method 名猜中文
 ├── console/           宿主控制台（界面）：schema 驱动表单 + 动线引导 + 口径置顶 + 证据行一键回查 + 结果行「用它」+ 形状驱动图形与表格 + 顶栏状态条 + 窄屏单栏切换
@@ -47,7 +47,7 @@ stepx/
 │   ├── prompt-spec.js 提示词资产的**唯一 IO 点**（固定读 `prompts/stragent-report.prompty`，不接受路径参数、不读环境变量；LF 归一化 + 解析 + 资产 sha256 + 缓存）
 │   ├── agent-loop.js 模型驱动的**循环执行体**（零 I/O；`chat`/`call`/`describe` 全靠注入：一轮一个 JSON、工具白名单、`<tool_result>` 回填、修复 ≤2、步数预算、取消、6000 字截断、finish 前逐数溯源审计；D3-D-041 / T-AGENT-2）
 │   ├── model-studio.js Step Studio 模型通道（零依赖：内置 `fetch` + 手写最小 WS 客户端——Node 的内置 WebSocket 带不了 cookie；cookie 轮换、项目池 LRU、只发增量、`fn:invoke` 解析与 XML tool_call 拒绝；默认关，D3-D-041）；**连不上时红可归因**（EX-10 / **D7 T-OBS-1**：HTTP 与 WS 两条路共用同一把尺，只附白名单 `cause.code` + 清洗后的 `host:port`，**不附 URL query / userinfo / headers / body**，也不加业务重试）
-│   ├── host-security.js 回环鉴权的**判据纯函数**（`off/token/sign` 三档、HMAC 签名串 `ts\nnonce\nrawBody`、±60s 窗口、nonce 去重、错误文案不含凭据；D3-D-042）
+│   ├── host-security.js 回环鉴权的**判据纯函数**（`off/token/sign` 三档、缺省 sign、HMAC 签名串 `ts\nnonce\nrawBody`、±60s 窗口、nonce 去重、Host/Origin/Content-Type 边界、错误文案不含凭据；D3-D-042 / I-4）
 │   ├── host-audit.js 引擎审计（一行一条 `{ts,method,ok,code,ms,peer}`，**不记请求体**、写盘失败不拖垮 /exec、目录随 `DATAINSIGHT_AUDIT_DIR`；D3-D-042）
 │   ├── model-usage.js **模型用量台账**（批 L-1，D3-D-054）：按天一份 `model-usage-<日期>.jsonl`，字段是白名单那一圈（`channel/provider/model/ok/code/tokens/ms/ttft`）——**provider 只留 host:port、不读 Key、不记正文**；`null` 与 `0` 分开（服务商没报 usage 就是没报，不折成"没花钱"）；指标从盘上算（`usageSummary()`），重启不清零；写不进去只记 `lastError`；留 14 天且只剪自己前缀的文件；开关 `DATAINSIGHT_MODEL_USAGE=0`
 │   ├── knowledge-pack.js **领域知识包装载与选择**（批 L-3，D3-D-054）：随包 `knowledge/*.md` + 用户目录（`DATAINSIGHT_KNOWLEDGE_DIR`，同 id 时用户目录赢并留顶替记录）；头部扫描与提示词资产同一出处（`parseFrontmatter`，不复制第二份扫描器）；装载宽容、**选择时点名**（行业轴名写错的包会说"行业轴里没有这一档"而不是永远不命中）；上限写死在代码里（3 份 / 1500 字 / 单包 2400 字），超了如实进 `rejected` 不截断冒充收下
@@ -64,7 +64,6 @@ stepx/
 │   ├── dataset-build.js 数据集装配层（粘贴导入与文件导入共用：列类型推断、datasetId=内容 sha256、行数截断与 notes 口径一处写）
 │   ├── datasets.js   数据集存储：文件后端 + 进程内缓存（D3-D-021，一个数据集一个 json）
 │   ├── session-store.js **会话存储**（批 G，Tier 1-1）：文件后端 + 进程内缓存，9 种 action（create/get/list/addMessage/setReport/rename/archive/remove/status），LRU 淘汰，容量 50（`DATAINSIGHT_MAX_SESSIONS`），ID 格式 `sess_` + 12 hex
-│   ├── plugin-config.js **插件配置存储**（批 G，Tier 2-3）：单 JSON 文件后端，7 种 action（get/set/setMany/delete/clear/list/status），键名校验，三级容量上限（值 64KB / 插件 256KB / 总量 2MB）
 │   ├── streaming-markdown.js **流式 Markdown 修复**（批 G，Tier 1-2）：`repairStreamingMarkdown()` 纯函数，修复未闭合的代码块/行内代码/粗体/斜体/链接/表格行；`withCursor()`/`stripCursor()` 管理流式光标
 │   ├── share-crypto.js **E2E 加密分享**（批 G，Tier 2-1）：AES-256-GCM + PBKDF2-HMAC-SHA256（100k 次迭代），`encryptShare`/`decryptShare`/`buildShareUrl`/`parseShareUrl`，口令不进入链接
 │   └── runtime-shared.js **运行时共享判据**（批 G，Tier 2-2）：`confirmGate()` 三级风险确认（low/medium/high）+ `riskLevelOf()` 辅助；`publicShape()` 出口面
@@ -111,7 +110,7 @@ stepx/
 | method | 中文名 | 落位 | 功能 | 关键契约点 |
 |---|---|---|---|---|
 | `insight_import_table` | 导入表格 | `builtin` | 导入 CSV/TSV 文本，本地统计，返回数据集编号 | datasetId=内容 sha256（幂等）；最多 10000 行；timeout 30 |
-| `insight_import_file` | 从文件导入表格 | `builtin` | 从**本机文件**导入一份表格：xlsx / xlsm、csv / tsv / txt、json、ods / fods、docx、html、md（Excel 可选工作表、Word 取第 N 张表、网页与 Markdown 取第一张表） | `path` 只收**相对路径**（绝对路径 / 盘符 / `..` / 解析后越出工作目录四层拒绝）；读之前先量大小（25MB）；行数 10000 / 列数 512 超了如实截断写 notes；同一份文件幂等同 datasetId；xls / et / numbers / pdf / pptx **点名说原因并引导「另存为 xlsx / csv」**；数据集只记文件名与格式，**不记路径**（批 F，D3-D-053） |
+| `insight_import_file` | 从文件导入表格 | `builtin` | 从**本机文件**导入一份表格：xlsx / xlsm、csv / tsv / txt、json、ods / fods、docx、html、md（Excel 可选工作表、Word 取第 N 张表、网页与 Markdown 取第一张表） | `path` 只收**相对路径**且必须落在 cwd 的 `inbox/` 子目录内（绝对路径 / 盘符 / `..` / 越出 `inbox/` 拒绝；`host-token`、`*.keystore`、`*.jks`/`*.p12`、敏感 `*.properties`、`audit-*` 拒绝）；读之前先量大小（25MB）；行数 10000 / 列数 512 超了如实截断写 notes；同一份文件幂等同 datasetId；xls / et / numbers / pdf / pptx **点名说原因并引导「另存为 xlsx / csv」**；数据集只记文件名与格式，**不记路径**（批 F，D3-D-053） |
 | `insight_export_file` | 导出为文件 | `builtin` | 把分析报告或数据集导出为一份文件（md / html / docx / xlsx / csv / tsv / json 真文件），写到宿主注入的 outbox 目录并**只返回文件名** | 绝不返回绝对路径；只清理自己产出的 `di-` 前缀文件（保留 40 份、超 24 小时）；PDF 不在引擎侧生成（引擎**拒收**并引导走宿主）——中文字体与分页归 Android `PdfDocument`；docx / xlsx 能被本方解析器**回读**（批 F，D3-D-053） |
 | `insight_list_datasets` | 数据集清单 | `builtin` | 列出并检索本机已有数据集（清单/盘点/找回/按名称片段与导入时间查找），重启后凭编号接着分析 | 只读、不改「最近使用」记账；带 store 状态（目录/是否落盘/上限/读不出的编号）；limit 上限 50；`total` 是全库口径、`matched` 是命中数（都不受分页影响）；时间条件只收年在前的文本（2026 / 2026-10 / 2026-10-26 14:30），给到年月日之外自动补成整段且含边界 |
 | `insight_delete_dataset` | 删除数据集 | `builtin` | 删除数据集（清理数据 / 移除不再需要的表格 / 腾出数据集上限） | **危险操作**：声明 `confirmRequired:true`，`confirm` 必须是布尔 true，否则运行时与能力两层都拒绝且什么都不动；只需 datasetId；同步删盘上文件并当场腾出名额；删不成的（编号不存在 / 文件被占用）点名报错 |

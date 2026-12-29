@@ -126,8 +126,8 @@ class AnalysisRunCoordinatorTest {
             beginModelActionCalls += 1
             return null
         }
-        override fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) {}
-        override fun completeModelAction(start: ActionExecutionStart.Approved, sha: String) {}
+        override suspend fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) {}
+        override suspend fun completeModelAction(start: ActionExecutionStart.Approved, sha: String) {}
         override fun clientFor(plan: ChannelPlan, access: AccessSnapshot): LlmClient {
             clientForCalls += 1
             return UnprovisionedLlmClient()

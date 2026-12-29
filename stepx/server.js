@@ -2,9 +2,10 @@
  * STEPX Neo 能力契约 mock 服务器（Windows 侧测试环境 · 第一段，文档 §8.1）
  *
  * - 无第三方依赖，仅监听 127.0.0.1:7788（可用 STEPX_PORT 换端口，供测试脚手架取空闲端口），不对外网暴露
- * - **但"不对外网暴露"≠"安全"**：Android 上环回地址对同设备所有应用可达，所以
- *   /search、/sessions 与 /exec 支持 Bearer 令牌 + X-Ts/X-Nonce/X-Sig 签名（STEPX_HOST_TOKEN=sign）。
- *   缺省 off 保持本机开发动线不变；判据住在 lib/host-security.js，被拒记在 lib/host-audit.js。
+ * - **"不对外网暴露"≠"安全"**：Android 上环回地址对同设备所有应用可达，所以
+ *   /search、/sessions 与 /exec 默认按 `sign` 鉴权（Bearer 令牌 + X-Ts/X-Nonce/X-Sig 签名）；
+ *   只有显式 `STEPX_HOST_TOKEN=off` 才关闭（I-4，2026-12-29）。POST 端点另有 Host/Origin/
+ *   Content-Type 边界检查（防 DNS rebinding/CSRF）。判据住在 lib/host-security.js，被拒记在 lib/host-audit.js。
  *   /health 与 /console 不在保护面内（脚手架靠 /health 自证进程身份，见 D5-T-013）。
  * - POST /search  发现能力：{query} → {ok, results:[{method,description,inputSchema,timeout,execType}], agents:[...]}
  * - POST /exec    执行能力：{method, params} → {ok, result} 或 {ok:false, error:"中文说明"}
@@ -30,7 +31,7 @@ const path = require('path');
 const { typeOf, validateParams, confirmGate, publicShape } = require('./lib/runtime-shared');
 const { storeStatus } = require('./lib/datasets');
 const { HostRegistry } = require('./host/registry');
-const { readMode, mintToken, verifyRequest, createNonceCache } = require('./lib/host-security');
+const { readMode, mintToken, verifyRequest, createNonceCache, checkPostBoundary } = require('./lib/host-security');
 const { record: recordAudit, auditStatus, callsSummary } = require('./lib/host-audit');
 const { usageStatus, usageSummary } = require('./lib/model-usage');
 const { knowledgeStatus } = require('./lib/knowledge-pack');
@@ -67,9 +68,9 @@ const MAX_CALL_DEPTH = 4;
 
 /* 设备内回环的鉴权（D3-D-042）：**绑定 127.0.0.1 不等于安全**——Android 上环回地址
  * 对同设备所有应用可达，免鉴权时任何一个应用都能 POST /exec 删用户的数据集。
- * 缺省 `off`：现有开发动线、控制台与全部既有门禁的行为逐字不变；真机 payload 由
- * 安卓侧注入 `STEPX_HOST_TOKEN=sign` 才生效。保护范围只有 /search 与 /exec——
- * /health 必须免鉴权，否则测试脚手架拿不到 pid 自证（D5-T-013 会先起不来）。 */
+ * I-4（2026-12-29）：缺省改为 `sign`（真机由安卓侧注入 STEPX_HOST_TOKEN=sign 的口径不变，
+ * 本机手起也默认开）；只有显式 `STEPX_HOST_TOKEN=off` 才关闭（本地控制台开发动线用）。
+ * /health 必须免鉴权，否则测试脚手架拿不到 pid 自证（D5-T-013）会先起不来。 */
 const HOST_MODE = readMode(process.env);
 /* 令牌：设备侧由 EngineLauncher 注入（每次启动一枚）；本机手起服务时没注入就现场
  * 铸造一枚并把掩码打出来——绝不静默用空令牌（verifyRequest 也会把空令牌判成拒绝）。 */
@@ -512,6 +513,11 @@ async function handleRequest(req, res) {
   /* 先把请求体原样读成**字符串**。签名打在原始文本上，所以必须在 JSON.parse 之前取：
    * 重新序列化出来的字符串与调用方签的那个不是同一个东西（键序、空白都会变），
    * 拿解析后的对象重算签名会得到"永远对不上"的假故障。 */
+  /* I-4：浏览器/DNS rebinding 边界先于鉴权与解析（Host 回环、Origin 同源、JSON 类型）。 */
+  const boundary = checkPostBoundary({ headers: req.headers, port: PORT });
+  if (!boundary.ok) {
+    return send(boundary.status, { ok: false, code: boundary.code, error: boundary.error });
+  }
   let rawBody = '';
   try {
     rawBody = await readBody(req);
@@ -932,7 +938,7 @@ server.listen(PORT, HOST, () => {
    * 令牌只给掩码：横幅会被 pump 进 logcat，也会被抄进诊断包。 */
   const audit = auditStatus();
   console.log(
-    `· 回环鉴权：${HOST_MODE === 'off' ? '关（本机开发默认；真机由安卓侧注入 STEPX_HOST_TOKEN=sign）' : `${HOST_MODE}（令牌 ${tokenMask(HOST_TOKEN)}）`}`,
+    `· 回环鉴权：${HOST_MODE === 'off' ? '关（显式 STEPX_HOST_TOKEN=off；仅本机开发/控制台）' : `${HOST_MODE}（令牌 ${tokenMask(HOST_TOKEN)}；缺省 sign，令牌由 STEPX_HOST_TOKEN_VALUE 指定）`}`,
   );
   console.log(
     `· 审计记录：${

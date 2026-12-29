@@ -1,5 +1,6 @@
 package zcx.datainsight.platform.data
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,7 +44,7 @@ class ReportMappingTest {
     }
 
     @Test
-    fun `保存用例委托仓库`() {
+    fun `保存用例委托仓库`() = runBlocking {
         val repo = FakeReportRepository()
         val report = Report(id = "r1", datasetId = "ds_1", headline = "标题", body = "正文")
         assertEquals("r1", SaveReportUseCase(repo).execute(report))
@@ -53,15 +54,15 @@ class ReportMappingTest {
     private class FakeReportRepository : ReportRepository {
         var saved: Report? = null
 
-        override fun list(): List<Report> = emptyList()
+        override suspend fun list(): List<Report> = emptyList()
 
-        override fun save(report: Report): String {
+        override suspend fun save(report: Report): String {
             saved = report
             return report.id
         }
 
-        override fun delete(reportId: String) = Unit
+        override suspend fun delete(reportId: String) = Unit
 
-        override fun clear() = Unit
+        override suspend fun clear() = Unit
     }
 }

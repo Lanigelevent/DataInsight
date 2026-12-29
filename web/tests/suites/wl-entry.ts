@@ -10,7 +10,7 @@ const store = new Map()
 ;(globalThis as any).window = { localStorage: { getItem: k => store.get(k) ?? null, setItem: (k,v)=>store.set(k,String(v)), removeItem:k=>store.delete(k), clear:()=>store.clear(), key:i=>[...store.keys()][i], get length(){return store.size} } }
 ;(globalThis as any).localStorage = (globalThis as any).window.localStorage
 async function main() {
-const ATT = 'C:/Users/11408/.zcode/workspace/default/attachments/26098215-地下空间三区一段汇总表.xlsx'
+const ATT = process.env.DI_WEB_ATTACHMENT_XLSX || 'tests/fixtures/external/26098215-地下空间三区一段汇总表.xlsx'
 if (!fs.existsSync(ATT)) { say('跳过：原业务 xlsx 夹具（attachments/）不在交接包内，无法运行白名单探针'); process.exit(0) }
 const buf = fs.readFileSync(ATT)
 const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer

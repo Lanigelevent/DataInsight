@@ -78,8 +78,7 @@ function readZip(buf) {
     if (!name) throw new Error('zip 条目名为空：包已损坏')
     if (out.has(name)) throw new Error(`zip 里同一个条目出现了两次：${name}`)
     if (usize > MAX_ENTRY_BYTES) throw new Error(`zip 条目 ${name} 解压后 ${usize} 字节，超过单条上限`)
-    total += usize
-    if (total > MAX_TOTAL_BYTES) throw new Error(`zip 解压总量超过 ${MAX_TOTAL_BYTES} 字节上限，已拒绝解析`)
+    if (usize > 0 && total + usize > MAX_TOTAL_BYTES) throw new Error(`zip 解压总量超过 ${MAX_TOTAL_BYTES} 字节上限，已拒绝解析`)
     if (flags & 0x1) throw new Error(`zip 条目 ${name} 被加密，暂不支持`)
 
     if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== LOC_SIG) {
@@ -90,16 +89,30 @@ function readZip(buf) {
     const start = localOffset + 30 + locNameLen + locExtraLen
     if (start + csize > buf.length) throw new Error(`zip 条目 ${name} 的数据越界`)
     const raw = buf.subarray(start, start + csize)
+    /* 预算按**实际解压字节**计（I-1 2026-12-29）：中央目录声明的 usize 只是被测数据的自述，
+     * 伪造 usize=0 曾能把单条/总量检查整段绕过——解压却不查账，等于预算不存在。
+     * 这里先把剩余预算当 maxOutputLength，解出后再按 data.length 记账并核对声明值。 */
+    const remaining = MAX_TOTAL_BYTES - total
+    if (remaining <= 0) throw new Error(`zip 解压总量超过 ${MAX_TOTAL_BYTES} 字节上限，已拒绝解析`)
     let data
     if (method === 0) data = Buffer.from(raw)
     else if (method === 8) {
       try {
-        data = zlib.inflateRawSync(raw, { maxOutputLength: Math.min(MAX_ENTRY_BYTES, usize || MAX_ENTRY_BYTES) })
+        data = zlib.inflateRawSync(raw, { maxOutputLength: Math.min(MAX_ENTRY_BYTES, remaining) })
       } catch (err) {
+        if (/larger than|maxOutputLength|Cannot create a Buffer/i.test(String(err && err.message))) {
+          throw new Error(`zip 条目 ${name} 解压后超过上限（单条 ${MAX_ENTRY_BYTES} / 总 ${MAX_TOTAL_BYTES} 字节），已拒绝解析`)
+        }
         throw new Error(`zip 条目 ${name} 解压失败：${err.message}`)
       }
     } else throw new Error(`zip 条目 ${name} 用了暂不支持的压缩方式（method=${method}）`)
-    if (usize && data.length !== usize) throw new Error(`zip 条目 ${name} 解压后长度不符（声明 ${usize}，实际 ${data.length}）`)
+    if (data.length > MAX_ENTRY_BYTES) throw new Error(`zip 条目 ${name} 解压后 ${data.length} 字节，超过单条上限`)
+    total += data.length
+    if (total > MAX_TOTAL_BYTES) throw new Error(`zip 解压总量超过 ${MAX_TOTAL_BYTES} 字节上限，已拒绝解析`)
+    if (usize === 0 && data.length > 0) {
+      throw new Error(`zip 条目 ${name} 声明未压缩长度为 0，实际解出 ${data.length} 字节：声明不实，已拒绝解析`)
+    }
+    if (usize > 0 && data.length !== usize) throw new Error(`zip 条目 ${name} 解压后长度不符（声明 ${usize}，实际 ${data.length}）`)
     out.set(name, data)
   }
   return out

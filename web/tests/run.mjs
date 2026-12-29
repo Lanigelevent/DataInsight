@@ -46,6 +46,15 @@ let pass = 0
 let fail = 0
 const failed = []
 const skipped = []
+/* I-11（2026-12-29）：20 个套件依赖一份不在仓库内的外部业务 xlsx（26098215-*.xlsx）。
+ * 原路径硬编码了他人本机绝对路径；现改为 DI_WEB_ATTACHMENT_XLSX 或仓库相对路径。
+ * 跳过面登记成白名单（有外带夹具时这些套件会实跑，跳过数只会减少）：白名单外的「跳过」直接判失败，
+ * 避免以后新增套件静默写个 exit 0 跳过却没人知道。 */
+const EXTERNAL_FIXTURE_SKIPS = new Set([
+  'brief-block-boundary', 'brief-block-obs', 'brief-group-float-label', 'brief-row-layout',
+  'brief-section-kinds', 'casewrite', 'cols', 'deep', 'dim', 'dump2', 'dup', 'final',
+  'formats', 'multish', 'mysheet', 'real', 'sample-parse-sweep', 'sheet', 'wl', 'writefinal',
+])
 
 for (const src of fs.readdirSync(path.join(ROOT, 'tests', 'suites')).sort()) {
   if (!src.endsWith('-entry.ts')) continue
@@ -92,9 +101,16 @@ for (const src of fs.readdirSync(path.join(ROOT, 'tests', 'suites')).sort()) {
   }
 }
 
+const unexpectedSkips = skipped.filter((name) => !EXTERNAL_FIXTURE_SKIPS.has(name))
+if (unexpectedSkips.length) {
+  fail += unexpectedSkips.length
+  failed.push(...unexpectedSkips.map((n) => `${n}(意外跳过)`))
+  console.log(`✗ 有 ${unexpectedSkips.length} 个套件不在外部夹具跳过白名单里却跳过了：${unexpectedSkips.join(' ')}`)
+}
+
 console.log('')
-console.log(`======== 通过 ${pass}，失败 ${fail}，跳过 ${skipped.length} ========`)
+console.log(`======== 通过 ${pass}，失败 ${fail}，跳过 ${skipped.length}（白名单上限 ${EXTERNAL_FIXTURE_SKIPS.size}） ========`)
 if (failed.length) console.log(`失败：${failed.join(' ')}`)
-if (skipped.length) console.log(`跳过（外部夹具不在交接包内）：${skipped.join(' ')}`)
+if (skipped.length) console.log(`跳过（外部业务夹具不在仓库；设 DI_WEB_ATTACHMENT_XLSX 可实跑）：${skipped.join(' ')}`)
 fs.rmSync(OUT, { recursive: true, force: true })
 process.exit(fail === 0 ? 0 : 1)

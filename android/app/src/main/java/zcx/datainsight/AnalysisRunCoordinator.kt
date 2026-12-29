@@ -79,8 +79,8 @@ internal class AnalysisRunCoordinator(private val host: Host) {
         fun readinessOf(access: AccessSnapshot): ChannelReadiness
         fun plan(access: AccessSnapshot): ChannelPlan
         suspend fun beginModelAction(datasetId: String): ActionExecutionStart.Approved?
-        fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable)
-        fun completeModelAction(start: ActionExecutionStart.Approved, sha: String)
+        suspend fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable)
+        suspend fun completeModelAction(start: ActionExecutionStart.Approved, sha: String)
         fun clientFor(plan: ChannelPlan, access: AccessSnapshot): LlmClient
         fun inProcessRequest(
             datasetId: String,
@@ -141,9 +141,12 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             RunCallCounter.reset()
             host.state.update { it.copy(egressRedactionHits = 0) }
             val stream = ChapterStream()
+            /* I-15（2026-12-29）：流式正文回写节流（50ms 一帧）——每个 token 都整对象 update 会全屏重组；
+             * 结束时 publish/失败分支照旧清空或展示报告，最终内容仍以结果为准。 */
+            val streamClock = LongArray(1)
             val onBody: (BodyDelta) -> Unit = { delta ->
                 val text = stream.accept(delta)
-                host.state.update { it.copy(agentStreamText = text) }
+                if (streamTick(streamClock)) host.state.update { it.copy(agentStreamText = text) }
             }
             val traceListener: (RunTrace) -> Unit = { trace ->
                 host.state.update { state ->
@@ -917,4 +920,12 @@ internal class AnalysisRunCoordinator(private val host: Host) {
             }
         }
     }
+}
+
+/** I-15（2026-12-29）：流式正文回写节流闸——首帧必发，之后每 50ms 至多一次（不吞最终结果）。 */
+private fun streamTick(clock: LongArray): Boolean {
+    val now = System.currentTimeMillis()
+    if (now - clock[0] < 50L) return false
+    clock[0] = now
+    return true
 }

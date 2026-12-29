@@ -39,8 +39,10 @@ internal class OcrController(
             var taskId: String? = null
             var failure: String? = null
             try {
-                val title = Inbox.displayName(app, uri)
-                val size = imageSize(uri)
+                /* I-7（2026-12-29）：显示名/体积查询走 IO（Provider 可能跨进程）。 */
+                val (title, size) = withContext(Dispatchers.IO) {
+                    Inbox.displayName(app, uri) to imageSize(uri)
+                }
                 stored = withContext(Dispatchers.IO) {
                     val input = app.contentResolver.openInputStream(uri)
                         ?: error("这个图片来源打不开（没有可读的输入流），请换一个文件管理器再试")
@@ -103,6 +105,17 @@ internal class OcrController(
             null
         } catch (e: CancellationException) {
             throw e
+        } catch (e: OutOfMemoryError) {
+            AppRuntimeLog.log("ocr_failed", level = "ERROR", fields = mapOf("chinese" to chinese), error = e)
+            WorkflowErrors.report(
+                workflow = "OCR",
+                stage = "recognize",
+                cause = null,
+                userMessage = "图片过大，识别时内存不足：请先裁剪或缩小后再试",
+                correlationId = stored,
+                retryable = true,
+                fields = mapOf("chinese" to chinese),
+            ).userMessage
         } catch (e: Exception) {
             AppRuntimeLog.log("ocr_failed", level = "ERROR", fields = mapOf("chinese" to chinese), error = e)
             WorkflowErrors.report(

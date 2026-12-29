@@ -67,6 +67,12 @@ fun TextRecordScreen(
     /** T1c：导出成文件（与预览 / 复制 / 分享同一份 Markdown）。 */
     onExport: (TextRecordView, ExportFormat) -> Unit = { _, _ -> },
     onShareText: ((String, String) -> Unit)? = null,
+    sanitizeText: suspend (String, String) -> zcx.datainsight.platform.export.SanitizedReportDocument =
+        { title, markdown ->
+            zcx.datainsight.platform.export.ReportSanitizer.sanitize(
+                title, markdown, source = zcx.datainsight.platform.export.SanitizedSource.TEXT_RECORD,
+            )
+        },
     /** T2：模型总结——选档位 / 运行 / 停止。没有真模型通道时点运行会得到如实拒绝，不冒充。 */
     onSelectSummaryKind: (String) -> Unit = {},
     onRunSummary: () -> Unit = {},
@@ -137,7 +143,8 @@ fun TextRecordScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
                         scope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", TextRecordExport.markdown(view))))
+                            val safe = sanitizeText(view.name, TextRecordExport.markdown(view))
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", safe.markdown)))
                             copied = true
                         }
                     }) { Text(if (copied) "已复制" else "复制") }

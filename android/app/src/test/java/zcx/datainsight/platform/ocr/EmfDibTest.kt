@@ -53,4 +53,11 @@ class EmfDibTest {
         assertEquals(null, EmfDib.decode(header, 0, 40, 100, 16))
         assertEquals(null, EmfDib.decode(ByteArray(10), 0, 40, 0, 0))
     }
+
+    @Test
+    fun `超过像素上限的 DIB 直接拒绝不分配像素`() {
+        // I-8（2026-12-29）：6000×4000=24M > 16M 上限——decode 在头信息阶段就返回 null，不进像素循环。
+        val header = bmpHeader(6000, 4000, 1, 0, 3_000_000)
+        assertEquals(null, EmfDib.decode(header, 0, 40, 40, 3_000_000))
+    }
 }

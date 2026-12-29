@@ -1,17 +1,10 @@
 package zcx.datainsight
 
-import android.annotation.SuppressLint
 import android.app.Application
-import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.stragent.core.ai.BodyDelta
-import com.stragent.core.ai.ChapterProgress
-import com.stragent.core.ai.ChatTurn
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,133 +38,48 @@ import zcx.datainsight.platform.action.ActionApproval
 import zcx.datainsight.platform.action.DataActionCommand
 import zcx.datainsight.platform.action.DataActionTarget
 import zcx.datainsight.platform.action.DataActionVerb
-import zcx.datainsight.platform.action.ActionEffectReceipt
 import zcx.datainsight.platform.action.DataActionExecutor
-import zcx.datainsight.platform.AbilityCatalog
-import zcx.datainsight.platform.AbilityDescriptor
-import zcx.datainsight.platform.Admission
 import zcx.datainsight.platform.AgentAnswer
-import zcx.datainsight.platform.AgentProfile
-import zcx.datainsight.platform.AgentReport
-import zcx.datainsight.platform.CatalogOrigin
-import zcx.datainsight.platform.DeclaredCapability
 
-import zcx.datainsight.platform.InProcessCatalog
-import zcx.datainsight.platform.InProcessOutcome
-import zcx.datainsight.platform.InProcessRequest
-import zcx.datainsight.platform.InProcessRunContext
 import zcx.datainsight.platform.LocalServices
-import zcx.datainsight.platform.InProcessFollowup
-import zcx.datainsight.platform.InProcessFollowupRequest
-import zcx.datainsight.platform.context.AnalysisContextInput
-import zcx.datainsight.platform.context.FollowupContextInput
-import zcx.datainsight.platform.context.ProductionContextBuilder
 
 import zcx.datainsight.platform.agent.ActiveClients
-import zcx.datainsight.platform.agent.AgentProgress
-import zcx.datainsight.platform.agent.AnalysisPaths
 import zcx.datainsight.platform.agent.ModelUsageLedger
 import zcx.datainsight.platform.agent.UsageReport
 import zcx.datainsight.platform.ReportBackup
 import zcx.datainsight.platform.Telemetry
 import zcx.datainsight.platform.TelemetryPolicy
 import com.stragent.core.dataset.summarize
-import zcx.datainsight.platform.agent.CancellableLlmClient
-import zcx.datainsight.platform.agent.CatalogOutcome
 import zcx.datainsight.platform.dataset.DatasetMetrics
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
 import zcx.datainsight.platform.agent.ChannelReadiness
-import zcx.datainsight.platform.agent.ChapterStream
-import zcx.datainsight.platform.agent.CredentialRules
 import zcx.datainsight.platform.agent.CredentialStore
 import zcx.datainsight.platform.agent.FilePrefsStore
-import zcx.datainsight.platform.agent.FollowupHistory
-import zcx.datainsight.platform.agent.InProcessAgents
 import zcx.datainsight.platform.agent.AgentHost
 import zcx.datainsight.platform.agent.InProcessSettings
-import zcx.datainsight.platform.agent.KeyReceipt
-import zcx.datainsight.platform.agent.KeyProfile
 import zcx.datainsight.platform.agent.KeyProfiles
-import zcx.datainsight.platform.agent.KeyState
-import zcx.datainsight.platform.agent.ModelAccess
-import zcx.datainsight.platform.agent.ModelCatalog
-import zcx.datainsight.platform.agent.ModelListFetch
-import zcx.datainsight.platform.agent.ModelChannels
-import zcx.datainsight.platform.agent.ModelCredential
-import zcx.datainsight.platform.agent.ModelEndpoint
-import zcx.datainsight.platform.agent.ModelOption
 import zcx.datainsight.platform.agent.ModelSources
-import zcx.datainsight.platform.agent.OpenAiCompatLlmClient
-import zcx.datainsight.platform.agent.SaveOutcome
-import zcx.datainsight.platform.agent.SourceInputs
-import zcx.datainsight.platform.studio.StudioProtocol
-import zcx.datainsight.platform.agent.StreamingFollowupClient
-import zcx.datainsight.platform.agent.StudioLlmClient
-import zcx.datainsight.platform.agent.UnprovisionedLlmClient
-import zcx.datainsight.cap.device.DeviceReadiness
-import zcx.datainsight.cap.device.KeystoreProtector
 import com.stragent.core.dataset.Dataset
 import com.stragent.core.ports.LlmClient
 import org.json.JSONArray
-import org.json.JSONObject
 import zcx.datainsight.platform.data.toDomainReport
 import zcx.datainsight.platform.action.ActionExecutionStart
-import zcx.datainsight.platform.formatEngineTime
 import zcx.datainsight.platform.AnalysisOption
-import zcx.datainsight.platform.AnalysisOptions
 import zcx.datainsight.platform.ArchivedReport
-import zcx.datainsight.platform.SessionSummary
-import zcx.datainsight.platform.ColumnChoice
-import zcx.datainsight.platform.ColumnProfiles
-import zcx.datainsight.platform.DatasetSummary
-import zcx.datainsight.platform.dataset.DatasetProblem
 import zcx.datainsight.platform.dataset.DatasetSandbox
-import zcx.datainsight.platform.dataset.ImportDecision
-import zcx.datainsight.platform.dataset.ImportWording
 import zcx.datainsight.platform.dataset.ImportResult
-import zcx.datainsight.platform.dataset.ImportRoute
-import zcx.datainsight.platform.dataset.LocalImportFormats
-import zcx.datainsight.platform.dataset.LocalTableImport
 import zcx.datainsight.platform.dataset.MigrationReport
-import zcx.datainsight.platform.dataset.NodeDatasetMigration
-import zcx.datainsight.platform.dataset.StrictDatasetCsv
 import zcx.datainsight.platform.text.TextRecordView
-import zcx.datainsight.platform.DeviceCap
-import zcx.datainsight.platform.DeviceCapWording
-import zcx.datainsight.cap.device.ReportNotifier
-import zcx.datainsight.platform.DiagnosticsBundle
-import zcx.datainsight.platform.DiagnosticsLocal
-import zcx.datainsight.platform.DiagnosticsReport
 import zcx.datainsight.platform.ExportFileResult
 import zcx.datainsight.platform.ExportFormat
-import zcx.datainsight.platform.ExportStore
-import zcx.datainsight.platform.export.DatasetFetch
 import zcx.datainsight.platform.export.SanitizedReportDocument
 import zcx.datainsight.platform.export.SanitizedSource
-import zcx.datainsight.platform.export.ReportExports
-import zcx.datainsight.platform.FollowupContext
-import zcx.datainsight.platform.Inbox
-import zcx.datainsight.platform.InboxFile
-import zcx.datainsight.platform.CallReturn
-import zcx.datainsight.platform.ListReturn
-import zcx.datainsight.platform.ModelVerifyCore
-import zcx.datainsight.platform.ModelVerifyLocal
 import zcx.datainsight.platform.ModelVerifyTransport
-import zcx.datainsight.platform.ModelVerifyReport
-import zcx.datainsight.platform.OcrCsv
-import zcx.datainsight.platform.OcrImages
-import zcx.datainsight.platform.OcrPreview
-import zcx.datainsight.platform.OcrRecognize
-import zcx.datainsight.platform.OcrRetention
-import zcx.datainsight.platform.OcrTable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import zcx.datainsight.platform.ReportArchive
-import zcx.datainsight.platform.ReportExport
-import zcx.datainsight.platform.analysis.AgentHostAnalysisRunPort
-import zcx.datainsight.platform.analysis.AnalysisRunCall
 import zcx.datainsight.platform.analysis.AnalysisRunPort
-import zcx.datainsight.platform.analysis.FollowupRunCall
 import zcx.datainsight.platform.data.SandboxDatasetRepository
 import zcx.datainsight.platform.data.StoredCredentialRepository
 import zcx.datainsight.platform.data.StoredReportRepository
@@ -184,38 +92,15 @@ import zcx.datainsight.platform.domain.usecase.access.ModelChannelUseCase
 import zcx.datainsight.platform.domain.usecase.dataset.LoadDatasetsUseCase
 import zcx.datainsight.platform.domain.usecase.export.RenderReportExportUseCase
 import zcx.datainsight.platform.domain.usecase.report.SaveReportUseCase
-import zcx.datainsight.platform.ReportPdfWriter
-import zcx.datainsight.platform.RequestKind
-import zcx.datainsight.platform.RoleStore
-import zcx.datainsight.platform.RunContext
 import zcx.datainsight.platform.SessionStore
 import zcx.datainsight.platform.RequestTag
 import zcx.datainsight.platform.RunIdentityCoordinator
 import zcx.datainsight.platform.SampleFlowCoordinator
-import zcx.datainsight.platform.SampleStep
-import zcx.datainsight.platform.Settled
-import zcx.datainsight.platform.StudioLoginResult
-import zcx.datainsight.platform.StudioModels
-import zcx.datainsight.platform.StudioOutcome
-import zcx.datainsight.platform.StudioStatus
-import zcx.datainsight.platform.studioEnable
-import zcx.datainsight.platform.studioLogin
-import zcx.datainsight.platform.studioLogout
-import zcx.datainsight.platform.studioModels
-import zcx.datainsight.platform.studioPasteSession
-import zcx.datainsight.platform.studioSendCode
-import zcx.datainsight.platform.studioStatus
 // 会话六件是 LocalServices 的同包扩展（批 CT-1-f 拆到 SessionApi.kt），要显式引进来。
 import zcx.datainsight.platform.addSessionMessage
-import zcx.datainsight.platform.createSession
-import zcx.datainsight.platform.InProcessReportAbility
 import zcx.datainsight.platform.listSessions
 import zcx.datainsight.platform.sessions
-import com.stragent.core.report.ReportLib
 import zcx.datainsight.platform.setSessionReport
-import zcx.datainsight.platform.readSession
-import zcx.datainsight.platform.RestoredSession
-import zcx.datainsight.platform.SessionRestore
 import androidx.core.content.edit
 
 /** 界面总状态。 */
@@ -441,7 +326,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
         )
     }
 
-    override fun rememberArchive(entry: ArchivedReport) = archives.rememberArchive(entry)
+    override suspend fun rememberArchive(entry: ArchivedReport) = archives.rememberArchive(entry)
 
     override fun refreshSessionCache(jsonArrayOfSessions: JSONArray) = archives.refreshSessionCache(jsonArrayOfSessions)
 
@@ -584,10 +469,10 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     suspend fun verifyFollowupArchived(sessionId: String?, answer: String): String? =
         actions.verifyFollowupArchived(sessionId, answer)
 
-    override fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: String) =
+    override suspend fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: String) =
         actions.completeModelAction(start, archivedDigest)
 
-    override fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) =
+    override suspend fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) =
         actions.failModelAction(start, cause)
 
     override fun renderExport(formatId: String, document: SanitizedReportDocument, dataset: zcx.datainsight.platform.export.ExportDataset?): ByteArray =
@@ -666,7 +551,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
      * 统一入口之后一把 Key 一个槽：默认槽沿用原文件名（老用户那把 Key 原地不动），
      * 其余按档案号分文件。落盘纪律一字未改，只是各存各的，互不覆盖。
      */
-    override val credentialSlots: HashMap<String, CredentialStore> get() = container.credentialSlots
+    override val credentialSlots: ConcurrentHashMap<String, CredentialStore> get() = container.credentialSlots
 
     /** 接入配置（base / 模型名 / 通道）。Key 不在这里：它只从 [CredentialStore] 读，第二条落盘路径不许长出来。 */
     override val accessPrefs: FilePrefsStore get() = container.accessPrefs
@@ -735,27 +620,21 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     private val analysisRunHost by lazy { AnalysisRunHost(this) }
     internal val analysisRunCoordinator by lazy { AnalysisRunCoordinator(analysisRunHost) }
 
+    /* S-1（2026-12-29）：报告历史从"整库单字符串 + 主线程 commit"改为每报告一文件 + 全 IO。
+     * 旧 prefs 键（KEY_REPORT_HISTORY）只作首次迁移来源与只读备份，不再写它。 */
     internal val reportHistoryStore: zcx.datainsight.platform.data.ReportHistoryStore by lazy {
         zcx.datainsight.platform.data.ReportHistoryStore(
-            load = { stateFlow.value.reportHistory },
-            persist = { next -> commitReportHistory(ReportArchive.encode(next)) },
+            files = zcx.datainsight.platform.data.ReportHistoryFiles(java.io.File(getApplication<Application>().filesDir, "reports")),
+            legacyLoad = { ReportArchive.decode(prefs.getString(KEY_REPORT_HISTORY, "").orEmpty()) },
             onChanged = { next -> stateFlow.update { it.copy(reportHistory = next) } },
         )
     }
     internal val reportRepository: ReportRepository by lazy {
         StoredReportRepository(
-            load = { stateFlow.value.reportHistory },
-            store = { next ->
-                commitReportHistory(ReportArchive.encode(next))
-                stateFlow.update { it.copy(reportHistory = next) }
-            },
-            toArchive = { report, now -> report.toArchived(now) },
             history = reportHistoryStore,
+            toArchive = { report, now -> report.toArchived(now) },
         )
     }
-    @SuppressLint("UseKtx")
-    private fun commitReportHistory(encoded: String): Boolean =
-        prefs.edit().putString(KEY_REPORT_HISTORY, encoded).commit()
 
     internal val saveReportUseCase: SaveReportUseCase by lazy { SaveReportUseCase(reportRepository) }
 

@@ -445,6 +445,61 @@ async function main() {
     fs.rmSync(noAuditDir, { recursive: true, force: true })
   }
 
+  /* ---------------------------------------------------- [5b] I-4：缺省 sign 与 POST 边界 */
+  console.log('\n[5b] I-4：缺省档为 sign；Host / Origin / Content-Type 边界（防 DNS rebinding / CSRF）')
+  {
+    ok(sec.readMode({}) === 'sign', `readMode({}) 缺省为 sign（实际 ${sec.readMode({})}）`)
+    ok(sec.readMode({ STEPX_HOST_TOKEN: 'bogus' }) === 'sign', '非法 mode 值按 sign 兜底（不静默退回 off）')
+    ok(sec.readMode({ STEPX_HOST_TOKEN: 'off' }) === 'off', '显式 STEPX_HOST_TOKEN=off 才关闭开发态')
+
+    const def = await ensureServer({ env: { STEPX_HOST_TOKEN: '', STEPX_HOST_TOKEN_VALUE: TOKEN } })
+    try {
+      const bare = await post(def.base, '/search', {})
+      ok(bare.status === 401 && bare.json?.code === 'unauthorized', `缺省档：裸请求被拒（${bare.status}）`)
+      const ts = String(Date.now())
+      const nonce = 'def00001'
+      const signed = await post(def.base, '/search', {
+        authorization: `Bearer ${TOKEN}`,
+        'x-ts': ts,
+        'x-nonce': nonce,
+        'x-sig': sec.signPayload(TOKEN, ts, nonce, '{}'),
+      }, '{}')
+      ok(signed.status === 200 && signed.json?.ok === true, `缺省档：正确签名可过（${signed.status}）`)
+      const h = await fetch(`${def.base}/health`).then((r) => r.json())
+      ok(h.result.hostAuth.mode === 'sign' && h.result.hostAuth.required === true, `缺省档：/health 如实说 sign（${JSON.stringify(h.result.hostAuth)}）`)
+    } finally { def.child.kill() }
+
+    const bnd = await ensureServer({ env: { STEPX_HOST_TOKEN: 'off' } })
+    try {
+      const evilOrigin = await post(bnd.base, '/search', { origin: 'http://evil.example' }, '{}')
+      ok(evilOrigin.status === 403 && evilOrigin.json?.code === 'forbidden_origin', `跨源 Origin 被拒（${evilOrigin.status}/${evilOrigin.json?.code}）`)
+      const wrongPort = await post(bnd.base, '/search', { origin: 'http://127.0.0.1:1' }, '{}')
+      ok(wrongPort.status === 403 && wrongPort.json?.code === 'forbidden_origin', `回环但不同端口的 Origin 被拒（${wrongPort.status}/${wrongPort.json?.code}）`)
+      const sameOrigin = await post(bnd.base, '/search', { origin: new URL(bnd.base).origin }, '{}')
+      ok(sameOrigin.status === 200 && sameOrigin.json?.ok === true, `同源 Origin 放行（${sameOrigin.status}）`)
+      const badType = await fetch(`${bnd.base}/search`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' })
+      const badTypeJson = await badType.json().catch(() => null)
+      ok(badType.status === 415 && badTypeJson?.code === 'unsupported_media_type', `非 application/json 的 POST 被拒（${badType.status}/${badTypeJson?.code}）`)
+      const badHost = await new Promise((resolve) => {
+        const req = http.request(new URL('/search', bnd.base), {
+          method: 'POST',
+          headers: { host: 'evil.example', 'content-type': 'application/json' },
+        }, (res) => {
+          const bufs = []
+          res.on('data', (c) => bufs.push(c))
+          res.on('end', () => {
+            let json = null
+            try { json = JSON.parse(Buffer.concat(bufs).toString('utf8')) } catch { /* ignore */ }
+            resolve({ status: res.statusCode, json })
+          })
+        })
+        req.on('error', () => resolve({ status: 0, json: null }))
+        req.end('{}')
+      })
+      ok(badHost.status === 403 && badHost.json?.code === 'forbidden_host', `非回环 Host 被拒（防 DNS rebinding；${badHost.status}/${badHost.json?.code}）`)
+    } finally { bnd.child.kill() }
+  }
+
   /* ---------------------------------------------------- [6] 行尾归一化的牙齿 */
   console.log('\n[6] 源码锚点单入口 + 跨行锚点在模拟 CRLF 工作树上仍成立（M3-C-022 / T-128）')
   {

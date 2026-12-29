@@ -63,6 +63,7 @@ import androidx.navigation.compose.rememberNavController
 import zcx.datainsight.AppUiState
 import zcx.datainsight.AppViewModel
 import zcx.datainsight.askFollowup
+import zcx.datainsight.sanitizeOutgoing
 import zcx.datainsight.platform.ExportShare
 import zcx.datainsight.platform.ShareCrypto
 import zcx.datainsight.platform.ShareLinkData
@@ -215,7 +216,7 @@ fun AppRoot(
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route?.substringBefore("?") ?: "home"
     /* 批 CJ（D-061 DC-1）：分享接收供给——按 MIME/扩展名路由喂现有导入/OCR 链，只消费一次。 */
-    androidx.compose.runtime.LaunchedEffect(incomingShareUri, incomingShareText) {
+    androidx.compose.runtime.LaunchedEffect(incomingShareUri, incomingShareText, incomingShareLinkVersion) {
         if (incomingShareUri != null || incomingShareText != null) {
             viewModel.handleShare(incomingShareUri, incomingShareText)
         }
@@ -442,6 +443,9 @@ private fun DatasetsRoute(viewModel: AppViewModel, state: AppUiState, nav: NavHo
                 onRefreshModels = viewModel::refreshAccessForm,
                 onExportReport = viewModel::exportReportFile,
                 onShareText = viewModel::shareText,
+                sanitizeOutgoing = { title, markdown, source ->
+                    viewModel.sanitizeOutgoing(title, markdown, source)
+                },
                 // ---- 报告历史 / 会话历史（批 UI-CHAT-1：随工作台从概览搬来）
                 onDeleteHistory = viewModel::deleteArchivedReport,
                 onClearHistory = viewModel::clearReportHistory,
@@ -501,6 +505,9 @@ private fun ReportsRoute(viewModel: AppViewModel, state: AppUiState, nav: NavHos
             onClear = viewModel::clearReportHistory,
             onExport = viewModel::exportArchivedFile,
             onShareText = viewModel::shareText,
+            sanitizeReport = { title, markdown ->
+                viewModel.sanitizeOutgoing(title, markdown, zcx.datainsight.platform.export.SanitizedSource.ARCHIVE)
+            },
             onDismiss = { nav.popBackStack() },
         ),
     )

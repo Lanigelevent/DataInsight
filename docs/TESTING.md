@@ -8,7 +8,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
 > **复核期限**：2026-12-31（常用层 30 天）
 > **主导模式**：参考
-> **上次复核**：2026-12-11
+> **上次复核**：2026-12-29
 
 ## 1. 分层总览
 
@@ -23,7 +23,7 @@
 | 出包审计 | `android/build-apk.ps1` 内置；`node android/audit-apk.mjs <apk>`；模拟器调试包用 `--emulator <*-emu.apk>` 跳过发布硬化层 | 必带/禁带资产、ABI 面、发布硬化分层 | 否 |
 | 包同源 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 全四组指纹 `current` | 否 |
 | 发布物离线复核 | `node android/release-verify.mjs`（`--selftest` 负控自证） | APK↔sidecar 摘要/组指纹、provenance subject/提交祖先、SBOM 组件、`audit-apk` 复核；签名按个人自用暂缓并如实告警 | 否 |
-| `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖交接包外 xlsx 夹具缺席时显式记跳过）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 否（改动时必跑） |
+| `web/` 回归 | `cd web && npm test` | 参考实现基线（`node tests/run.mjs`；20 套依赖仓库外业务 xlsx 夹具：默认跳过并登记在 run.mjs 跳过白名单，白名单外跳过判红；设 `DI_WEB_ATTACHMENT_XLSX` 可实跑）；2026-12-25 起 `web/` 按 C-007 解冻，改动还需 `tsc --noEmit` 与 `node scripts/build.mjs --client` | 是（`web` 班） |
 | Web CWV 探针 | `node android/web-cwv-probe.mjs`（先构建 client；需本机 Edge）；真机 `ANDROID_ADB_SERVER_PORT=<端口> node android/web-cwv-probe.mjs --device <serial>`（需解锁、adb reverse 可用） | 本机：无头 Edge 本机回环测 LCP/CLS/FCP/TBT 与一次点击导航 event duration；真机：`--device <serial>`（默认 adb reverse 回环；`--lan` 改走本机局域网 IP；`--trusted-tap` 用 adb input tap 发可信点击测 INP/CLS；`DEVICE_BROWSER_COMPONENT` 可指定系统浏览器或 `android/webview-harness` 测试壳 `zcx.di.webviewtest/.MainActivity`）同源注入采集 LCP/CLS/FCP/TBT/CSP 违规/错误与点击后读数；受控局域网/adb 触摸仍非真人字段采样 | 否 |
 | 中文 120 例评测集形状 | `:app:testQaUnitTest`（`LocalModelBenchmarkSuiteTest`） | 校验 120 例 / 12 维 / 82 tune + 38 holdout / 判据字段 / 字节摘要冻结；不跑模型，不等于模型质量验收 | 否（随单测） |
 | 截图回归 | `:app:verifyRoborazziQa`（基线 `android/app/src/test/screenshots/`；首次重录用 `:app:recordRoborazziQa`） | Roborazzi + Robolectric 原生图形覆盖设置页、概览、数据空态/列表/错误、聊天报告/宽屏、用量/空态、引导、条形/折线图与 900/1200dp 宽屏（`VisualBaselineScreenshotTest` + `SettingsScreenshotTest`）；截图异常先人工确认是设计变更再重录 | CI android-build 班 |
@@ -83,9 +83,10 @@
 | 班 | 触发 | 内容 |
 |---|---|---|
 | `gates` | push（master / main）、PR | `android/ci-probe.mjs --no-mutations` + `node stepx/test/gates.js` + `node evals/run-offline.mjs`（离线红队目录与 mock 接线）；跨仓两项未配置即跳过 |
+| `web` | push / PR / 手动 | `ensure-deps` → `tsc --noEmit` → `tests/run.mjs` → `build.mjs --client` → `supply-chain-audit.mjs` |
 | `mutations` | 每日 18:00 UTC 或 workflow_dispatch | 10 片并行变异自证 + `ci-probe-union.mjs` 并集闸门 |
 | `eval-baseline` | 手动 / 定时 | 拉 pin 分支跑评测基线测试 |
-| `android-build` | push / PR / 手动 | 拉 str-agent base master、离线重建 v4 pin、编译 Kotlin、JVM 单测（只读本轮新 XML）、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红 |
+| `android-build` | push / PR / 手动 | 拉 str-agent base master、离线重建 v4 pin、编译 Kotlin、JVM 单测（只读本轮新 XML）、detekt + lint + `compileQaAndroidTestKotlin`（2026-12-29 起）、覆盖率下限门禁、Roborazzi 校验、完整工具面漂移与真实 stdio MCP E2E；失败或零结果即红 |
 
 - 并集器 fail-closed：缺退出标记、片红、汇总非全绿、变异名重复、唯一数 ≠ 合计 ⇒ `exit 1`；不许 `|| true`。
 - 定时班窗口 18:00–20:00 UTC 禁推；`in_progress` 不是通过；拿不到日志记不可得。

@@ -18,6 +18,8 @@ import zcx.datainsight.platform.SessionMessageExtras
  *
  * 三条沿用引擎的口径：一个会话一个 json、超过上限丢最久未更新（归档不参与）、
  * 损坏件跳过并记住原因（命中该 id 时点名），文件保留未动。
+ * I-6（2026-12-29）：全部公开方法加 @Synchronized——SessionStorage 的 LinkedHashMap/HashMap 会被多路
+ * Dispatchers.IO 协程并发访问（列表刷新 / 消息补记 / 会话恢复）。
  */
 @Suppress("TooManyFunctions")
 class SessionRepository(
@@ -29,6 +31,7 @@ class SessionRepository(
     private val storage = SessionStorage(dir, legacyDir)
 
     /** 创建新会话。返回完整会话对象（含 id）。 */
+    @Synchronized
     fun create(agentId: String, datasetId: String, title: String?, goal: String?): JSONObject {
         storage.loadOnce()
         require(agentId.isNotEmpty() && datasetId.isNotEmpty()) { "创建会话必须指定 agentId 与 datasetId" }
@@ -57,6 +60,7 @@ class SessionRepository(
     }
 
     /** 读取会话。返回副本（修改不回写），不存在时 null。 */
+    @Synchronized
     fun get(id: String): JSONObject? {
         storage.loadOnce()
         storage.corrupt[id]?.let { throw IllegalStateException("会话 $id 文件损坏：$it") }
@@ -66,6 +70,7 @@ class SessionRepository(
     }
 
     /** 列出会话。按 updatedAt 降序（最新的在前）。 */
+    @Synchronized
     fun list(includeArchived: Boolean): JSONArray {
         storage.loadOnce()
         val out = JSONArray()
@@ -80,6 +85,7 @@ class SessionRepository(
      * 追加一条消息。role = user / assistant / system；带 toolCalls 时同时记进会话级总表。
      * `evidence` 是这一条助手消息的数字证据摘要（严格 codec 的产物）；调用方不给就不写这个键。
      */
+    @Synchronized
     fun addMessage(
         id: String,
         role: String,
@@ -111,6 +117,7 @@ class SessionRepository(
     }
 
     /** 关联报告：会话生成报告后，把 reportId 写进去。 */
+    @Synchronized
     fun setReport(id: String, reportId: String) {
         storage.loadOnce()
         val session = requireNotNull(storage.cache[id]) { "会话 $id 不存在" }
@@ -120,6 +127,7 @@ class SessionRepository(
     }
 
     /** 改名。 */
+    @Synchronized
     fun rename(id: String, title: String) {
         storage.loadOnce()
         val session = requireNotNull(storage.cache[id]) { "会话 $id 不存在" }
@@ -131,6 +139,7 @@ class SessionRepository(
     }
 
     /** 归档 / 取消归档。归档会话不参与 LRU 淘汰。 */
+    @Synchronized
     fun archive(id: String, archived: Boolean) {
         storage.loadOnce()
         val session = requireNotNull(storage.cache[id]) { "会话 $id 不存在" }
@@ -140,6 +149,7 @@ class SessionRepository(
     }
 
     /** 删除会话。返回删除结果（与引擎同口径：如实回答删了什么）。 */
+    @Synchronized
     fun remove(id: String): JSONObject {
         storage.loadOnce()
         if (!SessionFiles.isSessionId(id)) return badIdResult(id)
@@ -165,6 +175,7 @@ class SessionRepository(
     data class ImportOutcome(val added: Int, val skipped: Int)
 
     /** 从备份恢复会话：只新增缺失 id，不覆盖已有；非法/损坏/重复项计入 skipped。 */
+    @Synchronized
     fun importSnapshot(sessions: org.json.JSONArray): ImportOutcome {
         storage.loadOnce()
         var added = 0
@@ -195,6 +206,7 @@ class SessionRepository(
     }
 
     /** 统计信息（与引擎同口径，供排障与门禁用）。 */
+    @Synchronized
     fun status(): JSONObject {
         storage.loadOnce()
         val total = storage.cache.size

@@ -69,7 +69,10 @@ async function ensureServer(opts = {}) {
        * 合并顺序是刻意的：opts.env 先铺开、**STEPX_PORT 最后**作权威——调用方永远
        * 覆盖不了端口，端口由上面的 freePort() 现取，D5-T-013 的"我打到的就是我
        * 刚起的那个进程"才立得住（端口若能被覆盖，就可能打到体外已有服务）。 */
-      env: { ...process.env, ...(opts.env || {}), STEPX_PORT: String(port) },
+      /* I-4（2026-12-29）：server.js 缺省鉴权已改为 sign；测试脚手架默认显式 off
+       * 保持既有断言的请求形状不变。要测 sign/token/缺省模式的门禁在 opts.env 里显式传
+       * STEPX_HOST_TOKEN（传空串测"未设时的缺省"）。 */
+      env: { ...process.env, STEPX_HOST_TOKEN: 'off', ...(opts.env || {}), STEPX_PORT: String(port) },
     });
     let info = null;
     for (let t = 0; t < 50; t++) {

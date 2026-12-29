@@ -1464,6 +1464,11 @@ function run() {
     }
     const p = path.resolve(raw)
     const info = readJson(p)
+    /* 2026-12-29（升级方案小项）：未设 DI_STR_AGENT_DIR 时 upstream 组会落到兄弟活树
+     * `<仓根>/../agent/str-agent`，与出包 pin 不同源时会得到误导性的 stale——先把这件事说清。 */
+    if (!process.env.DI_STR_AGENT_DIR) {
+      console.log('提示：未设置 DI_STR_AGENT_DIR，upstream 组按默认兄弟路径 <仓根>/../agent/str-agent 计算（出包 pin 在 android/build/upstream-pin-context-v4 时请带上该变量）')
+    }
     const { fp } = fingerprint({})
     const v = verdictOf(info, fp)
     console.log(`核验证据：${p}\n${fmt(fp)}`)

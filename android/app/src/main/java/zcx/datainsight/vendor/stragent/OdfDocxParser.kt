@@ -3,6 +3,7 @@
 // 来源文件: data/src/main/kotlin/com/stragent/data/OdfDocxParser.kt
 // 来源文件 sha256: 974106eafc563803dabec8fc0a27ede76ae02d8f563614f1455d63429165df25
 // 抄取时刻: 2026-11-08T09:27:50Z
+// 本机改动（2026-12-29，I-3 安全加固）：两处 SAX 解析改走 parseXmlHardened（见 XlsxParser.kt，同包）。
 // 上游搬迁进可嵌入模块后应逐格对账再换回依赖（契约 §7①），换回那批重登 sha。
 package zcx.datainsight.vendor.stragent
 
@@ -200,7 +201,7 @@ private fun parseOdfTables(input: InputStream): List<XlsxSheet> {
             }
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(input, handler)
+    parseXmlHardened(input, handler)
     if (currentRows.isNotEmpty()) {
         sheets.add(XlsxSheet(currentSheetName, rowsToTable(currentRows)))
     }
@@ -247,6 +248,6 @@ private fun parseDocxTablesXml(input: InputStream): List<List<List<String>>> {
             }
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(input, handler)
+    parseXmlHardened(input, handler)
     return allTables
 }

@@ -10,11 +10,11 @@
 React 19.3 + TypeScript 5.9 + Vite 6.4（必须 6.x）+ Tailwind 3.4（必须 3.x）
 路由 HashRouter（WebView 无服务端路由，history 模式刷新会 404）
 图标 lucide-react（只能具名导入，不许 import * as）
-Excel: xlsx 0.18.5    Word: mammoth 1.13.0    视频: xgplayer 3.0.26（锁死）
+Excel: xlsx 0.20.3（官方 CDN tarball，lockfile 钉 integrity）    Word: mammoth 1.13.0    视频: xgplayer 3.0.26（锁死）
 Node >= 20.19.0
 ```
 
-**没有的东西同样重要**：没有状态管理库、没有 UI 组件库、没有请求库、没有图表库（图表是手写实现，见 `src/shared/ui/charts/LineChart.tsx`）、没有测试框架（esbuild 打包 + node 直接跑）。判断标准是"这件事用小脚本能不能在 100 行内做完"——能就别引库。
+**没有的东西同样重要**：没有状态管理库、没有 UI 组件库、没有通用 HTTP 客户端（平台后端 `@supabase/supabase-js` 为可选依赖，仅在注入 `VITE_SUPABASE_ANON_KEY` 时启用，`capability.json` 默认 `supabase:false`）、没有图表库（图表是手写实现，见 `src/shared/ui/charts/LineChart.tsx`）、没有测试框架（esbuild 打包 + node 直接跑）。判断标准是"这件事用小脚本能不能在 100 行内做完"——能就别引库。
 
 ## 目录结构
 
@@ -37,7 +37,7 @@ src/
 │   ├── native/   安全区 src/shared/native/safe-area.ts、视口单位 polyfill
 │   └── styles/   src/shared/styles/tokens.css（唯一色值来源）+ globals.css
 tests/
-├── suites/       188 个套件，每个是 tests/suites/*-entry.ts，可独立 node 跑（其中 20 套依赖交接包外 xlsx 夹具，缺席时显式记「跳过」）
+├── suites/       188 个套件，每个是 tests/suites/*-entry.ts，可独立 node 跑（其中 20 套依赖仓库外业务 xlsx 夹具：默认跳过并登记在 run.mjs 的跳过白名单；设 `DI_WEB_ATTACHMENT_XLSX` 或把该文件放到 `tests/fixtures/external/` 目录（文件名 `26098215-地下空间三区一段汇总表.xlsx`）后可实跑）
 ├── sample/       57 个文件（真实公开数据集 + 手写边界样本）
 ├── reports/      3 批报告语料（校验器与 Markdown 渲染的输入）
 ├── baseline/     3 份契约基线（label / brief / analysis）
@@ -69,7 +69,7 @@ node tests/run.mjs <关键字>  # 只跑名字含关键字的套件
    5b. **源码里不放控制字符**。拿 NUL 之类的字符当分隔符看着聪明，代价是整个文件对 grep/diff 变成 binary file matches。
 6. **新页面必须挂到 `src/app/App.tsx` 的路由表**，不要在组件里内联定义页面。
 7. **每个数字说清出处**（见上文）。这是产品约定，也是最多测试覆盖的地方。
-8. **正则不用 lookbehind**，`lucide-react` 只用具名导入，API Key 只进本机存储（`stepfun.apiKey`），不透传任何后端、不在源码里硬编码。
+8. **正则不用 lookbehind**，`lucide-react` 只用具名导入，API Key 只存当前标签页的 sessionStorage（关掉页面即清除，不写 localStorage），不透传任何后端、不在源码里硬编码。
 
 ## 契约基线
 
@@ -81,5 +81,5 @@ node tests/run.mjs <关键字>  # 只跑名字含关键字的套件
 
 ## 当前状态
 
-- 188 个套件：168 套实跑全绿 + 20 套因交接包外 xlsx 夹具缺席显式跳过（Windows 上经 tests/run.mjs 验证）
+- 188 个套件：168 套实跑全绿 + 20 套因外部业务 xlsx 夹具缺席显式跳过（白名单在 tests/run.mjs，白名单外跳过判红；Windows 上经 tests/run.mjs 验证）
 - `capability.json` 全 false：没接后端、没登录、没支付、没管理后台

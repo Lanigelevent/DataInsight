@@ -161,7 +161,14 @@ fun AgentReportCard(
                 TextButton(
                     onClick = {
                         scope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("报告 Markdown", ReportExport.markdown(report))))
+                            val markdown = ReportExport.markdown(report)
+                            val safe = extras.sanitizeReport?.invoke(report.headline, markdown)
+                                ?: zcx.datainsight.platform.export.ReportSanitizer.sanitize(
+                                    report.headline,
+                                    markdown,
+                                    source = zcx.datainsight.platform.export.SanitizedSource.REPORT,
+                                )
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("报告 Markdown", safe.markdown)))
                             copied = true
                         }
                     },
@@ -186,6 +193,7 @@ fun AgentReportCard(
                     markdown = ReportExport.markdown(report),
                     onDismiss = { showEncryptedShare = false },
                     onShareText = extras.onShareText,
+                    sanitizeReport = extras.sanitizeReport,
                 )
             }
             Text(
@@ -422,8 +430,18 @@ private fun ReportTableRowCells(cells: List<String>, weights: List<Float>, head:
  * 用纯文本分享（不用文件）：报告是文字、没有附件权限问题，任何接收方都能直接读；
  * 面板打不开也要说出来（点一下毫无反应比报错更糟）。
  */
-internal fun shareMarkdown(context: Context, title: String, markdown: String): zcx.datainsight.platform.ExportShareOutcome =
-    zcx.datainsight.platform.TextShare.share(context, title, markdown)
+internal fun shareMarkdown(context: Context, title: String, markdown: String): zcx.datainsight.platform.ExportShareOutcome {
+    val safe = if (zcx.datainsight.platform.export.ShareTextPolicy.isPrebuiltLink(markdown)) {
+        markdown
+    } else {
+        zcx.datainsight.platform.export.ReportSanitizer.sanitize(
+            title,
+            markdown,
+            source = zcx.datainsight.platform.export.SanitizedSource.REPORT,
+        ).markdown
+    }
+    return zcx.datainsight.platform.TextShare.share(context, title, safe)
+}
 
 // ------------------------------------------------------------- 选模型
 

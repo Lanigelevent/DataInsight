@@ -638,7 +638,7 @@ const CHECKS = [
     /* P3.1（2026-12-10 优化方案）：宽泛 catch 棘轮。基线 62.8%（108/172），目标 <40%；
      * 本判据只许往下走——先锁当前基线，后续每收窄一批就同步下调阈值。 */
     id: 'exception-breadth',
-    title: 'P3.1：宽泛 catch（Exception/Throwable）占比 <40%（当前 37.4%）且不回升；平台层 ≤15%；detekt TooGenericExceptionCaught 启用并按基线登记',
+    title: 'P3.1：宽泛 catch（Exception/Throwable）占比 <40%（当前 33.4%）且不回升；平台层 ≤15%；detekt TooGenericExceptionCaught 启用并按基线登记',
     run: (ctx) => {
       const files = ctx.sourceFiles.filter((p) => /\.kt$/.test(p))
       if (files.length < 150) return { ok: false, detail: [`Kotlin 源文件只有 ${files.length} 份：扫描面没活着，比例不可信`] }
@@ -3088,8 +3088,11 @@ const CHECKS = [
       const g = await import(pathToFileURL(join(ctx.android, 'device-guard.mjs')).href)
       const bad = []
       if (!dc.includes("from './device-guard.mjs'")) bad.push('device-check 没接 device-guard（判据又写回动作行文里了）')
-      for (const need of ['planCleanup({', 'verifyRemoval({', 'resolveTarget({', 'preflight({', 'assertModelIsolation({', 'bindCardButton({', 'selectFixtureCard(', 'stateSafety({', 'parseHistoryCount(', 'parseLatestArchivedReport(', 'judgeArchivedReportPurity(', 'judgeFollowupPurity(', 'parseSelectedAccess(', 'judgeCleanupScope({', 'sourceDisposition(', 'packageVerdictOf(', 'evidenceForApk(', 'realDeviceAdmission({', 'realWipeAdmission({', 'judgeBackupReceipt({', 'judgeRestoreByteEqual({', 'pickWipeAllowance({', 'normalizeForTyping(', 'filterApkFreshnessInputs(']) {
+      for (const need of ['planCleanup({', 'verifyRemoval({', 'resolveTarget({', 'preflight({', 'assertModelIsolation({', 'bindCardButton({', 'selectFixtureCard(', 'stateSafety({', 'parseHistoryCount(', 'parseLatestArchivedReport(', 'parseArchivedReportJson(', 'judgeArchivedReportPurity(', 'judgeFollowupPurity(', 'parseSelectedAccess(', 'judgeCleanupScope({', 'sourceDisposition(', 'packageVerdictOf(', 'evidenceForApk(', 'realDeviceAdmission({', 'realWipeAdmission({', 'judgeBackupReceipt({', 'judgeRestoreByteEqual({', 'pickWipeAllowance({', 'normalizeForTyping(', 'filterApkFreshnessInputs(']) {
         if (!dc.includes(need)) bad.push(`device-check 里找不到 ${need}（那一步的安全判定消失了）`)
+      }
+      if (!dc.includes('readLatestArchivedReportRaw(') || !dc.includes('files/reports')) {
+        bad.push('device-check 仍只从 prefs report.history 读归档：S-1 起归档在 files/reports/*.json，D-174 会判不出、D-162 会被 session.cache 误成全')
       }
       if (!dc.includes("record('最新归档正文不含过程性续写推理', archivedPurity.ok, archivedPurity.note)")) {
         bad.push('最新归档正文纯净度没有真实进账：预览层读到同一份不代表那份正文干净')
@@ -8207,6 +8210,11 @@ const CHECKS = [
       const dialogs = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/ExportDialogs.kt'))
       const root = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/AppRoot.kt'))
       const test = ctx.read('app/src/test/java/zcx/datainsight/platform/export/ReportSanitizerTest.kt')
+      const actionTest = ctx.read('app/src/test/java/zcx/datainsight/presentation/actions/ActionControllerModelActionTest.kt')
+      const agentModule = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/AgentModule.kt'))
+      const analysisScreen = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/AnalysisScreen.kt'))
+      const textRecordScreen = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/TextRecordScreen.kt'))
+      const encryptedDialog = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/EncryptedShareDialog.kt'))
       const bad = []
       /* ① 纯层：两把尺子（凭据 + PII）都不能被换成"自己新写一份"，边界句也不能被删。 */
       if (!sanitizer.includes('data class SanitizedReportDocument')) bad.push('脱敏 DTO 不在（渲染层失去唯一可接收的形状）')
@@ -8243,6 +8251,28 @@ const CHECKS = [
         bad.push('全局没有挂分享预览对话框（预览态没有出口）')
       }
       if (!dialogs.includes('fun SharePreviewDialog(')) bad.push('分享预览对话框不在')
+      /* ⑤b G-4：复制 / 加密分享也走同一把 ReportSanitizer（不再只有文件导出与分享预览脱敏）。 */
+      if (!/suspend fun sanitizeOutgoing\([\s\S]{0,220}?ReportSanitizer\.sanitize\(/.test(actions)) {
+        bad.push('ActionController 没有统一脱敏入口 sanitizeOutgoing（复制/加密分享可能绕过 ReportSanitizer）')
+      }
+      if (!agentModule.includes('extras.sanitizeReport?.invoke(report.headline, markdown)')) {
+        bad.push('报告卡复制 Markdown 未走统一脱敏（还原成剪贴板直接放原文）')
+      }
+      if (!agentModule.includes('sanitizeReport = extras.sanitizeReport') || !encryptedDialog.includes('ShareCrypto.encrypt(safe.markdown, passphrase, safe.title)')) {
+        bad.push('加密分享在加密前没有走统一脱敏')
+      }
+      if (!analysisScreen.includes('actions.sanitizeReport(entry.title, entry.markdown)')) {
+        bad.push('报告历史复制未走统一脱敏')
+      }
+      if (!textRecordScreen.includes('sanitizeText(view.name, TextRecordExport.markdown(view))')) {
+        bad.push('正文记录复制未走统一脱敏')
+      }
+      if (!root.includes('viewModel.sanitizeOutgoing(title, markdown, source)')) {
+        bad.push('AppRoot 没有把统一脱敏入口接到 ViewModel（默认身份脱敏没有具体密钥值）')
+      }
+      if (!actionTest.includes('sanitizeOutgoing 传入本机密钥值')) {
+        bad.push('统一脱敏入口缺单测锚点（换掉 exportSecrets 接线不会被发现）')
+      }
       /* ⑥ 测试锚点：五类形态、幂等、导出件搜不到原文 PII —— 三条各有落点。 */
       for (const anchor of ['五类 PII 与凭据都按已知形态替换并计数', '脱敏幂等', '导出件里搜不到原文 PII']) {
         if (!test.includes(anchor)) bad.push(`脱敏测试缺「${anchor}」这一格（删断言不改测试名的旧形状）`)
@@ -8250,7 +8280,7 @@ const CHECKS = [
       return {
         ok: bad.length === 0,
         detail: bad.length ? bad : [
-          '纯层两把尺子 + DTO + 不保证匿名 · 渲染层签名只接脱敏件 · 四类导出来源先脱敏 · 数据表原文单独标记 · 回执读数/片段/原文提示齐 · 分享两段式预览 · 三条测试锚点在场',
+          '纯层两把尺子 + DTO + 不保证匿名 · 渲染层签名只接脱敏件 · 四类导出来源先脱敏 · 数据表原文单独标记 · 回执读数/片段/原文提示齐 · 分享两段式预览 · 复制/加密分享同源脱敏 · 三条测试锚点在场',
         ],
       }
     },
@@ -10454,10 +10484,13 @@ const CHECKS = [
         bad.push('导出件的性质句不在（或不止一处）：离开应用之后这些要点会被读成模型总结')
       }
       for (const [what, n] of [
-        ['复制', 'clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", TextRecordExport.markdown(view))))'],
+        ['复制', 'val safe = sanitizeText(view.name, TextRecordExport.markdown(view))'],
         ['分享', 'callback(view.name, markdown)'],
       ]) {
         if (count(tr, n) !== 1) bad.push(`${what}不再用 TextRecordExport 的同一份 Markdown（现读 ${count(tr, n)} 处，应 1）：屏上一套、发出去另一套`)
+      }
+      if (!tr.includes('clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", safe.markdown)))')) {
+        bad.push('正文复制没有把脱敏后的同一份 Markdown 放进剪贴板（G-4）')
       }
       if (count(tr, 'val markdown = TextRecordExport.markdown(view)') !== 1) bad.push('分享原料不再取自 TextRecordExport')
       if (count(vm, 'TextRecordExport.markdown(view)') !== 1) bad.push('导出（文件）不再用同一份 Markdown：三种带走方式会分叉')
@@ -13214,6 +13247,30 @@ const GUARD_CASES = [
     call: (g) => g.judgeArchivedReportPurity(g.parseLatestArchivedReport('<map><string name="report.history">DIH1&#10;id&#9;1</string></map>')),
     expect: (r) => r.ok === false && r.state === 'invalid' && r.cause === 'no-basis',
     why: '归档读不出是"没有可比基准"，不能折成通过或产品红',
+  },
+  {
+    name: '分文件归档：dih-file/1 正文与辅助/ID 按字段读回',
+    call: (g) => g.parseArchivedReportJson(JSON.stringify({
+      schema: 'dih-file/1', id: 'stragent-in-process|ds_1|t|1', savedAt: 7, title: '报告', subtitle: '规则',
+      markdown: '## 结论\n\n正文。', auxiliary: '- 由谁生成：不使用 AI 模型（固定规则）', datasetId: 'ds_1', generatedAt: 'g',
+    })),
+    expect: (r) => r.known === true && r.id === 'stragent-in-process|ds_1|t|1' && r.markdown === '## 结论\n\n正文。'
+      && r.auxiliary === '- 由谁生成：不使用 AI 模型（固定规则）' && r.markdownChars === 10,
+    why: 'S-1 起归档是 files/reports/*.json：D-174 与 D-162 都读这条形状，字段名对不上会把整格变未跑',
+  },
+  {
+    name: '分文件归档：正文含过程性续写 ⇒ 纯净度判红',
+    call: (g) => g.judgeArchivedReportPurity(g.parseArchivedReportJson(JSON.stringify({
+      schema: 'dih-file/1', id: 'id1', savedAt: 1, title: 't', subtitle: '', markdown: '然后，用户可能在此处被截断。', auxiliary: '',
+    }))),
+    expect: (r) => r.ok === false && r.state === 'failed' && /过程性续写标记/.test(r.note),
+    why: '分文件存储不能成为绕过纯净度判据的新路',
+  },
+  {
+    name: '分文件归档：schema 不符/非 JSON ⇒ 未跑且说原因',
+    call: (g) => [g.parseArchivedReportJson('{不是 JSON'), g.parseArchivedReportJson(JSON.stringify({ schema: 'dih/0', id: 'x', markdown: '正文' }))],
+    expect: (rs) => rs.every((r) => r.known === false && /读不出/.test(r.note)),
+    why: '坏件与旧格式都不能冒充可核对归档，也不许崩在 JSON.parse',
   },
   {
     name: '备份：字节数对不上 ⇒ 备份不可信',
@@ -16064,8 +16121,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: '报告卡不再显示"用的还是旧目标"（追问按报告问、界面按新目标看）',
       expect: 'run-identity',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/ChatScreen.kt',
-        'extras = RunItemExtras(state.reportUsesOldGoal, briefLine, state.egressRedactionHits),',
-        'extras = RunItemExtras(false, briefLine, state.egressRedactionHits),'),
+        'extras = RunItemExtras(state.reportUsesOldGoal, briefLine, state.egressRedactionHits, actions.sanitizeReport),',
+        'extras = RunItemExtras(false, briefLine, state.egressRedactionHits, actions.sanitizeReport),'),
     },
     {
       name: '分析入口不再问闸（画像还在途就按空角色开跑）',
@@ -20605,7 +20662,7 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
           "  if (normalized === '..' || normalized.startsWith(`..${path.sep}`) || path.isAbsolute(normalized)) {",
           '  if (false) {')
         patch(dir, 'stepx/abilities/insight_import_file.js',
-          '  if (full !== root && !full.startsWith(root + path.sep)) {',
+          '  if (full !== inboxRoot && !full.startsWith(inboxRoot + path.sep)) {',
           '  if (false) {')
       },
     },
@@ -20702,8 +20759,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       expect: 'multi-format-io',
       stillGreen: ['files'],
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/presentation/datasets/DatasetController.kt',
-        '    if (route == DeviceCap.ShareRoute.IMAGE) {\n        host.recognizeImage(uri, chinese)\n        return\n    }',
-        '    if (false) {\n        host.recognizeImage(uri, chinese)\n        return\n    }'),
+        '        if (route == DeviceCap.ShareRoute.IMAGE) {\n            host.recognizeImage(uri, chinese)\n            return@launch\n        }',
+        '        if (false) {\n            host.recognizeImage(uri, chinese)\n            return@launch\n        }'),
     },
     {
       name: '通用图片导入忽略所选语言（英文图片被送进中文识别器）',
@@ -21759,6 +21816,13 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
         'sharePreview = null,'),
     },
     {
+      name: '报告卡复制 Markdown 绕过统一脱敏（G-4）⇒ sanitized-export 红',
+      expect: 'sanitized-export',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/AgentModule.kt',
+        'extras.sanitizeReport?.invoke(report.headline, markdown)',
+        'null'),
+    },
+    {
       name: '本机实现少一种格式的分支（那一种掉进"不支持的导出格式"）⇒ export-engine-flag-honesty 红',
       expect: 'export-engine-flag-honesty',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/export/ReportExports.kt',
@@ -21821,8 +21885,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'T1c 复制改为只给原文（带走的不是屏上那份）⇒ text-record-export 红',
       expect: 'text-record-export',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/TextRecordScreen.kt',
-        'clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", TextRecordExport.markdown(view))))',
-        'clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", view.prose)))'),
+        'val safe = sanitizeText(view.name, TextRecordExport.markdown(view))',
+        'val safe = sanitizeText(view.name, view.prose)'),
     },
     {
       name: 'T1c 分享改为只给原文（带走的不是屏上那份）⇒ text-record-export 红',
@@ -23563,6 +23627,12 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
           '} catch (_: JSONException) {', '} catch (_: Exception) {')
         patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/agent/ModelConnection.kt',
           '        } catch (e: IllegalStateException) {', '        } catch (e: Exception) {')
+        /* 2026-12-29：平台 catch 分母现为 160，7 条退回宽泛只到 14.4%（阈值 15%），
+         * 再加两条真实平台 catch 才越过棘轮线（25/160=15.6%），让这支变异恢复牙齿。 */
+        patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/agent/OfficialModelCatalog.kt',
+          '} catch (e: OfficialCatalogError) {', '} catch (e: Exception) {')
+        patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/OcrRecognize.kt',
+          '} catch (e: OutOfMemoryError) {', '} catch (e: Exception) {')
       },
     },
     {

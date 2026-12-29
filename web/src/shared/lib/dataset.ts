@@ -485,7 +485,7 @@ export function saveDataset(dataset: Dataset): boolean {
  * `datasets.index` + `dataset.<id>`，这个函数就变成了空操作：
  * 设置页提示"已清除"，实际一条都没删。用户想清本机数据（隐私诉求）时会以为清干净了。
  *
- * 不清的东西：API Key（`stepfun.apiKey`）与分析偏好（行业 / 类型 / 风格）——
+ * 不清的东西：API Key（只放当前标签页 sessionStorage，关页即清除）与分析偏好（行业 / 类型 / 风格）——
  * 「清除数据」不该顺手把用户的接入配置也抹掉，那会让下次进来还得重新配一遍。
  */
 export async function clearDataset(store: KeyValueStore = idb): Promise<void> {

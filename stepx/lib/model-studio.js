@@ -49,6 +49,24 @@ const { readConfig, sessionPath } = require('./studio-store');
 const SITE = 'https://studio.stepx.com';
 const API_BASE = `${SITE}/api`;
 const WS_URL = 'wss://studio-api.stepx.com/ws';
+/* G-2（2026-12-29）：与 studio-login 同口径的出访边界——明文只允许本机回环（门禁 mock 用），
+ * 正式地址必须 HTTPS/WSS；api() 不跟随重定向（否则 Cookie 可能被带去另一个源）。 */
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host === '::1') return true;
+  return /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+function transportAllowedUrl(urlText, schemes) {
+  try {
+    const url = new URL(String(urlText || ''));
+    if (!schemes.includes(url.protocol)) return false;
+    return url.protocol === 'https:' || url.protocol === 'wss:' || isLoopbackHost(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const USER_LOCALE = 'zh';
@@ -463,6 +481,9 @@ function openWebSocket(url, headers, handlers, handshakeMs) {
   if (target.protocol !== 'ws:' && target.protocol !== 'wss:') {
     throw socketError('Step Studio WebSocket 只支持 ws/wss');
   }
+  if (target.protocol === 'ws:' && !isLoopbackHost(target.hostname)) {
+    throw socketError('Step Studio WebSocket 只允许 wss（明文回环仅门禁 mock 用）');
+  }
   const isTls = target.protocol === 'wss:';
   const key = randomBytes(16).toString('base64');
   const expectedAccept = createHash('sha1').update(key + WS_GUID).digest('base64');
@@ -659,6 +680,12 @@ function combinedSignal(primary, deadline) {
 function createStudioClient(options = {}) {
   const baseUrl = String(options.baseUrl || API_BASE).replace(/\/+$/, '');
   const wsUrl = String(options.wsUrl || WS_URL);
+  if (!transportAllowedUrl(baseUrl, ['https:', 'http:'])) {
+    throw withCode(new Error('Step Studio 接口地址只允许 HTTPS（本机回环测试除外）'), 'model_unavailable');
+  }
+  if (!transportAllowedUrl(wsUrl, ['wss:', 'ws:'])) {
+    throw withCode(new Error('Step Studio WebSocket 只允许 WSS（本机回环测试除外）'), 'model_unavailable');
+  }
   const maxProjects = clampInt(options.maxProjects, DEFAULT_MAX_PROJECTS, 1, 32);
   const ackMs = clampInt(options.ackMs, DEFAULT_ACK_MS, 0, 5000);
   const idleMs = clampInt(options.idleMs, DEFAULT_IDLE_MS, 1000, 600_000);
@@ -705,6 +732,7 @@ function createStudioClient(options = {}) {
         method,
         headers: requestHeaders(),
         body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'manual',
         signal: AbortSignal.timeout(apiTimeoutMs),
       });
     } catch (e) {
@@ -713,6 +741,9 @@ function createStudioClient(options = {}) {
       const reason = e && e.message ? e.message : String(e);
       const detail = transportDetail(e, baseUrl);
       throw fail('model_unavailable', `连不上 Step Studio（${reason}${detail ? `；${detail}` : ''}）`);
+    }
+    if (res.status >= 300 && res.status < 400) {
+      throw fail('model_unavailable', 'Step Studio 接口返回重定向，已拒绝跟随（防止会话凭据被带到非信任源）');
     }
     const text = await res.text();
     const setCookies = readSetCookies(res);

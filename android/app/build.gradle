@@ -40,8 +40,16 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 28
-        versionName "1.2.25"
+        versionCode 30
+        versionName "1.2.27"
+        // 1.2.27（2026-12-29）：非真机项全量收口——G-4 复制/分享/加密分享统一走 ReportSanitizer；
+        // G-3 Web API Key 改 sessionStorage（旧 localStorage 键迁移即删）；I-4 stepx 缺省 sign 鉴权 +
+        // POST Host/Origin/Content-Type 边界 + import_file 限 inbox/ 并拒敏感文件；死代码/未装配 Repository
+        // 清理与 5 个核心文件未用 import 清理；全部 11 个控制器补齐 FakeHost 直测；device-check 改读
+        // files/reports/*.json（D-174 恢复实跑、D-162 同枚按 id 比对）；README.en 同步。
+        // 1.2.26（2026-12-29）：审查后升级方案全量实施——S-1 报告历史分文件+全 IO 迁移、I-1 zip 预算、
+        // I-2 AMOO 脱敏一致、I-3 vendor XML 加固、I-8 内存预算、I-6 并发容器、I-7 主线程 IO、I-15 状态热路径；
+        // detekt 扩面+控制器直测、Web 跳过白名单、CI detekt/lint/androidTest 编译与文档校正（详见 records/upgrade-plan-execution-2026-12-29.md）。
         // 1.2.25（2026-12-28）：R6 全清 17 条 lint warning（依赖补丁/参数顺序/Composable 命名/图标与第三方 lint 配置）；
         // R1 map_char_cap 可观测字段与 QA 语义审查实验开关（QA-only）。
         // 1.2.22（2026-12-28）：1.2.21 提示词回归热修——撤销 REPORT REQUIREMENTS/NUMBER_FORMAT_RULE 尾零改动
@@ -198,6 +206,24 @@ detekt {
         'src/main/java/zcx/datainsight/ui/AppRoot.kt',
         'src/main/java/zcx/datainsight/ui/Components.kt',
         'src/main/java/zcx/datainsight/ui/Theme.kt',
+        /* I-5（2026-12-29）：扫描面扩到编排层（presentation/、根编排文件）与 cap/；
+         * 存量问题进 detekt-baseline.xml 逐条豁免，新代码仍零容忍。 */
+        'src/main/java/zcx/datainsight/presentation',
+        'src/main/java/zcx/datainsight/cap',
+        'src/main/java/zcx/datainsight/AnalysisRunCoordinator.kt',
+        'src/main/java/zcx/datainsight/AnalysisRunHost.kt',
+        'src/main/java/zcx/datainsight/AppUiState.kt',
+        'src/main/java/zcx/datainsight/AppViewModel.kt',
+        'src/main/java/zcx/datainsight/AppViewModelForward.kt',
+        'src/main/java/zcx/datainsight/RunFlow.kt',
+        'src/main/java/zcx/datainsight/ReportPublisher.kt',
+        'src/main/java/zcx/datainsight/SessionRecorder.kt',
+        'src/main/java/zcx/datainsight/AnalysisRequestFactory.kt',
+        'src/main/java/zcx/datainsight/ActionDigest.kt',
+        'src/main/java/zcx/datainsight/AppContainer.kt',
+        'src/main/java/zcx/datainsight/HostApplication.kt',
+        'src/main/java/zcx/datainsight/MainActivity.kt',
+        'src/main/java/zcx/datainsight/AnalysisForegroundService.kt',
     )
 }
 

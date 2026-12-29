@@ -109,6 +109,8 @@ function collectSecrets(env, baseDir) {
   };
   const vars = env || {};
   add(vars.STEPX_HOST_TOKEN_VALUE);
+  /* 2026-12-29（升级方案小项）：真模型档 Key 也进具体值替换表（错误串另有 redactCredential 兜底，这里双保险）。 */
+  add(vars.STEPX_REAL_MODEL_KEY);
 
   const tokenFile = path.join(baseDir, 'host-token');
   try {

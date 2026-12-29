@@ -927,6 +927,46 @@ export function parseLatestArchivedReport(prefsXml) {
   };
 }
 
+/** 分文件归档（files/reports/<hash>.json，schema `dih-file/1`，S-1 起）→ 同一份归档形状。
+ * 读不出/坏形一律 known:false，不拿旧条目顶替；正文纯净度判据直接吃这里的 markdown。 */
+export function parseArchivedReportJson(jsonText) {
+  const text = typeof jsonText === 'string' ? jsonText : '';
+  if (!text.trim()) return { known: false, note: '归档文件读不出（空内容）' };
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    return { known: false, note: `归档文件读不出：不是合法 JSON（${brief(String(e && e.message ? e.message : e), 40)}）` };
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return { known: false, note: '归档文件形状读不出（顶层不是对象）' };
+  }
+  const schema = typeof doc.schema === 'string' ? doc.schema : '';
+  const id = typeof doc.id === 'string' ? doc.id : '';
+  if (schema !== 'dih-file/1' || !id) {
+    return { known: false, note: `归档形状读不出（schema=${shortField(schema)} id=${id ? '有' : '空'}）` };
+  }
+  const markdown = typeof doc.markdown === 'string' ? doc.markdown : '';
+  const auxiliary = typeof doc.auxiliary === 'string' ? doc.auxiliary : '';
+  const title = typeof doc.title === 'string' ? doc.title : '';
+  return {
+    known: true,
+    id,
+    savedAt: doc.savedAt ?? 0,
+    title,
+    subtitle: typeof doc.subtitle === 'string' ? doc.subtitle : '',
+    markdown,
+    auxiliary,
+    markdownChars: markdown.length,
+    auxiliaryChars: auxiliary.length,
+    note: `最新归档 ${title || id}（正文 ${markdown.length} 字，辅助 ${auxiliary.length} 字）`,
+  };
+}
+
+function shortField(value) {
+  return brief(String(value ?? '') || '空', 20);
+}
+
 /** 最新归档的正文纯净度：强过程性续写标记在场就是产品红；读不出是未跑，不是通过。 */
 export function judgeArchivedReportPurity(report) {
   if (!report || report.known !== true) {
@@ -4654,6 +4694,7 @@ export const JUDGMENTS = [
   'bindCardButton',
   'parseHistoryCount',
   'parseLatestArchivedReport',
+  'parseArchivedReportJson',
   'judgeArchivedReportPurity',
   'markdownPreviewSnippet',
   'judgeMarkdownPreview',

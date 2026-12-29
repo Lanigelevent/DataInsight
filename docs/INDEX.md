@@ -96,7 +96,7 @@
 
 ## 5. 高频上下文与取数命令
 
-**当前阶段（截至 2026-12-28 晚三轮，权威清单见 current-todos §2.18 与 1.2.25 发布记录）**：当前 release **1.2.25 / versionCode 28**（`DataInsight-1.2.25.apk` 50,384,114 B / SHA-256 `7840dae5…`；干净包审计 570 条目、sidecar 聚合 `8435d8cb…` current、SBOM 270、provenance `signed=false`、`release-verify ok`；emu `8147f126…` 56,405,952 B；QA `1535e1d8…` 76,545,753 B 发布证书重签）。本版全清 R6 lint **17→0（0 error/0 warning）**（`window-core 1.5.1`/`org.json 20261213`、Composable 命名/Modifier 参数顺序、图标整理与精确 lint 配置）；R1 加 `earlyStopChars` 可观测并用 QA 对照测得本地语义审查 +1 调用 15 tokens/8.3s、0 issue；R2 新增 ABBA 环 A5/B5/B6/A6（合并 12 轮 TTID 平均 +13.8%、TTFD +15.1%，漂移仍在）并归档 None/Baseline 各 5 条 Perfetto trace；B5 真机完成 SIGSTOP 冻结 8s + `kill -9` 强杀恢复（`task_recovery_scan interrupted=1`、`ANALYSIS:3` 转 INTERRUPTED；OEM `cmd activity freeze` 的 NPE 已登记）；R3 维持受控局域网边界。全量 JVM **261 套/1451 例**、覆盖率 **LINE 67.6% / BRANCH 48.8%**、detekt 0、lint 0 warning、Roborazzi 通过；模拟器回归 **126/132**（未跑 6、产品红 0）；真机由 1.2.24→1.2.25 同签名覆盖升级成功，最终 **1 份材料 / 1 枚可用模型 / 0 份报告**（Qwen Token Plan Key/数据/模型保留），白名单/设置/Awake 还原、临时文件与 benchmark 测试包清理。仍余边界：R2 约 14% 未稳定 ≥15%、R3 受控局域网/非真人字段、R1 默认仍跳过本地语义审查、R8 双环境合并口径、B3 暂缓、`material3-adaptive` 不引入。
+**当前阶段（截至 2026-12-29 晚 · 1.2.27/30 非真机项全量收口，权威清单见 current-todos §2.19 与 1.2.27 发布记录）**：当前 release **1.2.27 / versionCode 30**（`DataInsight-1.2.27.apk` 50,400,506 B / SHA-256 `d9d4c5c5…`；干净包审计 570 条目、sidecar 聚合 `4d0069e3…` current、SBOM 270、provenance `dirty=false` `signed=false`、`release-verify ok`；emu `DataInsight-1.2.27-emu.apk` 56,438,720 B / `ca78ae64…`）。本版在 1.2.26 审查升级之上把非真机项收口：**G-4** 复制/分享/加密分享与导出统一经 `ReportSanitizer`；**G-3** Web API Key 改 sessionStorage 并迁移删除旧 localStorage 键；**I-4** stepx 缺省 `sign` 鉴权 + POST Host/Origin/Content-Type 边界 + `insight_import_file` 只读 `inbox/` 并拒敏感文件；死代码/未装配 Repository 清理与 5 核心文件未用 import 清理；**11 个控制器全部补齐 FakeHost 直测**；**T-DEVICE-ARCHIVE-1** 推动 device-check 改读 `files/reports/*.json`（D-174 恢复实跑、D-162 同枚按 id 比对）；README.en 同步。验证：gates **18/18**、JVM **273 套/1511 例/0 失败**、覆盖率 **LINE 68.9% / BRANCH 49.4%**、detekt/lint 0、Web **168/0/20** + `tsc` rc0、parse 41/41、doc 10/10、ci-probe 正向 **143/143**、全量变异 LF/CRLF 各 **1224/1224**（含 G-4 注入格）、模拟器 **126/132**（未跑 6 格全为真机许可/D-145/AMOO 结构性，产品红 0）。**真机回归已补**：PZ261A 两轮 device-check，第二轮 **124/132**（实跑全过、8 格结构性未跑、产品红 0；D-145/D-174/D-172/D-130/131/132/135 通过，首轮两红为同意弹窗及时序非产品缺陷，详见 real-device-2026-12-29.md）；**仍未做**：推送（M3-C-009 需单独授权）。逐项状态与边界见 upgrade-plan-execution-2026-12-29.md 与 release-1.2.27-2026-12-29.md。
 
 **活跃约束**：`stepx/` 零第三方依赖；`web/` 按 C-007 治理（2026-12-25 用户决定追认 `27e3036` 安全加固并解冻，允许安全/性能/UX 改动但须保持统计口径兼容并跑 Web 测试/类型/构建门禁，见 `docs/ARCHITECTURE.md` §2）；`insight_*` method 名发布后不可改名；凭据零落盘零打印；共享设备按授权与登记簿使用。
 
@@ -111,7 +111,7 @@
 | 数据落点 | PC `stepx/.data/datasets/`；安卓 `files/datasets/`（`DatasetSandbox`） |
 | 退出码 | 门禁 0 通过 / 1 真红 / 2 不作数；绝对路径参数按各自脚本口径 |
 | 编号 | 决策 `D-`、排障 `T-`、约定 `C-`、设备判据 `D-`（台账内），只追加不重排 |
-| 文档 | 8 份日常文档 + `THIRD-PARTY.md`（docs 根 9 份）+ `records/` 原文；历史链接不保证可达 |
+| 文档 | 8 份日常文档 + `THIRD-PARTY.md` + `MIGRATION-2026-12-03.md`（docs 根 10 份）+ `records/` 原文；历史链接不保证可达 |
 
 **数值获取方式（会变化的量一律现取）**：
 

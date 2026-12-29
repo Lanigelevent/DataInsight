@@ -15,7 +15,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名，不写个人昵称）
 > **复核期限**：2026-12-31（常用层 30 天；到期只提醒不阻断）
 > **主导模式**：参考（第一屏＝解释，命令节＝操作指南）
-> **上次复核**：2026-12-03
+> **上次复核**：2026-12-29
 
 > **公开镜像说明**：本仓是内部维护仓的脱敏派生镜像；内部记录（`records/`）、内网 CI 配置（`.gitea/`）、内部诊断产物（`web/.diag/`）与逐轮设备授权文件不随镜像发布，相关相对链接已降级为纯文本。源码、测试、文档与构建脚本保持可读；Android 出包及依赖 pin 源码的仓内探针需按 `android/prepare-context-pin.mjs` 自行准备 `str-agent` pin（配置见 `android/upstream-pin.json`）。
 
@@ -63,7 +63,7 @@ DataInsight 是一个本地、单机的数据分析产品工程，目标是让�
 |---|---|
 | 云端服务、多用户、租户隔离 | 控制台与引擎都绑回环，数据只落本机 |
 | 内置插件实现 | `str-agent` 是独立仓，本仓只留接口 [`stepx/contract/`](stepx/contract/README.md) |
-| 修改 `web/` | Web 参考实现与统计口径事实源（原 `shudu/`）；2026-12-25 起按 C-007 解冻（允许安全/性能/UX，须保统计口径兼容并跑 Web 测试/类型/构建，见 `docs/ARCHITECTURE.md` §2） |
+| 无对拍地改 `web/` 统计实现（绕过 C-007） | Web 参考实现与统计口径事实源（原 `shudu/`）；2026-12-25 起按 C-007 解冻（允许安全/性能/UX，须保统计口径兼容并跑 Web 测试/类型/构建，见 `docs/ARCHITECTURE.md` §2） |
 | 默认产出模型推理报告 | 模型后端默认关，缺省走本地规则替身并如实标注「无模型推理」 |
 | 代管回收站 | 删除即时生效、盘上文件同步消失 |
 | 引擎侧生成 PDF | PDF 由安卓系统 `PdfDocument` 生成，引擎侧收到 `pdf` 一律拒收 |
@@ -82,7 +82,7 @@ DataInsight 是一个本地、单机的数据分析产品工程，目标是让�
 | 安卓原生客户端 | 概览 / 分析 / 设置三页签；数据集、分析聊天、报告与追问集中在「分析」；无 WebView（由 CI 静态判据守着） | `android/app/src/main/java/zcx/datainsight/` |
 | PDF 报告 | 客户端 `PdfDocument` 生成，排版测量在纯层；200 页上限后引导改导 Markdown / Word | [`android/app/src/main/java/zcx/datainsight/platform/ReportPdfWriter.kt`](android/app/src/main/java/zcx/datainsight/platform/ReportPdfWriter.kt) |
 | 多格式导入导出 | 安卓端统一解析 PDF / DOC / XLSX / XLSM / PPT / PPTX / TXT / CSV / TSV / JSON / ODS / HTML / Markdown 与粘贴文本；纯表格、纯正文、混合材料进入同一报告链。导出 Markdown / HTML / Word / Excel / CSV / TSV / JSON / PDF 真文件；只回文件名不回绝对路径 | [`LocalMaterialImport.kt`](android/app/src/main/java/zcx/datainsight/platform/dataset/LocalMaterialImport.kt)、[`stepx/abilities/insight_export_file.js`](stepx/abilities/insight_export_file.js) |
-| 回环鉴权与审计 | `STEPX_HOST_TOKEN=sign` 时 `/search` `/exec` 走 Bearer + `X-Ts`/`X-Nonce`/`X-Sig`（HMAC-SHA256，±60s 窗口、nonce 一次）；被拒也写审计、不记请求体 | [`stepx/lib/host-security.js`](stepx/lib/host-security.js) |
+| 回环鉴权与审计 | 缺省 `sign`：`/search` `/sessions` `/exec` 走 Bearer + `X-Ts`/`X-Nonce`/`X-Sig`（HMAC-SHA256，±60s 窗口、nonce 一次）；POST 端点校验 Host/Origin/Content-Type（防 DNS rebinding/CSRF）；被拒也写审计、不记请求体；`stepx/abilities/insight_import_file.js` 只读 cwd 的 `inbox/` 并拒绝凭据/密钥/审计文件 | [`stepx/lib/host-security.js`](stepx/lib/host-security.js)、[`stepx/server.js`](stepx/server.js) |
 | 诊断包 | 七项白名单，先脱敏后落盘，最多留 10 份，回执写明抹掉条数 | [`stepx/lib/diagnostics.js`](stepx/lib/diagnostics.js) |
 | 模拟器复刻与回归 | 电脑端 AVD（PZ261A-API36）替代日常真机回归；`-emu.apk` 不分发 | [`android/emulator/README.md`](android/emulator/README.md) |
 
@@ -97,7 +97,7 @@ DataInsight 是一个本地、单机的数据分析产品工程，目标是让�
 | 纯数字年份列被推断为数值列 | 年份不能当维度；把单元格写成「1882年」 |
 | 删除不可恢复 | 删除即时生效、盘上文件同步消失，不代管回收站；回执只报 `removedKind` / `fileRemoved` |
 | `-emu.apk` 不能分发、不能装真机 | 模拟器是日常回归替身；ABI / GPU / Doze / OEM 行为不可复刻，真机守卫默认只认真机 |
-| PC 控制台缺省无鉴权 | 开发动线不变；共用机器上应设 `STEPX_HOST_TOKEN=sign` |
+| PC 控制台默认需要宿主令牌 | 缺省 `sign`；本机开发可设 `STEPX_HOST_TOKEN_VALUE` 并在控制台输入同一令牌（只存当前会话），或显式 `STEPX_HOST_TOKEN=off` 关闭 |
 | 真身 MCP 可达时智能体档案为空 | 宿主不替插件补档案，登记在 `stepx/test/capability-audit.js` 的分歧清单里，待插件仓补齐 |
 
 ## 安装与运行
@@ -119,10 +119,12 @@ DataInsight 是一个本地、单机的数据分析产品工程，目标是让�
 ```powershell
 # Windows PowerShell，仓库根目录
 # 1) 启动宿主服务（默认监听 127.0.0.1:7788，可用 STEPX_PORT 改端口）
+#    缺省按 sign 开回环鉴权；为控制台设一个自定令牌（也可显式 STEPX_HOST_TOKEN=off 仅本机开发）
+$env:STEPX_HOST_TOKEN_VALUE = "<自定令牌>"
 node stepx/server.js
 ```
 
-浏览器打开 `http://127.0.0.1:7788/console/`。成功的标志：能力目录出现；`GET /health` 返回 `ok`，且能力清单条数与 `/search` 一致。
+浏览器打开 `http://127.0.0.1:7788/console/`，首次调用会提示输入同一个令牌（只存当前标签页）。成功的标志：能力目录出现；`GET /health` 返回 `ok`，且能力清单条数与 `/search` 一致。
 
 需要重建移植库 `stepx/lib/insight-lib.cjs` 时（例如改了 `stepx/lib/entry.ts`）：
 
@@ -173,6 +175,8 @@ node android/emulator/launch-emulator.mjs     # 只启动 AVD（--window 可看�
 | `stepx/.data/` 其余 | 运行态产物（审计 / 诊断包等） | 可清理，程序会重建 |
 | `files/studio/`（安卓应用私有） | Studio 登录态（`config.json` / `session.json`，0600 原子写） | 删后需重新登录 |
 | `files/datasets/`（安卓应用私有） | 设备侧数据集权威（`DatasetSandbox`） | 能删，但会丢数据集 |
+| `files/reports/`（安卓应用私有） | 报告归档（每报告一份 JSON，schema `dih-file/1`；旧 `report.history` prefs 只读作迁移来源） | 能删，但会丢报告历史 |
+| `inbox/`（PC 工作目录下） | `insight_import_file` 唯一允许的表格导入目录；gitignored | 可清理，导入后不再需要 |
 
 ### 环境变量
 
@@ -184,7 +188,8 @@ node android/emulator/launch-emulator.mjs     # 只启动 AVD（--window 可看�
 | `DATAINSIGHT_PERSIST` | `0` = 退回纯内存 | 明文不出内存的临时场景 | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
 | `DATAINSIGHT_OUTBOX_DIR` | 默认 `stepx/.data/outbox` | 导出文件目录 | [`stepx/abilities/insight_export_file.js`](stepx/abilities/insight_export_file.js) |
 | `DATAINSIGHT_KNOWLEDGE_DIR` | 无默认 | 用户自带知识包目录，顶替同名出厂件 | [`stepx/lib/knowledge-pack.js`](stepx/lib/knowledge-pack.js) |
-| `STEPX_HOST_TOKEN` | 缺省 `off`；`sign` = 开回环鉴权 | PC 白名单 / 共用机器上止血 | [`stepx/lib/host-security.js`](stepx/lib/host-security.js) |
+| `STEPX_HOST_TOKEN` | 缺省 `sign`（非法值也按 `sign`）；`off` = 显式关闭 | 回环鉴权档位；`token` / `sign` 可选 | [`stepx/lib/host-security.js`](stepx/lib/host-security.js) |
+| `STEPX_HOST_TOKEN_VALUE` | 无默认（未设时启动铸一枚随机令牌，仅打印掩码） | `token`/`sign` 档令牌；控制台/调用方需填同一值 | [`stepx/server.js`](stepx/server.js) |
 | `STEPX_MODEL_BACKEND` | 缺省 `off`；`studio` = Studio 模型后端 | 开启模型驱动报告（需登录） | `stepx/lib/model-studio.js` |
 | `STR_AGENT_MCP_TOKEN` | 无默认 | `mcp` 接线真实插件时的令牌（清单 `tokenEnv`） | `stepx/contract/sample-plugin-manifest.str-agent-mcp.json` |
 | `NODE_DIR` | 仅 CI 兜底 | runner 上 PATH 找不到 node 时回退；两处都取不到判红 | `.gitea/workflows/gates.yml` |
@@ -199,7 +204,9 @@ node android/emulator/launch-emulator.mjs     # 只启动 AVD（--window 可看�
 
 ### 鉴权与敏感项
 
-- 回环鉴权：`STEPX_HOST_TOKEN=sign` 时 `/search`、`/exec` 需要 Bearer 令牌 + `X-Ts` / `X-Nonce` / `X-Sig`（签名串 `ts\nnonce\nrawBody`，HMAC-SHA256，±60s 重放窗口、nonce 一次）；`/health` 与 `/console/` 免鉴权。被拒请求也写审计（`{ts,method,ok,code,ms,peer}`，不记请求体）。
+- 回环鉴权：**缺省 `sign`**（显式 `STEPX_HOST_TOKEN=off` 才关闭）；`/search`、`/sessions`、`/exec` 需要 Bearer 令牌 + `X-Ts` / `X-Nonce` / `X-Sig`（签名串 `ts\nnonce\nrawBody`，HMAC-SHA256，±60s 重放窗口、nonce 一次）；`/health` 与 `/console/` 免鉴权。POST 端点另校验 Host 必须是回环、Origin 若在场必须同源、Content-Type 必须是 `application/json`（防 DNS rebinding/CSRF）。被拒请求也写审计（`{ts,method,ok,code,ms,peer}`，不记请求体）。
+- 文件导入：`insight_import_file` 只接受 cwd 下 `inbox/` 子目录内的相对路径，并拒绝 `host-token`、`*.keystore`、`*.jks`/`*.p12`、`*.properties` 中的敏感项与 `audit-*` 审计文件。
+- Web 参考实现：API Key 只存当前标签页的 sessionStorage（关页即清除），不写 localStorage；旧版 localStorage 键首次读取时迁移并删除。
 - 明文：安卓端移除全局 `usesCleartextTraffic`，仅 [`network_security_config.xml`](android/app/src/main/res/xml/network_security_config.xml) 对 `127.0.0.1` / `localhost` 放行。
 - 登录态：Studio 会话只落应用私有 `files/studio/`；cookie 不进界面 / 错误串 / 审计 / 诊断包 / logcat。
 - 签名口令：`android/release-keystore.properties` 与 `release.keystore` 是 gitignored 的本机发布材料，出包必须就位（2026-12-25 起 `build-apk.ps1` 只出 release 包、使用它签名并经审计核对证书）；入库只留 debug keystore（AOSP 公开约定值，仅本地/QA 用）。
@@ -241,13 +248,17 @@ android\di-gate.cmd <SERIAL>
 
 六步：装载解析 → 文档判据 → detekt/lint → JVM 单测 → `assembleDebug` → 真机回归。回归判据的步骤号与条数现取：`node android/judgment-registry.mjs --list`。
 
-**示例 4：开启回环鉴权后再启动**
+**示例 4：回环鉴权（缺省 sign）与本地开发关闭**
 
 ```powershell
-# Windows PowerShell，仓库根目录
-$env:STEPX_HOST_TOKEN = "sign"
+# Windows PowerShell，仓库根目录：缺省即 sign；设置自定令牌并在控制台输入同一值
+$env:STEPX_HOST_TOKEN_VALUE = "<自定令牌>"
 node stepx/server.js
-# 验证：无令牌 POST /search 应被拒；GET /health 与 /console/ 仍然可用
+# 验证：无令牌 POST /search 应被拒；带签名请求可过；GET /health 与 /console/ 仍然可用
+
+# 仅本机开发/调试需要临时关闭（显式 opt-out，不写进默认）：
+$env:STEPX_HOST_TOKEN = "off"
+node stepx/server.js
 ```
 
 ## 目录结构
@@ -269,12 +280,12 @@ DataInsight/
 │   ├── app/                      # Gradle 应用模块（platform/ 契约层 + ui/ 界面层 + 测试）
 │   ├── emulator/                 # 电脑端 AVD 复刻与整轮回归
 │   ├── benchmark/                # macrobenchmark 模块
-│   ├── config/                   # detekt 配置（maxIssues 0，覆盖 platform/ + ui/screens + ui 根文件）
+│   ├── config/                   # detekt 配置（maxIssues 0，覆盖 platform/ + ui/screens + presentation/ + cap/ + 根编排件）
 │   ├── gradle/                   # 版本目录与 str-agent 输出 init 脚本
 │   ├── di-gate.cmd               # 本地六步闸门（提交前）
 │   └── build-apk.ps1             # 出包脚本（clean assembleRelease + 审计/硬化/SBOM/来源证明）
 ├── web/                          # Web 参考实现与统计口径事实源（2026-12-25 按 C-007 解冻；改动须保兼容并跑 Web 门禁）
-├── docs/                         # 8 份日常文档（INDEX / ARCHITECTURE / DECISIONS / OPERATIONS / USAGE / TESTING / CONTRIBUTING / TROUBLESHOOTING）
+├── docs/                         # 10 份日常文档（INDEX / ARCHITECTURE / DECISIONS / OPERATIONS / USAGE / TESTING / CONTRIBUTING / TROUBLESHOOTING / THIRD-PARTY / MIGRATION 归档）
 ├── records/                      # 追加型记录原文与归档（只增不改，路径基准见 records/INDEX.md）
 ├── memory/                       # 长期记忆（约定唯一权威 memory/M3-conventions.md）
 └── .gitea/workflows/gates.yml    # Gitea Actions CI 编排

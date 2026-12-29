@@ -8,7 +8,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
 > **复核期限**：2026-12-31（常用层 30 天 / 专题层 90 天）
 > **主导模式**：解释
-> **上次复核**：2026-12-11（STR-AGENT 接入深查）
+> **上次复核**：2026-12-29（升级方案文档校正）
 
 ## 1. 定位与边界
 
@@ -78,7 +78,7 @@ DataInsight（宿主仓）
 | `stepx/lib/agent-loop.js` | 模型驱动执行体：一轮一个 JSON 动作、工具白名单、`finish` 收口、修复 ≤2、步数预算、可取消、工具结果 6000 字截断、逐数溯源审计 | 只在模型后端已开且已登录时接管；否则回落规则替身并回带 `engine.fallbackReason`，不静默降级 |
 | `stepx/lib/model-studio.js` | Studio 模型通道：手写最小 WS 客户端、会话/项目幂等、增量发送 | Node 内置 WebSocket 发不出 `Cookie` 头（T-057），故自实现帧；401 → `model_unavailable`，错误串不含 cookie |
 | `stepx/lib/model-usage.js` | 模型用量台账：按天 `model-usage-<日期>.jsonl`，字段 `channel/provider/model/ok/code/tokens/ms/ttft` | 不读 Key、不记正文；`null`（没报）与 `0`（真花 0）分开；留 14 天只剪自己前缀 |
-| `stepx/lib/host-security.js` | 回环鉴权：Bearer + `X-Ts`/`X-Nonce`/`X-Sig`（HMAC-SHA256 over `ts\nnonce\nrawBody`）+ ±60s 窗口 + nonce 一次 | `STEPX_HOST_TOKEN` 缺省 `off` 时行为逐字一致；比较走 `crypto.timingSafeEqual`；rawBody 在 JSON.parse 之前取 |
+| `stepx/lib/host-security.js` | 回环鉴权：Bearer + `X-Ts`/`X-Nonce`/`X-Sig`（HMAC-SHA256 over `ts\nnonce\nrawBody`）+ ±60s 窗口 + nonce 一次；POST 边界校验 Host 回环 / Origin 同源 / `application/json` | 缺省与非法 `STEPX_HOST_TOKEN` 均按 `sign`（仅显式 `off` 关闭）；比较走 `crypto.timingSafeEqual`；rawBody 在 JSON.parse 之前取 |
 | `stepx/lib/host-audit.js` | 不记请求体的调用审计：`{ts,method,ok,code,ms,peer}` 逐行落盘 | 审计不记 body 是硬约束（签名材料就在 body 里）；拒绝也记 |
 | `stepx/lib/diagnostics.js` | `/health` 指标块 + 七项白名单诊断包，先脱敏后落盘 | 白名单在前、黑名单只作脱敏输入；最多留 10 份 |
 | `stepx/lib/runtime-shared.js` | `typeOf`/`validateParams`/`confirmGate`/`publicShape` 等共用判定 | `publicShape` 是能力对外形状唯一权威，默认值必须在出口落地（D-036） |
@@ -126,12 +126,12 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 
 ### 4.2 P2.6 续点：分析运行协调器与域控制器（已执行；≤800 待 P2.8 装配收口）
 
-> 现状：`AppViewModel` 系列 **1,053 行**（自 4,573）；`AppUiState`（469）独立成文件。已抽出的协作件：
+> 现状（2026-12-29 晚 G-4/清理后 `wc -l` 现读）：`AppViewModel.kt` 754 行（自 4,573；未用 import 清理后首次达到 ≤800 目标）；`AppUiState.kt` 1,069 行；`AnalysisRunCoordinator.kt` 931 行。已抽出的协作件：
 > `AnalysisRunPort`（核心调用）、`ReportPublisher`（发布序列）、`SessionRecorder`（会话补记）、`AnalysisRequestFactory`（请求构建）、
-> `AnalysisRunCoordinator`（分析/追问状态机）与 11 个域控制器（`presentation/`）：
-> Access 488 / Action 487 / Archives 177 / Dataset 567 / Export 437 / LocalModel 96 / Ocr 126 /
-> RunSupport 105 / Selection 248 / Studio 346 / Text 533。
-> 剩余 253 行为 Host 装配（`analysisRunHost` 与各 Host 接口实现）与 UI 转发面；按计划在 P2.8 `AppContainer` 装配期移出，P2.6 的 ≤800 指标在该步收口。
+> `AnalysisRunCoordinator`（分析/追问状态机）与 11 个域控制器 + UsageUiState（`presentation/`，合计 5,142 行）：
+> Access 708 / Action 628 / Archives 308 / Dataset 856 / Export 496 / LocalModel 240 / Ocr 305 /
+> RunSupport 141 / Selection 296 / Studio 369 / Text 785 / UsageUiState 10。
+> 11 个控制器现均有 FakeHost 直测（2026-12-29 晚补齐 Access/Archives/Dataset/Export/LocalModel/RunSupport/Selection/Studio 8 套，与既有 Action/Ocr/Text 共 11 套控制器测试）。
 
 **当前 Host 接口面**（各控制器 `Host`，由 `AppViewModel` 实现）：`AnalysisRunCoordinator.Host`（state/scope/runIdentity/activeClient/runPort/reportPublisher/agentDir + 运行与追问动作）、`AccessHost`（state/scope/app/accessPrefs/用例/凭据槽/沙箱）、`DatasetHost`（state/scope/app/prefs/沙箱/样例流/用例 + 迁移与导入回调）、`ActionHost`（state/scope/app/沙箱/执行器/本地件 + 迁移与脱敏回调）、`ExportHost`（state/scope/app/沙箱/执行器 + 渲染与保存回调）、`TextHost`（state/scope/app/沙箱/取消位/模型动作/回合窗）、`StudioHost`（state/scope/本地件/接入快照/客户端/回合窗）、`SelectionHost` 与 `RunSupportHost`（共享状态 + 数据集/材料读口）。
 
@@ -143,7 +143,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 4. ~~按域把 12 个 `AppViewModel*` 扩展件抽成控制器并删除原文件（Access/Action/Archives/Dataset/Export/LocalModel/Ocr/RunSupport/Selection/Studio/Text），`AppUiState` 独立~~ **已执行 2026-12-10**（每域判据/变异路径与 body 取数面同步迁移）；
 5. 每步跑全量 JVM 单测 + detekt、`gates` 17/17、`probe` 121/121、全量变异 1093/1093。
 
-**风险**：取消位、会话创建、动作台账、流式回调、迟到结果 `settle`；任何一条语义变化都必须先有 Characterization Test。四步迁移后系列为 **1,053 行**，距 ≤800 还差 253 行（Host 装配与转发面，随 P2.8 装配移出）。
+**风险**：取消位、会话创建、动作台账、流式回调、迟到结果 `settle`；任何一条语义变化都必须先有 Characterization Test。四步迁移后并清理未用 import 后 `AppViewModel.kt` 为 754 行（2026-12-29 晚现读，首次进入 ≤800 目标）。
 
 ## 5. 核心数据流与控制流
 
@@ -210,7 +210,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 
 - **PC 开发面**：`stepx/server.js` 监听 `127.0.0.1:7788`，同源提供 `/console/`；端口可用 `STEPX_PORT` 覆盖。HTTP 门禁各自取空闲端口，只测自己 spawn 的进程（T-013）。
 - **生产落位（现行）**：`android/` 原生 Compose 客户端（Material 3、无 WebView）+ 进程内 Kotlin/str-agent core；设备内 Node 运行面已退役，APK 不再随包解压引擎。数据集权威是应用私有 `DatasetSandbox`（`files/datasets/`），会话落 `files/sessions/`，旧 `files/data/` 只作一次性迁移来源。
-- **数据与安全边界**：数据集 / 会话 / Studio 协议 / 用户自备 Key 均在本机应用私有目录；Key 经 AndroidKeyStore AES-GCM 保护，Studio 会话 cookie 同样经独立 alias 的 Keystore 加封（旧明文会话首次读取自动迁移），盘上只存密文。远端 API / Studio / AMOO 外发前必须通过 `EgressConsentGate`：展示脱敏预览（接收方、脱敏命中数、是否含样本行、内容节选）并由用户同意；同意键绑定数据集摘要 + 接收方 + 通道 + 样本范围 + 预览摘要。导出包使用私有 release key 签名（非 debuggable），审计额外核对 v2/v3 签名与证书指纹；出包同时产出 SBOM 与 SLSA 来源证明。E2E 加密分享链接为 AES-256-GCM + PBKDF2-HMAC-SHA256，v2 将标题作为 GCM AAD 绑定（改标题即解密失败，v1 旧链接兼容）；ZIP/DOCX 辅助读取走 `SafeZip` 预算与 `SafeXml` 禁 DOCTYPE/外部实体；CSV/TSV 导出对公式前缀做中和。AI 护栏另设离线红队门禁（`stepx/test/ai-redteam-check.js`，第 18 道）与风险登记册（`records/ai-risk-register-2026-12-25.md`）；来源证明可选本地密钥签名验证。`stepx/server.js` 是开发/契约控制台，不是手机分析运行面。
+- **数据与安全边界**：数据集 / 会话 / 报告历史（每报告一文件 `files/reports/`，旧 `report.history` prefs 只作迁移来源）/ Studio 协议 / 用户自备 Key 均在本机应用私有目录；Key 经 AndroidKeyStore AES-GCM 保护，Studio 会话 cookie 同样经独立 alias 的 Keystore 加封（旧明文会话首次读取自动迁移），盘上只存密文。远端 API / Studio / AMOO 外发前必须通过 `EgressConsentGate`：展示脱敏预览（接收方、脱敏命中数、是否含样本行、内容节选）并由用户同意；同意键绑定数据集摘要 + 接收方 + 通道 + 样本范围 + 预览摘要。复制 / 分享 / 加密分享与文件导出统一经 `ReportSanitizer` 脱敏（G-4）；Web 参考实现的模型 Key 只存 sessionStorage、不写 localStorage（G-3）；`insight_import_file` 只读 cwd 的 `inbox/` 并拒绝凭据/密钥/审计文件（I-4）；导出包使用私有 release key 签名（非 debuggable），审计额外核对 v2/v3 签名与证书指纹；出包同时产出 SBOM 与 SLSA 来源证明。E2E 加密分享链接为 AES-256-GCM + PBKDF2-HMAC-SHA256，v2 将标题作为 GCM AAD 绑定（改标题即解密失败，v1 旧链接兼容）；ZIP/DOCX 辅助读取走 `SafeZip` 预算与 `SafeXml` 禁 DOCTYPE/外部实体；CSV/TSV 导出对公式前缀做中和。AI 护栏另设离线红队门禁（`stepx/test/ai-redteam-check.js`，第 18 道）与风险登记册（`records/ai-risk-register-2026-12-25.md`）；来源证明可选本地密钥签名验证。`stepx/server.js` 是开发/契约控制台，不是手机分析运行面。
 - **客户端信息架构**：底部三页签 **概览 / 分析 / 设置**；概览是只读仪表盘，数据集清单、导入、分析聊天、报告与追问都在「分析」页；设置承载模型服务商配置、运行诊断与权限体检。报告跑完自动滚到报告卡。
 - **统一材料入口**：`LocalMaterialImport` 将 PDF、DOC、XLSX/XLSM、PPT/PPTX 与既有表格/正文解析器汇成 `LocalMaterial(table, prose, notes)`；纯表格、纯正文、混合材料都以 `Dataset(rows + text)` 进入同一报告链。ZIP 材料读取有条目数、单条目与总解压体积上限。
 - **报告出口契约**：`ReportExport.markdown` 只返回正文；执行口径、要点、质量、图、提示词、轨迹与诊断保存到 `auxiliary`，界面与历史默认折叠。复制、分享、文件导出只取正文，辅助信息仍可恢复。
@@ -224,7 +224,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 - **空态与引导插画**：Open Doodles（CC0，4 张）转双层矢量（墨线层 `onSurface` + 强调色层 `primary`）由 `ui/Doodles.kt` 动态着色，覆盖首次无数据、清单读失败、引导欢迎、用量空态、报告历史空态与会话历史空态；`EmptyState` 保持文字标题/说明/主 CTA 路径，不把插画作为唯一信息来源，装饰插画不进入无障碍树。
 - **图表与数据可视化**：8 色分类色板经对比度与色盲审计更换——明/暗每个色对 `surface` 与 `surfaceContainerLow` 对比度 ≥3:1，正常视觉最小 ΔE ≥20，protan/deutan/tritan（Machado 2009）最小 ΔE 分别 ≥8（浅色）/ ≥15（暗色）；证据见 `ChartPaletteAccessibilityTest`。图表不靠颜色单独承载信息：条形图每行直接标注标签+数值并配 4 种形状标记（圆/方/菱形/三角），折线用虚线网格、描边端点与首尾文本标签；少画/负值/超限说明保留在 `ChartView` 图下。表格数值列右对齐并使用 `tnum`，缺失与 0 由原始单元格文本区分。
 - **Expressive 动效与形状**：`DataInsightTheme` 使用 `MaterialExpressiveTheme` + `MotionScheme.expressive()`；`MotionPolicy` 检测系统关闭动画时切换 `ReducedMotionScheme`（全部 `snap()`）并把 `AppMotion` 令牌归零；按压/展开/选中缩放走 `motionSpringOrSnap`（正常 `spring`，减少动效 `snap`），页面切换使用统一强调缓动 `ExpressiveEasing`。圆角/强调按钮/加载改用 M3 Expressive `LoadingIndicator`（引导页初始化）。组件保留「数据工具可读性优先」，不做装饰性 morph/高饱和堆叠。
-- **自适应布局**：不依赖未缓存于本机的 `material3-adaptive`；使用 `window-core` 1.5.0 的官方 `WindowSizeClass.compute` + Compose `LocalWindowInfo.containerSize`（`ui/AppWindow.kt`，由主题注入 `LocalAppWindowSize`），替换 `LocalConfiguration.screenWidthDp` 的布局读取（Datasets 页既有的横屏矮屏闸保留以守住 `compact-landscape` 走查锚点）。断点口径：`<600dp` Compact 底部导航；`≥600dp` Medium 侧边 `NavigationRail`；`≥840dp` Expanded 概览/设置双栏、聊天列表-详情双栏（`ChatWideLayout`）；矮屏 `<480dp` 维持紧凑列表。二级页与引导页保持隐藏一级导航。
+- **自适应布局**：不依赖未缓存于本机的 `material3-adaptive`；使用 `window-core` 1.5.1 的官方 `WindowSizeClass.compute` + Compose `LocalWindowInfo.containerSize`（`ui/AppWindow.kt`，由主题注入 `LocalAppWindowSize`），替换 `LocalConfiguration.screenWidthDp` 的布局读取（Datasets 页既有的横屏矮屏闸保留以守住 `compact-landscape` 走查锚点）。断点口径：`<600dp` Compact 底部导航；`≥600dp` Medium 侧边 `NavigationRail`；`≥840dp` Expanded 概览/设置双栏、聊天列表-详情双栏（`ChatWideLayout`）；矮屏 `<480dp` 维持紧凑列表。二级页与引导页保持隐藏一级导航。
 - **信息架构**：一级三页签「概览 / 分析 / 设置」，遵循 Overview-first；分析是「导入 → 目标/设定 → 报告 → 追问」的单向动线，空态必须给唯一下一步；高级设置渐进披露。
 - **视觉气质**：克制蓝 + 中性灰的专业数据工具；卡片以 tonal surface 与细边框分层，避免高饱和装饰；只读仪表盘/报告卡/证据口径保持「证据可核对、失败可恢复」的信任层级（分析要点带语气图标 + 文本标签，质量三态 pass/gap/unchecked 文字优先）。
 - **无障碍**：交互目标不小于 48dp，保留系统字体缩放与颜色对比，图标提供 `contentDescription`，尊重系统深色主题与减少动效；对比度测试覆盖主题角色对（≥4.5:1）、导出格式对话框与图特色板；Compose 渲染测试与 Web 对比度/触控测试共同守门。
@@ -247,7 +247,7 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 | 质量 pass/gap/unchecked；及时性无业务阈值 | `stepx/lib/quality.js` | 没证据就报正常、用任意阈值把及时性判绿 |
 | 趋势报告无逐期序列不伪画折线；负值图跳过 | D-051、`agent-runtime.js` | 用最近一期多个分组点连成“时间趋势” |
 | 数据明文落应用私有目录；坏件隔离不删；测试目录隔离 | D-021、C-020/C-021/C-029 | 清理真实数据取代测试隔离 |
-| detekt 覆盖 `platform/` + `ui/screens` + `ui/` 根文件，静态 probe 与设备实测分层 | `android/di-gate.cmd`、`docs/OPERATIONS.md` | 把静态通过写成 UI 通过 |
+| detekt 覆盖 `platform/` + `ui/screens` + `presentation/` + `cap/` + 根编排件，静态 probe 与设备实测分层 | `android/di-gate.cmd`、`docs/OPERATIONS.md` | 把静态通过写成 UI 通过 |
 | 凭据零落盘、零打印；Key 进过对话即视为已暴露 | C-060、`records/ROADMAP-2026-11-13.md` T-AGENT-3 | 把凭据写进代码/日志/报告/诊断包 |
 | 崩溃/遥测默认关闭且显式 opt-in；只入本机队列，白名单字段 + 脱敏截断，关闭清空，远端仅 HTTPS/本机回环 | `platform/TelemetryPolicy.kt`、`TelemetryQueue.kt`、`Telemetry.kt` | 默认开启上报；把数据集/提示词/回答/凭据写入遥测；未同意时联网 |
 
@@ -260,9 +260,9 @@ zcx/datainsight/AppViewModel*.kt   编排层，文件保留
 - **L-8**：异常扫描三条门槛——≥4 个月度点且每月行中位数 ≥20，不足整体跳过并写 `warnings`；导入超 10000 行截断，只扫已导入行；单次最多 12 条发现，非穷举。
 - **L-10**：智能体档案只在 `local` 替身清单里声明；真身 MCP 清单没有 `agents` 段 ⇒ 真身可达时智能体模块会空掉。宿主不替插件补档案，正确解法是跨仓协调。
 - **L-11**：提示词“被执行”尚未取证——默认执行体是规则替身，不读提示词；能证明资产可复现、结构完整、注入边界成立，**不能证明**「提示词更好 ⇒ 报告更好」。
-- **L-20**：Studio 真站点协议已取证（真手机号 + 验证码登录、模型驱动报告、脱敏诊断包），「粘贴登录态」那一条仍未取证。
+- **L-20**：Studio 真站点协议已取证（真手机号 + 验证码登录、脱敏诊断包）；「粘贴登录态」那一条仍未取证；2026-12-21 真机替身链实测 HTTP 状态与站点模型目录可达，但 WS 回合（`auto` / `step-5` / `deepseek-flash[1m]`）三次均 90 秒超时、无 terminal frame——**不能证明外部模型链可完成真实报告**（`records/studio-chain-proxy-2026-12-21.md`）。
 - **L-21**：SSE 流式 UI 已接线，真机未验（逐字渲染、滚动与返回键行为未观测）。
-- **L-22**：两条模型通道都已真流式，Studio 真站点与真机未验；`/exec/stream` 增量以 `provisional:true` 发出、`done.result` 是唯一落点。
+- **L-22**：模型通道真流式与本地模型真机路径已验；Studio 真站点 WS 回合仍未验（见 L-20 实测边界）；`/exec/stream` 增量以 `provisional:true` 发出、`done.result` 是唯一落点。
 - **L-23 / L-24 / L-25**：真机未回归现行判据集（模拟器绿不替代真机）；模型路径引用编号未做；新 UI 判据没有设备侧逐条漂移对照。
 - **L-26**：批 L 两件能力只证到离线层——模型用量台账设置页几行与 `DATAINSIGHT_USAGE_DIR` 注入真机未看；领域知识包内容质量无客观尺子；打包范围新增 `knowledge` 时 APK 与源码不再配对（未出包是本批边界）。
 - **已关闭**：L-1（D-007 登记源提升）、L-5（D-009 真实插件端到端）、L-7（D-013 筛选行）、L-9（D-022 数据集可发现）、L-19（D-047 档案自述清单）。

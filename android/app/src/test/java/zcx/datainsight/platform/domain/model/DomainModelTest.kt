@@ -2,7 +2,6 @@ package zcx.datainsight.platform.domain.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,33 +31,17 @@ class DomainModelTest {
     }
 
     @Test
-    fun `只有终态才算结束`() {
-        val base = AnalysisRun(datasetId = "ds_1", goal = "", choices = emptyMap(), status = RunStatus.RUNNING)
-        assertFalse(base.isTerminal)
-        for (status in RunStatus.terminal) {
-            assertTrue(base.copy(status = status).isTerminal)
-        }
-        assertFalse(base.copy(status = RunStatus.IDLE).isTerminal)
+    fun `有导入时刻才算带时间`() {
+        assertTrue(dataset(rows = 1, columns = 1).hasTime)
+        assertFalse(dataset(rows = 1, columns = 1).copy(importedAtMs = 0L).hasTime)
     }
 
     @Test
-    fun `导出格式的扩展名与数据依赖`() {
-        assertEquals("md", ExportFormat.MD.extension)
-        assertFalse(ExportFormat.MD.needsDataset)
-        assertTrue(ExportFormat.CSV.needsDataset)
-        assertTrue(ExportFormat.JSON.needsDataset)
-    }
-
-    @Test
-    fun `不使用 AI 模型没有通道`() {
-        val rule = ModelChoice(
-            id = "rule",
-            label = "不使用 AI 模型",
-            sourceLabel = "本机",
-            channel = null,
-            ready = true,
-        )
-        assertNull(rule.channel)
-        assertTrue(rule.ready)
+    fun `Key 档案形状不含密钥值`() {
+        val profile = KeyProfile(id = "p1", label = "默认", baseUrl = "https://example.invalid", model = "m1")
+        assertEquals("p1", profile.id)
+        assertEquals("m1", profile.model)
+        val status = KeyStatus(status = "已配置", ready = true)
+        assertTrue(status.ready)
     }
 }

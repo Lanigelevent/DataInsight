@@ -23,7 +23,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { readZip, writeZip, MAX_ENTRIES } = require('../lib/zip')
+const { readZip, writeZip, MAX_ENTRIES, MAX_ENTRY_BYTES } = require('../lib/zip')
 const {
   parseTableFile,
   parseDelimitedText,
@@ -562,6 +562,27 @@ console.log('== 多格式门禁：输入解析 + 文件导出 + 边界与负例 
     bombMsg = err.message
   }
   check(`zip 条目上限（${MAX_ENTRIES}）：超过就拒绝，不逐个解包`, /条目过多/.test(bombMsg), bombMsg)
+
+  /* I-1（2026-12-29）：预算必须按**实际解压字节**计——伪造中央目录 usize=0 不得绕过单条/总量检查。 */
+  const cenSig = Buffer.from([0x50, 0x4b, 0x01, 0x02])
+  const honest = writeZip([{ name: 'a.txt', data: Buffer.from('A'.repeat(4096)) }])
+  const cenAt = honest.lastIndexOf(cenSig)
+  check('I-1 对照组：未改声明的 zip 正常可读', readZip(honest).get('a.txt').length === 4096)
+  const zeroDecl = Buffer.from(honest)
+  zeroDecl.writeUInt32LE(0, cenAt + 24)
+  let zeroMsg = ''
+  try { readZip(zeroDecl) } catch (err) { zeroMsg = err.message }
+  check('I-1 伪造 usize=0 且解出非空：按声明不实拒绝', /声明未压缩长度为 0/.test(zeroMsg), zeroMsg)
+  const wrongLen = Buffer.from(honest)
+  wrongLen.writeUInt32LE(4095, cenAt + 24)
+  let wrongMsg = ''
+  try { readZip(wrongLen) } catch (err) { wrongMsg = err.message }
+  check('I-1 声明长度与实际不符：一律拒绝', /长度不符/.test(wrongMsg), wrongMsg)
+  const overEntry = Buffer.from(honest)
+  overEntry.writeUInt32LE(MAX_ENTRY_BYTES + 1, cenAt + 24)
+  let overMsg = ''
+  try { readZip(overEntry) } catch (err) { overMsg = err.message }
+  check('I-1 单条声明超上限：拒绝', /超过单条上限/.test(overMsg), overMsg)
 }
 
 /* ---------------------------------------------------------------------------
@@ -610,6 +631,8 @@ const listDatasets = require('../abilities/insight_list_datasets')
       ['../secret.csv', /工作目录之外|相对路径/],
       ['/etc/passwd', /相对路径|绝对路径/],
       ['C:\\secret.csv', /相对路径|绝对路径|盘符/],
+      ['stepx/test/fixtures/commit-check.csv', /inbox\//],
+      ['secret.csv', /inbox\//],
       ['inbox', /不是普通文件/],
       ['inbox/missing.csv', /文件不存在|读不到/],
     ]
@@ -621,6 +644,18 @@ const listDatasets = require('../abilities/insight_list_datasets')
         msg = err.message
       }
       check(`导入能力拒绝越界输入「${input}」`, pattern.test(msg), msg)
+    }
+
+    fs.writeFileSync(path.join(inbox, 'host-token'), 'secret-token')
+    fs.writeFileSync(path.join(inbox, 'release-keystore.properties'), 'storeFile=x')
+    for (const sensitive of ['inbox/host-token', 'inbox/release-keystore.properties']) {
+      let msg = ''
+      try {
+        importFile.exec({ path: sensitive })
+      } catch (err) {
+        msg = err.message
+      }
+      check(`导入能力拒绝敏感文件「${sensitive}」`, /敏感文件/.test(msg), msg)
     }
 
     fs.writeFileSync(path.join(inbox, 'empty.csv'), Buffer.alloc(0))

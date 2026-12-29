@@ -13,6 +13,9 @@ stepx/console-server.pid
 # 数据集落盘目录（D3-D-021：用户表格明文留本机，运行产物，不入库）
 stepx/.data/
 
+# 本机表格导入收件目录（I-4：insight_import_file 只读 cwd/inbox/，用户文件不入库）
+inbox/
+
 # 安卓出包产物（D3-D-032：build-apk.ps1 落到仓库根，产物不入库不入树）
 DataInsight-*.apk
 

@@ -41,9 +41,10 @@ import { usePageTitle } from '../layout/PageTitle'
 import { riseIn } from '@/shared/lib/motion'
 
 /**
- * 「设置」Tab：接入方式、API 服务商、分析模型、API Key（本机保存）、检查模型更新、
+ * 「设置」Tab：接入方式、API 服务商、分析模型、API Key（本次会话保存）、检查模型更新、
  * 连接测试、计费说明。
- * Key 由用户本人填写，只写本机 localStorage，不随工程分发、不进任何后端。
+ * Key 由用户本人填写，只放当前标签页的 sessionStorage（关掉页面即清除），不写 localStorage、
+ * 不随工程分发、不进任何后端。
  *
  * 「分析模型」收在「大模型接入」里：模型清单跟着服务商走，选哪家用哪个模型
  * 属于同一件接入配置。行业类型 / 报告风格是「分析时」的偏好，在「分析」页调。
@@ -103,7 +104,7 @@ export function SettingsPage() {
     // 换了 Key：搜索服务的 MCP 会话要重新握手
     resetSearchSession()
     setHasKey(true)
-    toast({ title: 'Key 已保存到本机', tone: 'success' })
+    toast({ title: 'Key 已保存到本次会话', tone: 'success' })
   }
 
   const onTest = async () => {
@@ -281,7 +282,7 @@ export function SettingsPage() {
                   {keyDirty
                     ? '有未保存的修改，测试连接用已保存的 Key'
                     : hasKey
-                      ? '已配置，只保存在本机'
+                      ? '已配置，只保存在本次会话（关掉页面即清除）'
                       : `未配置，AI 洞察不可用`}
                 </p>
               </div>
@@ -667,6 +668,7 @@ export function SettingsPage() {
             （Amoo 办事、Step Studio 开发的应用），不能用于本 App，两套额度不相通。
           </li>
           <li>获取 Key：登录阶跃星辰开放平台 → 控制台创建 API Key（形如 sk-...），填到上方即可。</li>
+          <li>Key 只保存在当前标签页的会话存储（sessionStorage），关掉页面即清除，不写入 localStorage。</li>
           <li>
             联网检索用同一个 Key 调用官方 StepSearch 服务：web_search 每次约 0.04 元、
             web_fetch 免费，均从开放平台账户的 Credit 额度扣减。

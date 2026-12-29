@@ -8,7 +8,7 @@
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
 > **复核期限**：2026-12-31（常用层 30 天）
 > **主导模式**：操作指南
-> **上次复核**：2026-12-05
+> **上次复核**：2026-12-29
 
 ## 1. 环境与工具链
 
@@ -49,7 +49,7 @@ node stepx/test/gates.js
 android\di-gate.cmd <SERIAL>
 ```
 
-装载解析（`parse-check.mjs`）→ 文档判据（`doc-criteria.mjs` 正反两跑）→ detekt/lint（detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件）→ JVM 单测（`:app:testQaUnitTest`）→ `assembleDebug` → 真机回归。会往真机装 APK；只认登记过的序列号，非本序列号直接退出码 2；`--serial X` 与裸 `X` 两种参数形态都收。断言条数以末行 `== 汇总：N / N 通过 ==` 现取。
+装载解析（`parse-check.mjs`）→ 文档判据（`doc-criteria.mjs` 正反两跑）→ detekt/lint（detekt 扫 `platform/` + `ui/screens` + `presentation/` + `cap/` + 根编排件）→ JVM 单测（`:app:testQaUnitTest`）→ `assembleDebug` → 真机回归。会往真机装 APK；只认登记过的序列号，非本序列号直接退出码 2；`--serial X` 与裸 `X` 两种参数形态都收。断言条数以末行 `== 汇总：N / N 通过 ==` 现取。
 
 **设备检授权参数**（`device-check.mjs`，默认全关）：`--allow-wipe`（清空数据集；只在登记过的专用模拟器且 `ro.kernel.qemu=1`、串号形如 `emulator-<端口>` 时生效，真机另走下面那条）、`--allow-model`（允许真实模型通道；缺它整轮在模型步前停手，不翻用户开关、不注销既有登录态）、`--allow-amoo`（允许读 AMOO 桥接的现场身份：应用自身权限现读两端租约 provider 与闸态，落一行 `[amoo-lease]`；缺它那一格报 BLOCKED 且不取任何设备读数）、`--allow-wipe-real`（**真机**上的清空是**独立**一条，不借 `--allow-wipe`；真正说话的是 `android/real-wipe-allowance.json` 的型号自证/有效期/范围与清场前全量备份回执，五件缺一件就零删除）、`--dedicated-avd <名字>`（由 run-check 从设备自证自动带上，不必手打）。设备、真实模型、AMOO 桥接、清库四类一轮一授权，不继承。
 
@@ -66,7 +66,7 @@ gradle -p android "-PstrAgentDir=$pin" -I "$init" :app:testQaUnitTest :app:qaCov
 
 `-I` 在 `-p android` 下按 `android/` 解析，写相对路径 `android/gradle/...` 会变成 `android/android/gradle/...` 报错（2026-12-25 实测）；`DI_STR_AGENT_DIR` 与 `-PstrAgentDir` 要给同一个 clean pin 路径，`ANDROID_HOME` 也要就位。
 
-detekt 扫 `platform/` + `ui/screens` + `ui/` 根文件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥60%、BRANCH ≥40%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
+detekt 扫 `platform/` + `ui/screens` + `presentation/` + `cap/` + 根编排件（`maxIssues: 0`）+ 全部 JVM 单测；`:app:qaCoverageReport` 输出 XML/HTML 到 `android/app/build/reports/jacoco/qaCoverageReport/`（JaCoCo 0.8.12，缓存已有；Kover/Roborazzi/Paparazzi 未缓存时不走离线替代）。跑完报告后可用 `node android/coverage-check.mjs` 执行覆盖率下限门禁（默认 LINE ≥60%、BRANCH ≥40%，可用 `--min-line/--min-branch` 调整）。改过 `platform/` 或界面这些文件任何一行后，这是默认取证面。`--rerun-tasks` 保证报告是本轮产物；JVM 条数从 `android/app/build/test-results/testQaUnitTest/TEST-*.xml` 的 `testsuite` 标签现读，detekt 读 `reports/detekt/detekt.xml` 的 `error` 节点且报告时间戳必须晚于本轮开始。
 
 ### 2.5 控制台浏览器验收与降级场景
 
@@ -133,6 +133,7 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 | `stepx/.data/usage/` | 模型用量台账，按天 `model-usage-<日期>.jsonl`，留 14 天 | 可清理 |
 | `files/datasets/`（安卓私有） | 设备侧数据集权威（`DatasetSandbox`） | 能删，丢数据集 |
 | `files/sessions/`、`files/studio/`、`files/usage/`、`files/export/`（安卓私有） | 会话、Studio 登录态、用量台账、诊断包导出 | 视内容而定；诊断包最多 10 份 |
+| `files/reports/`（安卓私有） | 报告历史：一份报告一个 JSON（含正文与折叠辅助信息）；旧 `report.history` prefs 键只作首次迁移来源与只读备份 | 能删，丢报告历史 |
 | `files/logs/runtime.jsonl`（轮转）、`files/task-checkpoints/`（安卓私有） | 结构化运行日志与任务断点（日志只记元数据；断点含续跑所需私有元数据，如追问问题，不含凭据） | 日志可清理；删除未完成任务的断点会失去续跑位置 |
 | `files/telemetry/queue/`（安卓私有） | opt-in 崩溃/核心指标待发队列：最多 50 条脱敏 JSON；默认关闭，关闭开关即清空；当前无上传端点、不联网 | 可清理；删除后丢失待发事件 |
 
@@ -141,8 +142,8 @@ node android/emulator/run-check.mjs --build  :: 出包 + 身份核验 + 装包 +
 | 变量 | 取值 / 默认 | 作用 |
 |---|---|---|
 | `STEPX_PORT` | `7788` | 宿主服务端口；非法值退回默认，不静默换端口 |
-| `STEPX_HOST_TOKEN` | `off` / `token` / `sign` | 回环鉴权档位；缺省 off 时不读任何请求头 |
-| `STEPX_HOST_TOKEN_VALUE` | 无默认 | `sign` 档令牌；不接受空串；设备权威值在进程内存 + `files/host-token` 一次性副本 |
+| `STEPX_HOST_TOKEN` | `off` / `token` / `sign` | 回环鉴权档位；缺省与非法值按 `sign`（fail-safe），只有显式 `off` 关闭 |
+| `STEPX_HOST_TOKEN_VALUE` | 无默认 | `token`/`sign` 档令牌；未设时启动铸一枚随机令牌（仅打印掩码）；不接受空串；设备权威值在进程内存 + `files/host-token` 一次性副本 |
 | `DATAINSIGHT_DATA_DIR` | `stepx/.data/datasets` | PC 数据集目录（安卓不读） |
 | `DATAINSIGHT_MAX_DATASETS` | `20` | 本机数据集上限，超限淘汰最久未用 |
 | `DATAINSIGHT_PERSIST` | 缺省开；`0` = 纯内存 | 明文不出内存的临时场景 |

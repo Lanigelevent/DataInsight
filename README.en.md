@@ -11,19 +11,19 @@
 
 ## Project Overview
 
-DataInsight is a local, single-machine data-analysis product engineering project. Its goal is to turn the daily manual chain of "import a spreadsheet → produce a report → export for delivery" into a **rollbackable / verifiable / rerunnable** action driven by picking inputs and pressing one button. The project has two parts:
+DataInsight is a local, single-machine data-analysis product engineering project. Its goal is to turn the daily manual chain of "import a data table or prose material → produce a report → export for delivery" into a **rollbackable / verifiable / rerunnable** action driven by picking inputs and pressing one button. The project has two parts:
 
-- **Native Android client** (Kotlin + Jetpack Compose): import, analysis and report generation happen on-device through an in-process Kotlin/str-agent core path; the authority for phone data is the app-private `DatasetSandbox` (`files/datasets/`), and the legacy `files/data/` is only a one-time migration source.
-- **PC-side Node console and contract runtime** (`stepx/`, zero third-party dependencies): defines host↔plugin capability contracts, provides the capability registry/dispatch runtime, `insight_*` product abilities, a browser console and a one-command gate. The external plugin repository `str-agent` integrates only through the contract and is never modified here.
+- **Native Android client** (Kotlin + Jetpack Compose): import, analysis and report generation happen on-device through the in-process Kotlin/str-agent core analysis path; the authority for phone data is the app-private `DatasetSandbox` (`files/datasets/`), and the legacy `files/data/` is only a one-time migration source.
+- **PC-side Node console and contract runtime** (`stepx/`, zero third-party dependencies): defines host↔plugin capability contracts, provides the capability registry/dispatch runtime, `insight_*` product abilities, a browser console and one-command gates. The external plugin repository `str-agent` integrates only through the contract and is never modified here.
 
 Trustworthiness rests on three things: capability-call traces are handed over truthfully (successes and failures both go into the report); prompt fingerprints are returned with results (`promptSpec{id,version,sha256,renderedSha256}`); datasets are keyed by content sha256, so re-importing the same table returns the same id.
 
 | Key fact | Value |
 |---|---|
 | Platform | Windows (development and CI runner are both Windows); Android minSdk 26 / targetSdk 34 |
-| Dependencies | `stepx/` has zero third-party dependencies; Android uses AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00; `web/` is governed by C-007 (unfrozen 2026-12-25; changes require test/build gates, see docs/ARCHITECTURE.md §2) |
+| Dependencies | `stepx/` has zero third-party dependencies; Android uses AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00; `web/` is governed by C-007 (unfrozen 2026-12-25; changes require test/build gates, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §2) |
 | Network | The product does not initiate outbound calls at runtime; the only optional network path is the model backend (off by default); CI uses loopback and the intranet Gitea |
-| License | Public mirror; **Apache-2.0** (unified by the 2026-12-03 decision; the LICENSE file ships with the delivery) |
+| Nature / License | Public mirror; **Apache-2.0** (unified by the 2026-12-03 decision; the LICENSE file ships with the delivery) |
 
 Terminology: **host** = this repository; **plugin** = the separate `str-agent` repository, integrated only through `stepx/contract/`; **ability** = a callable unit, with host `insight_*` and plugin `stragent_*` namespaces never reused; `method` names cannot be renamed after release (see [`docs/DECISIONS.md`](docs/DECISIONS.md)).
 
@@ -42,54 +42,53 @@ Terminology: **host** = this repository; **plugin** = the separate `str-agent` r
 
 ## Use Cases
 
-- **Turn tables into traceable analysis reports**: a business user picks data on the Android client → sets analysis options → (optionally) a goal → taps "start analysis"; the report embeds the call trace, caliber and prompts.
+- **Turn multi-format materials into traceable analysis reports**: in the Android client, import PDF, Word, Excel, PowerPoint, text or pasted content → set analysis options → (optionally) enter a goal → tap "Start analysis"; the final response shows only the report body, while the call trace, caliber, prompts and diagnostics stay collapsed by default.
 - **Check data row by row on the local machine**: call abilities from the PC console (`http://127.0.0.1:7788/console/`); results render as JSON / table / chart views.
 - **Develop or integrate new analysis abilities**: add `insight_*` abilities under `stepx/abilities/`, or register the `str-agent` plugin into the host through the contract.
-- **Evaluate and take over the project**: assess delivery surface using gate conclusions, decision records and known limitations.
+- **Evaluate or take over the project**: evaluate the delivery surface using gate results, decision records and known limitations.
 
-Explicit non-goals:
+The project has a clear boundary; the following are **not done**:
 
 | Not done | Owner / reason |
 |---|---|
-| Cloud service, multi-user, tenant isolation | Console and engine bind to loopback; data stays local |
-| Bundled plugin implementation | `str-agent` is a separate repository; this repo keeps only the interface [`stepx/contract/`](stepx/contract/README.md) |
-| Modifying `web/` | Frozen web reference implementation (formerly `shudu/`); `stepx/` only consumes its pure functions (build-config exception in docs/ARCHITECTURE.md §2) |
-| Producing model-inference reports by default | The model backend is off by default; the local rule stand-in explicitly says "no model inference" |
-| Managing a recycle bin | Deletion is immediate; files disappear from disk |
-| Generating PDFs on the engine side | PDFs are produced by Android `PdfDocument`; the engine rejects any `pdf` input |
+| Cloud services, multi-user, tenant isolation | Console and engine bind to loopback; data stays on the local machine |
+| Built-in plugin implementation | `str-agent` is a separate repository; this repository only keeps the contract [`stepx/contract/`](stepx/contract/README.md) |
+| Changing `web/` statistics without a parity check (bypassing C-007) | `web/` is the reference implementation and source of truth for statistics (originally `shudu/`); unfrozen 2026-12-25 under C-007 (security/perf/UX allowed, statistics semantics must stay compatible and Web tests/types/build must pass, see `docs/ARCHITECTURE.md` §2) |
+| Producing model-reasoning reports by default | Model backend is off by default; the deterministic local narration is used and labeled "no model inference" |
+| Managing a recycle bin | Deletion is immediate; files disappear from disk synchronously |
+| Generating PDF on the engine side | PDF is produced by Android `PdfDocument`; the engine rejects `pdf` export requests |
 
 ## Core Features
 
 | Feature | Description | Entry |
 |---|---|---|
-| Capability contract and validation | Host↔plugin schema + validator; two-stage `POST /search` (discover) → `POST /exec` (execute); contract failures always return HTTP 200 + `{ok:false, error}`, non-200 only on transport errors | [`stepx/contract/validate.js`](stepx/contract/validate.js), [`stepx/server.js`](stepx/server.js) |
-| Plugin registry and dispatch | "Everything is a plugin" on the host side; real plugin first, stand-in fallback; if the real plugin is unreachable only plugin abilities degrade | [`stepx/host/registry.js`](stepx/host/registry.js) |
-| Product abilities `insight_*` | Import (paste/file), dataset overview, row view/filter, column profile, group aggregate, monthly trend, cross table, anomaly scan, multi-format export, dataset inventory/delete | [`stepx/abilities/`](stepx/abilities/README.md) |
-| Agent analysis | `stragent_generate_report` selects abilities, fills parameters and assembles a Chinese report; `stragent_ask_followup` continues the previous analysis; the default implementation is a local rule stand-in | `stepx/abilities/_str_agent_dev/` |
-| Analysis options and prompts | Industry / report type / detail level as enum parameters; prompt assets (`.prompty`, one-pass `{{name}}` substitution) | [`stepx/prompts/stragent-report.prompty`](stepx/prompts/stragent-report.prompty) |
-| Domain knowledge packs | Plain-text knowledge packs per industry; hits are returned with results (first 8 sha chars) | `stepx/knowledge/` |
-| PC console | Zero dependencies, zero build; forms driven by ability `inputSchema` (new abilities need no frontend change); charts auto-selected by result shape | [`stepx/console/index.html`](stepx/console/index.html) |
-| Native Android client | Agent main module + capability catalog; no WebView (enforced by a static CI criterion) | `android/app/src/main/java/zcx/datainsight/` |
-| PDF report | Generated by client `PdfDocument`; layout measured in the pure layer; above 200 pages the app suggests Markdown / Word | [`android/app/src/main/java/zcx/datainsight/platform/ReportPdfWriter.kt`](android/app/src/main/java/zcx/datainsight/platform/ReportPdfWriter.kt) |
-| Multi-format import/export | Import csv/json/xlsx/ods/docx/html/md; export real Markdown / HTML / Word / Excel / CSV / TSV / JSON files; only file names are returned, never absolute paths | [`stepx/abilities/insight_import_file.js`](stepx/abilities/insight_import_file.js), [`stepx/abilities/insight_export_file.js`](stepx/abilities/insight_export_file.js) |
-| Loopback auth and audit | With `STEPX_HOST_TOKEN=sign`, `/search` and `/exec` require Bearer + `X-Ts`/`X-Nonce`/`X-Sig` (HMAC-SHA256, ±60s window, single-use nonce); rejections are audited without request bodies | [`stepx/lib/host-security.js`](stepx/lib/host-security.js) |
-| Diagnostics bundle | Seven-item allowlist, redacted before writing, at most 10 kept, receipts state the redaction count | [`stepx/lib/diagnostics.js`](stepx/lib/diagnostics.js) |
-| Emulator replica and regression | PC-side AVD (PZ261A-API36) replaces daily device regression; `-emu.apk` is never distributed | [`android/emulator/README.md`](android/emulator/README.md) |
+| Capability contract & validation | Host↔plugin schema + validator; two-step `POST /search` (discovery) → `POST /exec` (execution); contract failures return HTTP 200 + `{ok:false, error}`; non-200 only for transport errors | [`stepx/contract/validate.js`](stepx/contract/validate.js), [`stepx/server.js`](stepx/server.js) |
+| Plugin registry & dispatch runtime | "Everything is a plugin" on the host side; for the same pluginId the real implementation wins and the stand-in is fallback; unreachable real plugins only degrade plugin abilities | [`stepx/host/registry.js`](stepx/host/registry.js) |
+| Product abilities `insight_*` | Import (paste/file), dataset overview, row viewing/filtering, column profile, group aggregation, monthly trend, cross tab, anomaly scan, multi-format export, dataset listing and deletion | [`stepx/abilities/`](stepx/abilities/README.md) |
+| Agent analysis | `stragent_generate_report` autonomously picks abilities, fills parameters and composes a Chinese report; `stragent_ask_followup` reuses the last analysis for follow-ups; default implementation is the local rule stand-in | `stepx/abilities/_str_agent_dev/` |
+| Analysis options & prompts | Industry / report type / depth as enum parameters; prompts are versioned assets (`.prompty`, single-pass `{{name}}` replacement) | [`stepx/prompts/stragent-report.prompty`](stepx/prompts/stragent-report.prompty) |
+| Domain knowledge packs | Plain-text knowledge packs selected by industry; selected items are returned with the result (first 8 sha chars) | `stepx/knowledge/` |
+| PC console | Zero dependencies, zero build; forms are driven by ability `inputSchema` (new abilities need no frontend change); charts are chosen from result shape | [`stepx/console/index.html`](stepx/console/index.html) |
+| Native Android client | Overview / Analysis / Settings tabs; datasets, analysis chat, reports and follow-ups live in "Analysis"; no WebView (guarded by CI static criteria) | `android/app/src/main/java/zcx/datainsight/` |
+| PDF report | Generated by client `PdfDocument`; layout measurement lives in the pure layer; above 200 pages the user is guided to Markdown / Word | [`android/app/src/main/java/zcx/datainsight/platform/ReportPdfWriter.kt`](android/app/src/main/java/zcx/datainsight/platform/ReportPdfWriter.kt) |
+| Multi-format import/export | Android parses PDF / DOC / XLSX / XLSM / PPT / PPTX / TXT / CSV / TSV / JSON / ODS / HTML / Markdown and pasted text; table-only, prose-only and mixed materials enter the same report chain. Export Markdown / HTML / Word / Excel / CSV / TSV / JSON / PDF files; only filenames are returned, never absolute paths | [`LocalMaterialImport.kt`](android/app/src/main/java/zcx/datainsight/platform/dataset/LocalMaterialImport.kt), [`stepx/abilities/insight_export_file.js`](stepx/abilities/insight_export_file.js) |
+| Loopback auth & audit | Default `sign`: `/search`, `/sessions`, `/exec` require Bearer + `X-Ts`/`X-Nonce`/`X-Sig` (HMAC-SHA256, ±60s window, single-use nonce); POST endpoints validate Host/Origin/Content-Type (DNS rebinding/CSRF); rejected requests are audited without bodies; `stepx/abilities/insight_import_file.js` only reads `inbox/` under cwd and rejects credential/key/audit files | [`stepx/lib/host-security.js`](stepx/lib/host-security.js), [`stepx/server.js`](stepx/server.js) |
+| Diagnostics bundle | Seven-item whitelist, redacted before writing, keeps at most 10, receipt reports redaction count | [`stepx/lib/diagnostics.js`](stepx/lib/diagnostics.js) |
+| Emulator replica & regression | PC AVD (PZ261A-API36) replaces routine real-device regression; `-emu.apk` is not for distribution | [`android/emulator/README.md`](android/emulator/README.md) |
 
 ### Known Limitations
 
 | Limitation | Meaning / how to verify |
 |---|---|
-| Rule stand-in is not a model | The report body states "local rule stand-in (no model inference)"; implementation in [`stepx/lib/agent-runtime.js`](stepx/lib/agent-runtime.js) |
-| Model path is off by default | `STEPX_MODEL_BACKEND` defaults to `off`; the `modelBackend` section of `GET /health` shows the active channel |
-| Anomaly scan needs enough monthly points | Requires ≥4 monthly points and a monthly median of ≥20 rows; otherwise the whole scan is skipped and written to `warnings`; at most 12 findings, not exhaustive |
-| Months only accept 1900–2099 with a year | `1月` or `01/02` is not recognized; under-reporting is preferred to wrong values |
-| Pure-numeric year columns are inferred as numeric | Years cannot be dimensions; write cells as `1882年` |
-| Deletion is irreversible | Deletion is immediate and files disappear from disk; receipts only report `removedKind` / `fileRemoved` |
-| `-emu.apk` cannot be distributed or installed on a device | Emulator is a daily regression stand-in; ABI / GPU / Doze / OEM behavior cannot be replicated |
-| PC console has no auth by default | Dev flow unchanged; set `STEPX_HOST_TOKEN=sign` on shared machines |
-| `android/di-gate.cmd` hardcodes local toolchain paths | The top three lines (GRADLE / JAVA_HOME / ANDROID_HOME) point to local absolute paths; change them on a new machine |
-| Agent profile is empty when the real MCP plugin is reachable | The host does not fill plugin profiles; registered in the divergence list of `stepx/test/capability-audit.js` |
+| Rule stand-in is not a model | The executor and process notes such as "whether a model ran" move into the collapsed area and never mix into the report body; deterministic numbers still come from the local fact ledger |
+| Model path is off by default | `STEPX_MODEL_BACKEND` defaults to `off`; the `modelBackend` section of `GET /health` shows the active channel; the report header "executor" line is verifiable |
+| Anomaly scan needs enough monthly points | Requires ≥4 monthly points and median ≥20 rows per month; otherwise it is **skipped entirely** and recorded in `warnings`; at most 12 findings, not exhaustive |
+| Months must be 1900–2099 with a year | `1月` / `01/02` are not recognized; better to miss than to give a wrong value |
+| Pure-numeric year columns are inferred as numeric | Years cannot be used as dimensions; write cells as `1882年` |
+| Deletion is irreversible | Deletion is immediate; files disappear from disk; no recycle bin; receipts only report `removedKind` / `fileRemoved` |
+| `-emu.apk` cannot be distributed or installed on a real device | The emulator is a routine regression stand-in; ABI / GPU / Doze / OEM behavior cannot be replicated; the device guard accepts only real devices by default |
+| PC console requires a host token by default | Default is `sign`; for local development set `STEPX_HOST_TOKEN_VALUE` and enter the same token in the console (session-only), or explicitly `STEPX_HOST_TOKEN=off` |
+| Agent profiles are empty when the real MCP is reachable | The host does not invent plugin profiles; tracked in the `stepx/test/capability-audit.js` divergence list for the plugin repository |
 
 ## Installation & Usage
 
@@ -98,144 +97,159 @@ Explicit non-goals:
 | Item | Requirement | Source |
 |---|---|---|
 | Platform | Windows 10/11 (development and CI runner are both Windows) | `.gitea/workflows/gates.yml` |
-| Node.js | 22+; prefers `node` on PATH | [`stepx/lib/build.mjs`](stepx/lib/build.mjs), [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
-| Android toolchain | JDK 17 + Android SDK + Gradle 9.8.1 (only for packaging / device acceptance) | [`android/build-apk.ps1`](android/build-apk.ps1), [`android/app/build.gradle`](android/app/build.gradle) |
-| Device | An `adb`-reachable Android device (minSdk 26); use the AVD when no phone is available | [`android/di-gate.cmd`](android/di-gate.cmd), [`android/emulator/README.md`](android/emulator/README.md) |
-| Upstream pin | Packaging requires `DI_STR_AGENT_DIR` to point at a clean str-agent copy whose sha matches [`android/upstream-pin.json`](android/upstream-pin.json) | [`android/build-apk.ps1`](android/build-apk.ps1) |
-| Network | The product does not initiate outbound calls; `stepx/` needs no `npm install`; the only third-party tool `esbuild` comes from `web/node_modules` | [`stepx/lib/build.mjs`](stepx/lib/build.mjs) |
-| VCS | Git; remote is a self-hosted intranet Gitea | Repository config |
+| Node.js | 22+; prefer `node` on PATH | [`stepx/lib/build.mjs`](stepx/lib/build.mjs), [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
+| Android toolchain | JDK 17 + Android SDK + Gradle 9.8.1 (only for packaging / real-device acceptance) | [`android/build-apk.ps1`](android/build-apk.ps1), [`android/app/build.gradle`](android/app/build.gradle) |
+| Device | An `adb`-reachable Android device (minSdk 26); use the AVD for routine regression when no phone is available | [`android/di-gate.cmd`](android/di-gate.cmd), [`android/emulator/README.md`](android/emulator/README.md) |
+| Upstream pin | Packaging requires `DI_STR_AGENT_DIR` pointing to a clean str-agent copy whose HEAD matches the sha in [`android/upstream-pin.json`](android/upstream-pin.json) | [`android/build-apk.ps1`](android/build-apk.ps1) |
+| Network | The product does not initiate outbound calls at runtime; `stepx/` needs no `npm install`; the only third-party tool `esbuild` comes from `web/node_modules` | [`stepx/lib/build.mjs`](stepx/lib/build.mjs) |
+| Version control | Git; remote is self-hosted intranet Gitea | Repository config |
 
-### Run the PC console from scratch
+### Start the PC Console from Scratch
 
 ```powershell
-# Windows PowerShell, repository root
-# 1) Start the host service (listens on 127.0.0.1:7788 by default; override with STEPX_PORT)
+# Windows PowerShell, repo root
+# 1) Start the host service (127.0.0.1:7788 by default; STEPX_PORT changes the port)
+#    Loopback auth defaults to sign; set a token for the console (or explicitly STEPX_HOST_TOKEN=off for local dev only)
+$env:STEPX_HOST_TOKEN_VALUE = "<your-token>"
 node stepx/server.js
 ```
 
-Open `http://127.0.0.1:7788/console/` in a browser. Success: the capability catalog appears; `GET /health` returns `ok` and the capability count matches `/search`.
+Open `http://127.0.0.1:7788/console/` in a browser; the first call prompts for the same token (kept in the current tab only). Success means: the ability catalog appears; `GET /health` returns `ok` and the ability count matches `/search`.
 
-Rebuild the ported library `stepx/lib/insight-lib.cjs` when needed (e.g. after editing `stepx/lib/entry.ts`):
+To rebuild the ported library `stepx/lib/insight-lib.cjs` (e.g. after changing `stepx/lib/entry.ts`):
 
 ```powershell
-# Windows PowerShell, repository root; esbuild comes from web/node_modules
+# Windows PowerShell, repo root; esbuild comes from web/node_modules (run npm install in web if missing)
 cd stepx\lib
 node build.mjs
 cd ..\..
 ```
 
-Restart the mock server after rebuilding (the bundle is require-cached).
+Restart the mock server after rebuilding (the bundle is cached by `require`).
 
-### Android packaging and installation
+### Android Packaging and Installation
 
 ```powershell
-# Windows PowerShell, repository root
-# 1) Pin upstream: must match android/upstream-pin.json sha with a clean tree, otherwise packaging refuses to run
+# Windows PowerShell, repo root
+# 1) Pin upstream: HEAD must match android/upstream-pin.json and the worktree must be clean, or packaging refuses to run
 $env:DI_STR_AGENT_DIR = "android\build\upstream-pin-context-v4"
 powershell -NoProfile -ExecutionPolicy Bypass -File android\build-apk.ps1
 
-# 2) Install on a device (versionName from android/app/build.gradle; APK lands in the repo root)
+# 2) Install on a real device (versionName is read from android/app/build.gradle; DataInsight-<versionName>.apk lands in repo root)
 adb -s <SERIAL> install -r DataInsight-<versionName>.apk
 ```
 
-The packaging script runs "bundled assets in place → clean assembleRelease (non-debuggable) → write to repo root → clean-package audit (including debuggable/signature/certificate hardening) → sidecar → SBOM → SLSA provenance"; distribution is forbidden if any step fails. APKs, sidecars and provenance are never committed (`.gitignore`).
+The packaging script runs "stage payload assets → clean assembleRelease (non-debuggable) → copy to repo root → clean APK audit (signing/debuggable/certificate hardening) → sidecar → SBOM → SLSA provenance"; any failure forbids distribution. APK, sidecar and provenance are not tracked (`.gitignore`).
 
-### Emulator regression without a phone
+### Emulator Regression without a Phone
 
 ```powershell
-# Windows PowerShell, repository root
-node android/emulator/run-check.mjs --build   # build -emu, verify identity, install, push fixtures, full regression
-node android/emulator/run-check.mjs           # run regression with the existing -emu package
-node android/emulator/launch-emulator.mjs     # start only the AVD (--window shows the UI)
+# Windows PowerShell, repo root
+node android/emulator/run-check.mjs --build   # build -emu APK, then target identity → install → push fixtures → full regression
+node android/emulator/run-check.mjs           # run regression with the existing -emu APK
+node android/emulator/launch-emulator.mjs     # start the AVD only (--window to show the UI)
 ```
 
-The emulator replaces daily regression coverage, not production ABI (arm64) or OEM behavior: `-emu.apk` cannot be distributed or installed on a real device.
+The emulator replaces routine regression coverage, not production ABI (arm64) or OEM behavior: `-emu.apk` cannot be distributed or installed on a real device.
 
-**Hard constraints**: before packaging, `DI_STR_AGENT_DIR` must point at a clean copy matching the pin (missing pin / sha mismatch / dirty tree all abort); the top three toolchain lines in `android\di-gate.cmd` are machine-specific and must be edited on a new machine.
+**Hard requirements**: before packaging, set `DI_STR_AGENT_DIR` to a clean copy matching the pin (missing pin / sha mismatch / dirty tree all refuse to run); the toolchain root is given by `ANDROID_TOOLCHAIN` (default `$HOME/toolchain`); Gradle defaults to 9.8.1 and can be overridden with `GRADLE_BAT`.
 
 ## Configuration
 
-### Data locations
+### Data Locations
 
-| Location | Contents | Safe to delete |
+| Location | Contents | Can delete? |
 |---|---|---|
-| `stepx/.data/datasets/` | PC-side datasets (one `<datasetId>.json` per dataset, plaintext user tables); gitignored | Deletable, but local datasets are lost |
-| `stepx/.data/outbox/` | Default export directory (cleanup only touches the `di-` prefix: older than 24h or beyond the latest 40) | Safe to clean |
-| Other `stepx/.data/` | Runtime artifacts (audit / diagnostics) | Safe to clean; recreated |
-| `files/studio/` (Android app-private) | Studio session state (`config.json` / `session.json`, atomic 0600 writes) | Requires re-login after deletion |
-| `files/datasets/` (Android app-private) | Device-side dataset authority (`DatasetSandbox`) | Deletable, but datasets are lost |
+| `stepx/.data/datasets/` | PC-side dataset persistence (one `<datasetId>.json` per dataset, plain-text user table); gitignored | Yes, but local datasets are lost |
+| `stepx/.data/outbox/` | Default export directory (cleanup only touches `di-` prefix: older than 24h or beyond the latest 40) | Cleanable |
+| Rest of `stepx/.data/` | Runtime artifacts (audit / diagnostics bundles, etc.) | Cleanable; recreated by the program |
+| `files/studio/` (Android app-private) | Studio session state (`config.json` / `session.json`, 0600 atomic writes) | Deleting requires logging in again |
+| `files/datasets/` (Android app-private) | Device-side dataset authority (`DatasetSandbox`) | Yes, but datasets are lost |
+| `files/reports/` (Android app-private) | Report archive (one JSON per report, schema `dih-file/1`; legacy `report.history` prefs are read-only migration source) | Yes, but report history is lost |
+| `inbox/` (under PC working directory) | The only allowed directory for `insight_import_file`; gitignored | Cleanable; no longer needed after import |
 
-### Environment variables
+### Environment Variables
 
-| Variable | Value / default | Purpose | Source |
+| Variable | Values / default | Purpose | Source |
 |---|---|---|---|
-| `STEPX_PORT` | `7788` | Host service port; invalid values fall back to default | [`stepx/server.js`](stepx/server.js) |
-| `DATAINSIGHT_DATA_DIR` | `stepx/.data/datasets` | PC-side dataset location (Android ignores it) | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
-| `DATAINSIGHT_MAX_DATASETS` | `20` | Local dataset cap; least-recently-used is evicted | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
-| `DATAINSIGHT_PERSIST` | `0` = pure in-memory | Temporary scenarios where plaintext must not leave memory | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
-| `DATAINSIGHT_OUTBOX_DIR` | `stepx/.data/outbox` | Export directory | [`stepx/abilities/insight_export_file.js`](stepx/abilities/insight_export_file.js) |
-| `DATAINSIGHT_KNOWLEDGE_DIR` | none | User-supplied knowledge packs overriding factory ones of the same name | [`stepx/lib/knowledge-pack.js`](stepx/lib/knowledge-pack.js) |
-| `STEPX_HOST_TOKEN` | `off`; `sign` = enable loopback auth | Stop-the-bleeding on shared machines | [`stepx/lib/host-security.js`](stepx/lib/host-security.js) |
-| `STEPX_MODEL_BACKEND` | `off`; `studio` = Studio model backend | Enable model-driven reports (login required) | `stepx/lib/model-studio.js` |
-| `STR_AGENT_MCP_TOKEN` | none | Token for wiring the real plugin through `mcp` (manifest `tokenEnv`) | `stepx/contract/sample-plugin-manifest.str-agent-mcp.json` |
-| `NODE_DIR` | CI fallback only | Fallback when `node` is not on PATH; both missing = red | `.gitea/workflows/gates.yml` |
-| `DI_REAL_MODEL` | `1` runs the real-model profile | Local real-model evidence (CI never goes online) | [`stepx/test/gates.js`](stepx/test/gates.js) |
-| `STEPX_REAL_MODEL_*` | none | Real-model credentials, read from environment only | `stepx/test/real-model-check.js` |
-| `DI_STR_AGENT_DIR` | none | Upstream pin copy path for packaging / device rounds | [`android/build-apk.ps1`](android/build-apk.ps1) |
+| `STEPX_PORT` | Default `7788` | Host service port; invalid values fall back to default | [`stepx/server.js`](stepx/server.js) |
+| `DATAINSIGHT_DATA_DIR` | Default `stepx/.data/datasets` | PC-side dataset persistence location (not read by Android) | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
+| `DATAINSIGHT_MAX_DATASETS` | Default `20` | Local dataset cap; oldest unused datasets are evicted | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
+| `DATAINSIGHT_PERSIST` | `0` = in-memory only | Temporary scenario where plaintext never touches disk | [`stepx/lib/datasets.js`](stepx/lib/datasets.js) |
+| `DATAINSIGHT_OUTBOX_DIR` | Default `stepx/.data/outbox` | Export file directory | [`stepx/abilities/insight_export_file.js`](stepx/abilities/insight_export_file.js) |
+| `DATAINSIGHT_KNOWLEDGE_DIR` | No default | User-provided knowledge pack directory, overrides same-named built-in packs | [`stepx/lib/knowledge-pack.js`](stepx/lib/knowledge-pack.js) |
+| `STEPX_HOST_TOKEN` | Default `sign` (invalid values also `sign`); `off` = opt-out | Loopback auth mode; `token` / `sign` available | [`stepx/lib/host-security.js`](stepx/lib/host-security.js) |
+| `STEPX_HOST_TOKEN_VALUE` | No default (if unset, a random token is minted at startup and only its mask is printed) | Token for `token`/`sign` modes; console and callers must use the same value | [`stepx/server.js`](stepx/server.js) |
+| `STEPX_MODEL_BACKEND` | Default `off`; `studio` = Studio model backend | Enable model-driven reports (requires login) | `stepx/lib/model-studio.js` |
+| `STR_AGENT_MCP_TOKEN` | No default | Token when wiring the real plugin via `mcp` (manifest `tokenEnv`) | `stepx/contract/sample-plugin-manifest.str-agent-mcp.json` |
+| `NODE_DIR` | CI fallback only | Fallback when `node` is not on the runner PATH; both missing is red | `.gitea/workflows/gates.yml` |
+| `DI_GITEA_HOST` | Default `YOUR_GITEA_HOST` | Gitea host for CI clone and pin fetch; change via repo variables | `.gitea/workflows/gates.yml` |
+| `DI_GITEA_HTTP_PORT` | Default `8888` | Gitea HTTP port | `.gitea/workflows/gates.yml` |
+| `DI_GITEA_SSH_PORT` | Default `222` | Gitea SSH port (pin repository fetch) | `.gitea/workflows/gates.yml` |
+| `DI_REAL_MODEL` | `1` to run the real-model gate | Local real-model evidence (CI never goes online) | [`stepx/test/gates.js`](stepx/test/gates.js) |
+| `STEPX_REAL_MODEL_*` | No default | Real-model gate credentials, read from environment only | `stepx/test/real-model-check.js` |
+| `DI_STR_AGENT_DIR` | No default | Upstream pin copy path for packaging / device rounds | [`android/build-apk.ps1`](android/build-apk.ps1) |
 
-Defaults live in code; the table lists common switches, not everything.
+Defaults are defined by code; this table lists common switches, not everything.
 
-### Auth and sensitive items
+### Authentication and Sensitive Items
 
-- Loopback auth: with `STEPX_HOST_TOKEN=sign`, `/search` and `/exec` require a Bearer token plus `X-Ts` / `X-Nonce` / `X-Sig` (signed string `ts\nnonce\nrawBody`, HMAC-SHA256, ±60s replay window, single-use nonce); `/health` and `/console/` stay open. Rejected requests are audited (`{ts,method,ok,code,ms,peer}`) without request bodies.
-- Cleartext: the Android app removes global `usesCleartextTraffic`; only [`network_security_config.xml`](android/app/src/main/res/xml/network_security_config.xml) allows `127.0.0.1` / `localhost`.
-- Session state: Studio sessions live only in app-private `files/studio/`; cookies never reach UI / error strings / audit / diagnostics / logcat.
-- Signing secrets: `android/release-keystore.properties` and `release.keystore` are gitignored local release materials required for packaging (from 2026-12-25 `build-apk.ps1` only builds release and verifies the certificate during audit); only the debug keystore (AOSP public convention, local/QA only) is committed.
+- Loopback auth: **default `sign`** (only explicit `STEPX_HOST_TOKEN=off` disables it); `/search`, `/sessions`, `/exec` need Bearer + `X-Ts` / `X-Nonce` / `X-Sig` (signed string `ts\nnonce\nrawBody`, HMAC-SHA256, ±60s replay window, single-use nonce); `/health` and `/console/` stay open. POST endpoints also require a loopback Host, same-origin Origin when present, and `Content-Type: application/json` (DNS rebinding / CSRF). Rejected requests are audited (`{ts,method,ok,code,ms,peer}`) without request bodies.
+- File import: `insight_import_file` accepts only relative paths under `inbox/` in cwd, and rejects sensitive items such as `host-token`, `*.keystore`, `*.jks`/`*.p12`, sensitive `*.properties` and `audit-*` files.
+- Web reference implementation: the API key lives only in the current tab's sessionStorage (cleared when the page closes), never in localStorage; a legacy localStorage key is migrated and removed on first read.
+- Cleartext: the Android client removed global `usesCleartextTraffic`; only [`network_security_config.xml`](android/app/src/main/res/xml/network_security_config.xml) allows `127.0.0.1` / `localhost`.
+- Session state: Studio sessions live only in app-private `files/studio/`; cookies never enter UI / error messages / audit / diagnostics / logcat.
+- Signing material: `android/release-keystore.properties` and `release.keystore` are gitignored local release material; packaging requires them (since 2026-12-25 `build-apk.ps1` builds release only, signs with them and audits the certificate); only the debug keystore (AOSP public convention, local/QA only) is tracked.
 
 ## Usage Examples
 
-**Example 1: "import → overview" in the console**
+**Example 1: Complete an "import → overview" in the console**
 
 ```powershell
-# Windows PowerShell, repository root
+# Windows PowerShell, repo root
+$env:STEPX_HOST_TOKEN_VALUE = "<your-token>"   # or STEPX_HOST_TOKEN=off for local dev
 node stepx/server.js
-# Open http://127.0.0.1:7788/console/
+# Open http://127.0.0.1:7788/console/ and enter the same token on first call
 # 1) Choose insight_import_table; the form is generated from inputSchema; paste table text and execute
-#    Expected: a datasetId (content sha256; re-importing the same table returns the same id)
-# 2) Choose insight_summarize_dataset with that datasetId
-#    Expected: rows / columns / valid rows / density + per-column profiles
+#    Expect: returns datasetId (content sha256; re-importing the same table returns the same id)
+# 2) Choose insight_summarize_dataset, fill in the datasetId from step 1 and execute
+#    Expect: rows / columns / valid rows / density + per-column profile
 ```
 
-The "example" button next to the form fills a small sample; monthly abilities provide monthly samples (trend / anomaly scan need ≥4 months and ≥20 rows per month).
+The "example" button next to forms fills a small sample; monthly abilities also provide monthly samples (trend / anomaly scan need ≥4 months and ≥20 rows per month to be trustworthy).
 
-**Example 2: run the one-command gate before committing**
+**Example 2: Run one-command gates before committing**
 
 ```bash
-# Git Bash, repository root
+# Git Bash, repo root
 node stepx/test/gates.js
 ```
 
-Expected: the last line prints `== result: N/N passed, 0 not counted ==` and exit code 0. For cross-repository checks append `--plugin <str-agent repo path> --plugin-bin <dist bin>` (skipped by default; skips must be visible in the summary).
+Expect the last line `== 结果：N/N 通过，0 道不作数 ==` and exit code 0. For cross-repository checks append `--plugin <str-agent repo> --plugin-bin <release bin>` (skipped by default; skipped items must be visible in the summary).
 
-**Example 3: package, install and run the local six-step gate**
+**Example 3: Package, install, and run the local six-step gate**
 
 ```powershell
-# Windows PowerShell, repository root
+# Windows PowerShell, repo root
 $env:DI_STR_AGENT_DIR = "android\build\upstream-pin-context-v4"
 powershell -NoProfile -ExecutionPolicy Bypass -File android\build-apk.ps1
 adb -s <SERIAL> install -r DataInsight-<versionName>.apk
 android\di-gate.cmd <SERIAL>
 ```
 
-Six steps: load & parse → doc criteria → detekt/lint → JVM unit tests → `assembleDebug` → device regression. Step numbers and counts are read live from `node android/judgment-registry.mjs --list`.
+Six steps: parse check → doc criteria → detekt/lint → JVM unit tests → `assembleDebug` → real-device regression. Step numbers and judgment counts are read live via `node android/judgment-registry.mjs --list`.
 
-**Example 4: start with loopback auth enabled**
+**Example 4: Loopback auth (default sign) and local dev opt-out**
 
 ```powershell
-# Windows PowerShell, repository root
-$env:STEPX_HOST_TOKEN = "sign"
+# Windows PowerShell, repo root: sign is the default; set a token and enter it in the console
+$env:STEPX_HOST_TOKEN_VALUE = "<your-token>"
 node stepx/server.js
-# Verify: POST /search without a token is rejected; GET /health and /console/ still work
+# Verify: unsigned POST /search is rejected; signed requests pass; GET /health and /console/ remain available
+
+# For local development/debugging only, explicitly opt out:
+$env:STEPX_HOST_TOKEN = "off"
+node stepx/server.js
 ```
 
 ## Repository Layout
@@ -243,80 +257,82 @@ node stepx/server.js
 ```text
 DataInsight/
 ├── DataInsight.capability.json   # Production plugin registration authority (includes.plugins slot)
-├── stepx/                        # Host engine (PC side, zero third-party deps)
+├── inbox/                        # Local table import inbox (insight_import_file only; gitignored)
+├── stepx/                        # Host engine (PC side, zero third-party dependencies)
 │   ├── contract/                 # Host↔plugin contract schema and validator
 │   ├── host/                     # Plugin registry/dispatch runtime and manifest catalog
-│   ├── abilities/                # insight_* abilities, _str_agent_dev rule stand-in, protocol fixtures
-│   ├── lib/                      # Pure logic (datasets, auth, diagnostics, export, agent runtime)
+│   ├── abilities/                # insight_* product abilities, _str_agent_dev rule stand-in, protocol fixtures
+│   ├── lib/                      # Pure logic libraries (datasets, auth, diagnostics, export, agent runtime, ...)
 │   ├── prompts/                  # Versioned prompt assets (.prompty)
 │   ├── knowledge/                # Domain knowledge packs (one .md per industry)
 │   ├── console/                  # Zero-dependency console frontend (declaration-driven forms)
 │   ├── server.js                 # HTTP entry (/search /exec /exec/stream /sessions /diagnostics /health)
 │   └── test/                     # Contract gates (aggregated by gates.js)
 ├── android/                      # Native Android client and device toolchain
-│   ├── app/                      # Gradle app module (platform/ contract layer + ui/ + tests)
-│   ├── emulator/                 # PC-side AVD replica and full regression
+│   ├── app/                      # Gradle app module (platform/ contract layer + ui/ UI layer + tests)
+│   ├── emulator/                 # PC AVD replica and full regression
 │   ├── benchmark/                # macrobenchmark module
-│   ├── config/                   # detekt config (maxIssues 0; platform/ + ui/screens + ui root files)
+│   ├── config/                   # detekt config (maxIssues 0; platform/ + ui/screens + presentation/ + cap/ + root orchestration files)
 │   ├── gradle/                   # Version catalog and str-agent output init script
-│   ├── di-gate.cmd               # Local six-step gate (pre-commit)
+│   ├── di-gate.cmd               # Local six-step gate (before commit)
 │   └── build-apk.ps1             # Packaging script (clean assembleRelease + audit/hardening/SBOM/provenance)
-├── web/                          # Frozen web reference implementation and statistics source (build-config exception in docs/ARCHITECTURE.md §2)
-├── docs/                         # Eight day-to-day documents (INDEX / ARCHITECTURE / DECISIONS / OPERATIONS / USAGE / TESTING / CONTRIBUTING / TROUBLESHOOTING)
-├── records/                      # Append-only records and archive (never rewritten; path base in records/INDEX.md)
-├── memory/                       # Long-term memory (memory/M3-conventions.md is the authority for conventions)
-└── .gitea/workflows/gates.yml    # Gitea Actions CI
+├── web/                          # Web reference implementation and statistics source of truth (unfrozen 2026-12-25 under C-007)
+├── docs/                         # 10 daily documents (INDEX / ARCHITECTURE / DECISIONS / OPERATIONS / USAGE / TESTING / CONTRIBUTING / TROUBLESHOOTING / THIRD-PARTY / MIGRATION archive)
+├── records/                      # Append-only records and archive (path base in records/INDEX.md)
+├── memory/                       # Long-term memory (conventions authority memory/M3-conventions.md)
+└── .gitea/workflows/gates.yml    # Gitea Actions CI workflow
 ```
 
-Dependency-direction guard: `stepx/` may only reference pure functions from `web/src/shared/lib`; `web/` business/statistics code is not modified (build-config exception in docs/ARCHITECTURE.md §2).
+Dependency direction guard: `stepx/` may only reference pure functions in `web/src/shared/lib` in one direction; `web/` is governed by C-007 (unfrozen 2026-12-25; statistics semantics/pure function contracts must stay compatible and Web tests/build gates must pass).
 
 ## Testing
 
-| Layer | Command | Description |
+| Layer | Command | Notes |
 |---|---|---|
-| Contract gate (self-contained) | `node stepx/test/gates.js` | Seventeen gates, offline, zero dependencies; last line `== result: N/N passed ==` read live |
-| Cross-repo / real model | `node stepx/test/gates.js --plugin <path> --plugin-bin <bin>`; rerun with `DI_REAL_MODEL=1` | Needs the plugin repo and real credentials; skipped in CI by default, skips visible |
-| Android structural probe | `node android/ci-probe.mjs` | SDK-free structure/contract probe (project shape / version pinning / no WebView / device-criteria wiring), with mutation self-proof |
-| Doc criteria | `node android/doc-criteria.mjs` (`--selftest` for discriminating power) | TOC⇄H2, relative link reachability, table column counts, metadata fields |
-| Line-ending probe | `node android/crlf-probe.mjs` | Re-runs gates in a CRLF working tree to prevent "green locally, red in CI" |
-| Local six-step gate | `android\di-gate.cmd <SERIAL>` | Parse → docs → detekt/lint → JVM tests → build → device regression |
-| Emulator regression | `node android/emulator/run-check.mjs` | x86_64 stand-in regression; `-emu.apk` never distributed |
-| Package audit | Built into `android/build-apk.ps1`; standalone `node android/audit-apk.mjs <apk>` | Required/forbidden assets; ABI surface vs `abiFilters` |
-| `web/` own gates | `cd web && npm test` | Baseline for the Web reference implementation (runs `node tests/run.mjs` since 2026-12-25, Windows-capable); unfrozen per C-007 on 2026-12-25, changes also require `tsc --noEmit` and `node scripts/build.mjs --client` |
+| Contract gates (self-contained) | `node stepx/test/gates.js` | Eighteen gates, offline, zero dependencies; last line `== 结果：N/N 通过 ==` is read live |
+| Cross-repo / real model | `node stepx/test/gates.js --plugin <path> --plugin-bin <bin>`; `DI_REAL_MODEL=1` | Needs plugin repo and real credentials; skipped by default in CI, skips must be visible |
+| Android static probe | `node android/ci-probe.mjs` | Zero-SDK structure/contract probe (project shape / version pins / no WebView / device judgment wiring, etc.) with mutation self-proof |
+| Doc criteria | `node android/doc-criteria.mjs` (`--selftest` for discriminative power) | Catalog⇄H2 headings, relative links, table column counts, metadata fields |
+| Line-ending probe | `node android/crlf-probe.mjs` | Re-run gates in a whole-tree CRLF worktree, preventing "green locally, red in CI" |
+| Local six-step gate | `android\di-gate.cmd <SERIAL>` | Parse → docs → detekt/lint → JVM unit tests → build → real-device regression |
+| Emulator regression | `node android/emulator/run-check.mjs` | x86_64 stand-in regression; `-emu.apk` is not for distribution |
+| APK audit | Built into `android/build-apk.ps1`; standalone `node android/audit-apk.mjs <apk>` | Required assets / forbidden materials / ABI set matches `abiFilters` |
+| `web/` own gates | `cd web && npm test` | Web reference implementation baseline (since 2026-12-25 use `node tests/run.mjs`, Windows-friendly); unfrozen under C-007; changes must run this with `tsc --noEmit` and `node scripts/build.mjs --client` |
 
 ### CI
 
-CI is defined in `.gitea/workflows/gates.yml` on a self-hosted `runs-on: windows` runner; it never calls GitHub:
+CI lives in `.gitea/workflows/gates.yml`; Gitea Actions uses a self-hosted `runs-on: windows` runner and does not connect to GitHub:
 
-- `gates`: on push (master / main) and PR, runs the Android structural probe (`android/ci-probe.mjs --no-mutations`) + contract gates (`node stepx/test/gates.js`); the two cross-repo items are skipped when variables are unset.
-- `android-build`: on push / PR / manual, fetches the str-agent base, rebuilds the v4 pin offline, compiles Kotlin, runs JVM tests against freshly generated XML only, checks full tool-surface drift and real stdio MCP E2E; failures or zero results are red.
-- `mutations`: manual or scheduled, 10-way parallel mutation self-proof + union gate.
-- `eval-baseline`: manual or scheduled, pulls the pinned branch and runs evaluation baseline tests.
+- `gates` job: triggered on push (master / main) and PR; runs the Android static probe (`android/ci-probe.mjs --no-mutations`) + contract gates (`node stepx/test/gates.js`); the two cross-repo checks skip when variables are unset.
+- `web` job: triggered on push / PR / manual; runs Web dependency self-heal, type check, full tests, build (CSP and dev-flag gates) and supply-chain SBOM/vulnerability baselines.
+- `android-build` job: triggered on push / PR / manual; fetches str-agent base, rebuilds the v4 pin offline, compiles Kotlin, runs JVM unit tests (reads only this round's new XML) and full tool-surface drift + real stdio MCP E2E; failures or zero results are red.
+- `mutations` job: manual or scheduled; 10 parallel mutation shards + union gate.
+- `eval-baseline` job: manual or scheduled; fetches the pin branch and runs evaluation baseline tests.
 
-The intranet Gitea has no stable badge endpoint, so no CI badge is shown; CI conclusions come from workflow runs.
+Intranet Gitea has no stable badge endpoint, so this page has no CI badge; CI conclusions follow workflow results.
 
-### Passing criteria
+### Pass Criteria
 
-The contract gate has three exit states: **0** = all passed; **1** = at least one genuine red (wins); **2** = no genuine red but some gates could not collect evidence ("not counted", neither passing nor a product defect). Both 2 and 1 are non-zero.
+Contract gates use a three-state exit code: **0** = all pass; **1** = at least one real red (red wins); **2** = no real red but a gate failed to collect evidence ("not counted", neither pass nor product defect). 2 is non-zero like 1.
 
-**"All gates green" does not mean "the whole delivery surface is verified"** — this sentence must accompany any external statement. The local `gates.js` default does not cover: device / production ABI (`android\di-gate.cmd <SERIAL>`), emulator regression (`run-check.mjs`), Gradle build / detekt / JVM tests, cross-repo contract drift and real-plugin end-to-end, real-model end-to-end (`DI_REAL_MODEL=1`), package audit (`build-apk.ps1`), Web change gates (required when changing `web/`), browser contrast checks (`node stepx/test/browser-check.js`, local browser needed), and README conventions (`android/doc-criteria.mjs`). CI `android-build` covers Gradle/JVM, cross-repo drift and real-plugin E2E; device and real-model evidence remain separate.
+**"All gates green" is not "the delivery surface is fully verified"** — external statements must include this sentence. Local `gates.js` by default does not cover: real-device / production ABI behavior (`android\di-gate.cmd <SERIAL>`), emulator regression (`run-check.mjs`), Gradle build / detekt / JVM unit tests, cross-repo contract drift and real plugin E2E, real-model E2E (`DI_REAL_MODEL=1`), APK audit (`build-apk.ps1`), `web/` change regression (required when changing), live browser frame contrast (`node stepx/test/browser-check.js`, needs a local browser), homepage writing conventions (`android/doc-criteria.mjs`). Gradle/JVM, cross-repo drift and real plugin E2E are covered by CI `android-build`; device and real-model evidence still need separate collection.
 
-Three red lines: `web/` changes must preserve statistics/pure-function contract compatibility and pass Web tests/typecheck/build (C-007, unfrozen 2026-12-25); `stepx/` must stay zero-third-party; `DataInsight-*.apk` is never committed.
+Three red lines: `web/` changes must preserve statistics semantics/pure function contracts and pass Web tests/types/build (C-007); `stepx/` has zero third-party dependencies; `DataInsight-*.apk` is never committed.
 
 ## Contributing
 
-1. Before starting, read [`memory/M3-conventions.md`](memory/M3-conventions.md) (single authority for conventions), [`docs/INDEX.md`](docs/INDEX.md) (doc index and how to obtain current values) and [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) (hard-rule index and commit discipline); tasks live only in `records/ROADMAP-2026-11-13.md`.
-2. Use Conventional Commits (`feat / fix / docs / refactor / chore / test / ci`); the body states what changed and why.
-3. Stage with **explicit paths** (no `git add -A` / `git add .`); fix hook failures at the root, never use `--no-verify`.
-4. Pushing is a **separate authorization step** (M3-C-009): run `node stepx/test/gates.js` locally first; after pushing, collect the CI conclusion — "no error" is not "success".
-5. Claiming "verified" requires raw output (command + last line); paraphrase is not accepted. Documentation changes must also run the doc criteria.
-6. Ability `method` names are immutable after release; changes under `stepx/contract/` require reconciliation on both sides (host and plugin); only `android/app/src/main/**`, the root capability declaration or the upstream pin require a rebuild; `stepx/` changes only require re-running the Node gates.
-7. Onboarding order: `docs/INDEX.md` (high-frequency context and how to obtain current values) → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) → [`docs/OPERATIONS.md`](docs/OPERATIONS.md) and `records/ROADMAP-2026-11-13.md`. For troubleshooting start with [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) and the full text it points to.
+1. Before changing anything, read [`memory/M3-conventions.md`](memory/M3-conventions.md) (single authority for engineering conventions), [`docs/INDEX.md`](docs/INDEX.md) (doc index and data-fetch commands) and [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) (hard-constraint numbers and commit discipline); todos live only in `records/ROADMAP-2026-11-13.md`.
+2. Use Conventional Commits (`feat / fix / docs / refactor / chore / test / ci`), with a body explaining "what changed and why".
+3. Stage with **explicit paths** (no `git add -A` / `git add .`); fix hook failures at the root cause; never use `--no-verify`.
+4. Pushing is a **separate authorization step** (M3-C-009): run `node stepx/test/gates.js` locally first, and after pushing wait for the CI conclusion — "no error" is not success.
+5. Claims of "verified" require real output (command + last line), not paraphrase; doc changes must run doc criteria.
+6. Ability `method` names cannot be renamed after release; changing `stepx/contract/` needs both sides (host and plugin) reconciled; re-packaging is required only when changing `android/app/src/main/**`, root capability declarations or the upstream pin; changing `stepx/` only requires rerunning Node gates.
+7. Takeover order: `docs/INDEX.md` (with high-frequency context and fetch commands) → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) → [`docs/OPERATIONS.md`](docs/OPERATIONS.md) and `records/ROADMAP-2026-11-13.md`. For troubleshooting start with [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) and the originals it points to.
 
 ## License
 
-**Apache License 2.0**. Anyone may use, modify and distribute under the license terms (keep copyright and license notices, state changes); the repository-root `LICENSE` carries the full Apache-2.0 text (placed 2026-12-04 under the unified licensing decision).
+**Apache License 2.0**. Anyone may use, modify and distribute it under the license terms (keep copyright and license notices, mark modifications); the repository root `LICENSE` is the full Apache-2.0 text (placed on 2026-12-04 under the unified licensing decision).
 
 - `stepx/` has zero third-party dependencies and ships no third-party source.
-- npm dependencies of the `web/` reference implementation follow their own licenses (see `web/package.json`).
-- Signing and distribution policy: see [`docs/OPERATIONS.md`](docs/OPERATIONS.md); "can build" does not mean "may distribute".
+- `web/` reference implementation npm dependencies follow their own licenses (see `web/package.json`).
+- Release signing and distribution policy live in [`docs/OPERATIONS.md`](docs/OPERATIONS.md); "can package" does not mean "may distribute".

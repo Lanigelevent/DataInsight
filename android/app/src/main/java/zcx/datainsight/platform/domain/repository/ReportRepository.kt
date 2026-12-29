@@ -3,8 +3,8 @@ package zcx.datainsight.platform.domain.repository
 import zcx.datainsight.platform.domain.model.Report
 
 interface ReportRepository {
-    fun list(): List<Report>
-    fun save(report: Report): String
-    fun delete(reportId: String)
-    fun clear()
+    suspend fun list(): List<Report>
+    suspend fun save(report: Report): String
+    suspend fun delete(reportId: String)
+    suspend fun clear()
 }

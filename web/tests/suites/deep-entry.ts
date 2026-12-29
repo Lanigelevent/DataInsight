@@ -12,8 +12,8 @@ import { setReportStyle } from '@/shared/lib/report-styles.ts'
 import { verifyReport } from '@/shared/lib/report-verify.ts'
 
 async function main() {
-const ATT = 'C:/Users/11408/.zcode/workspace/default/attachments/26098215-地下空间三区一段汇总表.xlsx'
-if (!fs.existsSync(ATT)) { say('跳过：原业务 xlsx 夹具（attachments/26098215-*.xlsx）不在交接包内；本套件依赖该文件，无法运行'); process.exit(0) }
+const ATT = process.env.DI_WEB_ATTACHMENT_XLSX || 'tests/fixtures/external/26098215-地下空间三区一段汇总表.xlsx'
+if (!fs.existsSync(ATT)) { say('跳过：外部业务夹具（26098215-*.xlsx）不在仓库内；设置 DI_WEB_ATTACHMENT_XLSX 指向该文件后可运行'); process.exit(0) }
 const FILE = ATT
 const buf = fs.readFileSync(FILE)
 const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer

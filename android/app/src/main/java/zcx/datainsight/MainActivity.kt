@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,23 +19,26 @@ import zcx.datainsight.ui.DataInsightTheme
 
 /** 唯一的 Activity：原生 Compose 界面（不再有 WebView 壳，D3-D-032）。 */
 class MainActivity : ComponentActivity() {
-    private var shareLinkVersion = 0
+    /* G-8（2026-12-29）：分享入参改成 Compose 状态，onNewIntent 只更新它们，不再重设 setContent。 */
+    private val shareLinkState = mutableStateOf<ShareLinkData?>(null)
+    private val shareUriState = mutableStateOf<android.net.Uri?>(null)
+    private val shareTextState = mutableStateOf<String?>(null)
+    private val shareVersionState = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val shareLink = extractShareLink(intent)
-        val shareUri = extractShareUri(intent)
-        val shareText = extractShareText(intent)
+        deliverShare(intent)
         setContent {
             val vm: AppViewModel = viewModel()
             val themeMode by vm.themeMode.collectAsState()
             DataInsightTheme(themeMode = themeMode) {
                 AppRoot(
                     viewModel = vm,
-                    incomingShareLink = shareLink,
-                    incomingShareUri = shareUri,
-                    incomingShareText = shareText,
+                    incomingShareLink = shareLinkState.value,
+                    incomingShareLinkVersion = shareVersionState.intValue,
+                    incomingShareUri = shareUriState.value,
+                    incomingShareText = shareTextState.value,
                 )
             }
         }
@@ -61,25 +66,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // 应用已在运行时收到深链（singleTop 模式）：重新设置内容。
-        val shareLink = extractShareLink(intent)
-        val shareUri = extractShareUri(intent)
-        val shareText = extractShareText(intent)
-        if (shareLink != null || shareUri != null || shareText != null) {
-            if (shareLink != null) shareLinkVersion += 1
-            setContent {
-                val vm: AppViewModel = viewModel()
-                val themeMode by vm.themeMode.collectAsState()
-                DataInsightTheme(themeMode = themeMode) {
-                    AppRoot(
-                        viewModel = vm,
-                        incomingShareLink = shareLink,
-                        incomingShareLinkVersion = shareLinkVersion,
-                        incomingShareUri = shareUri,
-                        incomingShareText = shareText,
-                    )
-                }
-            }
+        /* G-8（2026-12-29）：应用已在运行时收到分享只更新状态（AppRoot 的 LaunchedEffect 按版本号消费），
+         * 不重新 setContent——重设内容会丢掉导航/聊天页状态。 */
+        setIntent(intent)
+        deliverShare(intent)
+    }
+
+    /** 把一次分享 intent 投给界面状态（首启与运行中同一条路）；没有分享载荷就什么都不动。 */
+    private fun deliverShare(intent: Intent?) {
+        val link = extractShareLink(intent)
+        val uri = extractShareUri(intent)
+        val text = extractShareText(intent)
+        if (link != null || uri != null || text != null) {
+            shareLinkState.value = link
+            shareUriState.value = uri
+            shareTextState.value = text
+            shareVersionState.intValue += 1
         }
     }
 

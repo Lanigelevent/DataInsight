@@ -413,6 +413,23 @@ fun shareExportFile(export: ExportFileResult) {
 }
 
 /**
+ * 统一带走前的脱敏（G-4，2026-12-29）：复制 / 分享 / 加密分享与文件导出走同一把尺子
+ * （[ReportSanitizer]：凭据 + PII + 具体密钥值）；秘密值只从本机读取，不落盘。
+ */
+suspend fun sanitizeOutgoing(
+    title: String,
+    markdown: String,
+    source: SanitizedSource = SanitizedSource.REPORT,
+): SanitizedReportDocument = withContext(Dispatchers.IO) {
+    ReportSanitizer.sanitize(
+        title = title,
+        markdown = markdown,
+        secrets = host.exportSecrets(),
+        source = source,
+    )
+}
+
+/**
  * 分享一段文本：**先脱敏、再预览、确认后才交系统面板**（MA-3.2）。
  *
  * 加密分享链接是已经封装好的导引（`datainsight://share...`），不再过预览——
@@ -565,12 +582,15 @@ suspend fun verifyFollowupArchived(sessionId: String?, answer: String): String? 
     if (found) actionSha("$sessionId:$answer") else null
 }
 
-fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: String) {
+/* I-7（2026-12-29）：回执落盘走文件锁 + force，切到 IO 线程；调用方本就是协程，签名改 suspend。 */
+suspend fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: String) {
     try {
-        actionExecutor.complete(
-            start.receipt,
-            ActionEffectEvidence(ActionEffectEvidenceType.MODEL_RESULT_ARCHIVED, archivedDigest),
-        )
+        withContext(Dispatchers.IO) {
+            actionExecutor.complete(
+                start.receipt,
+                ActionEffectEvidence(ActionEffectEvidenceType.MODEL_RESULT_ARCHIVED, archivedDigest),
+            )
+        }
     } catch (e: Exception) {
         val failure = WorkflowErrors.report(
             workflow = "ACTION",
@@ -586,12 +606,13 @@ fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: St
     refreshActionEffects()
 }
 
-fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) {
+/* I-7（2026-12-29）：与 completeModelAction 同批切 IO。 */
+suspend fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) {
     val evidence = ActionEffectEvidence(
         ActionEffectEvidenceType.FAILURE_OBSERVED,
         actionSha("MODEL_CALL_FAILED:${start.receipt.invocationId}:${cause.javaClass.simpleName}"),
     )
-    runCatching { actionExecutor.failNotApplied(start.receipt, evidence) }
+    runCatching { withContext(Dispatchers.IO) { actionExecutor.failNotApplied(start.receipt, evidence) } }
         .onFailure {
             val failure = WorkflowErrors.report(
                 workflow = "ACTION",

@@ -467,15 +467,19 @@ fun readOwnLogcat(): DiagnosticsLocal.LogcatReading {
     val bin = "/system/bin/logcat"
     if (!File(bin).exists()) return DiagnosticsLocal.LogcatReading("", "本机没有 logcat（非 Android 环境）")
     return try {
+        /* G-9（2026-12-29）：stderr 合并进同一管道（不再顺序读两条流赌管道不写满），waitFor 带上限时。 */
         val process = ProcessBuilder(
             bin, "-d", "--pid=${android.os.Process.myPid()}",
             "-t", DiagnosticsBundle.LOGCAT_TAIL_LINES.toString(),
-        ).redirectErrorStream(false).start()
+        ).redirectErrorStream(true).start()
         val text = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val err = process.errorStream.bufferedReader(Charsets.UTF_8).readText()
-        val code = process.waitFor()
+        if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return DiagnosticsLocal.LogcatReading("", "logcat 读不出：等待超时（2 秒）")
+        }
+        val code = process.exitValue()
         if (code != 0 || text.isBlank()) {
-            val reason = err.trim().lineSequence().firstOrNull() ?: "退出码 $code"
+            val reason = text.trim().lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: "退出码 $code"
             DiagnosticsLocal.LogcatReading("", "logcat 读不出：$reason")
         } else {
             DiagnosticsLocal.LogcatReading(text, "")

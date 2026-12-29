@@ -718,7 +718,10 @@ async function main() {
         const elapsed = Date.now() - t0
         assert.ok(/发现超时/.test(message), `HTTP 侧也要报发现超时，实际 ${message}`)
         assert.ok(elapsed < 4000, `HTTP 侧截止未生效，等了 ${elapsed}ms`)
-        await sleep(150) // 让服务端的 close 事件落地后再读计数
+        /* G-11（2026-12-29）：等对端统计到 aborted=1 再读计数（条件轮询，最多 2s），
+         * 不用固定 sleep 赌调度——断言失败只应在"取消真的没发生"时出现。 */
+        const abortDeadline = Date.now() + 2000
+        while (never.stats.aborted !== 1 && Date.now() < abortDeadline) await sleep(10)
         assert.strictEqual(never.stats.byMethod['tools/list'], 1, '请求应真的到达对面端（否则 aborted 是空话）')
         assert.strictEqual(
           never.stats.aborted,

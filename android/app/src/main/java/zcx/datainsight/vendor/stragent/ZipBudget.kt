@@ -3,6 +3,8 @@
 // 来源文件: data/src/main/kotlin/com/stragent/data/ZipBudget.kt
 // 来源文件 sha256: 723441fde7d2bbee4ae071b1d3d1fe60bde29dd0e1ba12fcf8fd2704984a62cf
 // 抄取时刻: 2026-11-08T09:27:50Z
+// 本机改动（2026-12-29，I-8）：单文档解压总上限 256MB → 64MB（现有夹具最大 <6KB 压缩；手机堆扛不住
+// 256MB 展开，超限照旧抛可读 IOException；不改解析逻辑）。
 // 上游搬迁进可嵌入模块后应逐格对账再换回依赖（契约 §7①），换回那批重登 sha。
 package zcx.datainsight.vendor.stragent
 
@@ -55,7 +57,7 @@ internal class ZipBudget(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
     }
 
     companion object {
-        /** 单个文档解压后的总上限：正常报表远小于此值。 */
-        const val DEFAULT_MAX_BYTES: Long = 256L * 1024 * 1024
+        /** 单个文档解压后的总上限：正常报表远小于此值（2026-12-29 I-8：256MB → 64MB）。 */
+        const val DEFAULT_MAX_BYTES: Long = 64L * 1024 * 1024
     }
 }

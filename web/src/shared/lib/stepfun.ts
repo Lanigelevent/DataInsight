@@ -391,16 +391,73 @@ export interface ChatProvider {
 /* ---------- Key 与本机存储 ---------- */
 
 const KEY_STORAGE = 'stepfun.apiKey'
+const KEY_SESSION = `app.${KEY_STORAGE}`
+let memoryKey = ''
 
+function sessionStorageOrNull(): Storage | null {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage ? window.sessionStorage : null
+  } catch {
+    return null
+  }
+}
+
+function readSessionKey(store: Storage): string {
+  try {
+    const raw = store.getItem(KEY_SESSION)
+    if (raw === null) return ''
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === 'string' ? parsed.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+function writeSessionKey(store: Storage, value: string): void {
+  try {
+    store.setItem(KEY_SESSION, JSON.stringify(value))
+  } catch {
+    // 会话存储不可用（隐私模式）：退到本页内存，不落 localStorage
+  }
+}
+
+/**
+ * G-3（2026-12-29）：Key 只放当前标签页的 sessionStorage（关掉页面即清除），
+ * 不再明文写 localStorage；旧版留在 localStorage 的键在首次读取时迁进本会话并立刻抹掉。
+ */
 export function getApiKey(): string {
-  return storage.get<string>(KEY_STORAGE, '')
+  const session = sessionStorageOrNull()
+  if (!session) return memoryKey
+  const current = readSessionKey(session)
+  if (current !== '') return current
+  const legacy = storage.get<string>(KEY_STORAGE, '').trim()
+  if (legacy !== '') {
+    writeSessionKey(session, legacy)
+    memoryKey = legacy
+    storage.remove(KEY_STORAGE)
+    return legacy
+  }
+  return memoryKey
 }
 
 export function setApiKey(key: string): void {
-  storage.set(KEY_STORAGE, key.trim())
+  const value = key.trim()
+  memoryKey = value
+  const session = sessionStorageOrNull()
+  if (session) writeSessionKey(session, value)
+  storage.remove(KEY_STORAGE)
 }
 
 export function clearApiKey(): void {
+  memoryKey = ''
+  const session = sessionStorageOrNull()
+  if (session) {
+    try {
+      session.removeItem(KEY_SESSION)
+    } catch {
+      // ignore
+    }
+  }
   storage.remove(KEY_STORAGE)
 }
 

@@ -6,6 +6,8 @@
 // 本机改动（2026-11-20，S4-A 关差异账 `empty-first.xlsx` 那条）：空工作表不再立刻抛错（改由调用方按引擎口径
 // 选第一张"表头 + ≥1 行"的表），缺工作表部件时如实报"部件缺失"，并新增 parseXlsxBook / pickedOrThrow。
 // 本机改动（2026-11-22，2.3 关差异账 `ragged.xlsx`）：parseSheet 的列宽按最宽行取，不再按表头行裁掉尾部全空列。
+// 本机改动（2026-12-29，I-3 安全加固）：全部 SAX 解析改走 parseXmlHardened（流式拒绝 DOCTYPE/实体声明 +
+// 关闭外部实体解析）；解析入口/字段口径未变。OdfDocxParser 同批走这一处。
 // 来源 sha 只指抄取时的基线；除这处改动与 header/package 行外，其余内容仍与抄取时逐字节一致。
 // 上游搬迁进可嵌入模块后应逐格对账再换回依赖（契约 §7①），换回那批重登 sha。
 package zcx.datainsight.vendor.stragent
@@ -13,6 +15,8 @@ package zcx.datainsight.vendor.stragent
 import com.stragent.core.csv.Csv
 import com.stragent.core.csv.ColumnType
 import com.stragent.core.csv.ParsedTable
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -42,6 +46,56 @@ data class XlsxSheet(val name: String, val table: ParsedTable)
 
 /** 单元格 r="B12" 里的列字母段 */
 private val CELL_REF = Regex("^([A-Z]+)")
+
+/**
+ * 本机改动（2026-12-29，I-3）：vendor 的 SAX 入口统一走这里。
+ * 两层防线：① 流式预扫拒绝 `<!DOCTYPE` / `<!ENTITY`（不依赖平台支持哪些 Xerces 专有 feature，
+ * Android Expat 与 JVM 都生效）；② 显式关闭外部实体（SAX2 标准 feature，设置失败直接抛错，不吞异常）。
+ */
+internal fun parseXmlHardened(input: InputStream, handler: DefaultHandler) {
+    val factory = SAXParserFactory.newInstance()
+    factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+    factory.newSAXParser().parse(DoctypeRejectingStream(input), handler)
+}
+
+/** 流式预扫：忽略 0 字节后按小写 ASCII 流匹配 `<!doctype` / `<!entity`（UTF-8 与 UTF-16 同形）。 */
+internal class DoctypeRejectingStream(private val source: InputStream) : FilterInputStream(source) {
+    private val window = IntArray(16)
+    private var fed = 0
+
+    override fun read(): Int {
+        val value = super.read()
+        if (value >= 0) feed(value)
+        return value
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val count = super.read(buffer, offset, length)
+        if (count > 0) for (i in 0 until count) feed(buffer[offset + i].toInt() and 0xFF)
+        return count
+    }
+
+    private fun feed(value: Int) {
+        if (value == 0) return
+        val lower = if (value in 65..90) value + 32 else value
+        window[fed % 16] = lower
+        fed += 1
+        if (lower == 101 || lower == 121) {
+            if (endsWith("<!doctype") || endsWith("<!entity")) {
+                throw IOException("XML 含 DOCTYPE 或实体声明，已拒绝解析（防外部实体/实体膨胀）")
+            }
+        }
+    }
+
+    private fun endsWith(pattern: String): Boolean {
+        if (fed < pattern.length) return false
+        for (i in pattern.indices) {
+            if (window[(fed - pattern.length + i) % 16] != pattern[i].code) return false
+        }
+        return true
+    }
+}
 
 /** 从 xlsx 字节流解出全部工作表（多 sheet 全解——概要用得上） */
 fun parseXlsx(
@@ -134,7 +188,7 @@ private fun sharedStrings(zip: ZipFile, budget: ZipBudget): List<String> {
             }
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(budget.open(zip.getInputStream(entry)), handler)
+    parseXmlHardened(budget.open(zip.getInputStream(entry)), handler)
     return strings
 }
 
@@ -154,7 +208,7 @@ private fun dateStyleIndexes(zip: ZipFile, budget: ZipBudget): Set<Int> {
             }
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(budget.open(zip.getInputStream(entry)), handler)
+    parseXmlHardened(budget.open(zip.getInputStream(entry)), handler)
     val result = mutableSetOf<Int>()
     // 收集 numFmtId ∈ 日期档 的 cellXfs 下标
     val dateNumFmtIds = (14..22).toSet() + customDateIds
@@ -181,7 +235,7 @@ private fun dateStyleIndexes(zip: ZipFile, budget: ZipBudget): Set<Int> {
             if (qName == "cellXfs") inCellXfs = false
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(budget.open(zip.getInputStream(entry)), xfsHandler)
+    parseXmlHardened(budget.open(zip.getInputStream(entry)), xfsHandler)
     return result
 }
 
@@ -196,7 +250,7 @@ private fun sheetNames(zip: ZipFile, budget: ZipBudget): List<String> {
             }
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(budget.open(zip.getInputStream(entry)), handler)
+    parseXmlHardened(budget.open(zip.getInputStream(entry)), handler)
     return names
 }
 
@@ -264,7 +318,7 @@ private fun parseSheet(input: InputStream, shared: List<String>, dateStyles: Set
             }
         }
     }
-    SAXParserFactory.newInstance().newSAXParser().parse(input, handler)
+    parseXmlHardened(input, handler)
     // 去掉全空行（xlsx 常在尾部带空 <row/>）
     val cleaned = rows.filter { row -> row.any { it.isNotBlank() } }
     // 空表不在这里抛：多表工作簿里"首表空"是常见形状（引擎改读下一张并记 note），

@@ -38,7 +38,7 @@ import {
   parseSandboxListing,
   assertModelIsolation, reconcileModelObservation, foldRedsByLateFreeze,
   bindCardButton, selectFixtureCard, stateSafety, verifyBackup, parseHistoryCount,
-  parseLatestArchivedReport, judgeArchivedReportPurity, brief,
+  parseLatestArchivedReport, parseArchivedReportJson, judgeArchivedReportPurity, brief,
   markdownPreviewSnippet, judgeMarkdownPreview,
   judgeDestructivePreview, judgeRowDeleteConfirm,
   setDiff, judgeCleanupScope,
@@ -3036,12 +3036,13 @@ console.log(`  · 模型后端：${modelIsolation.note}`)
 /* 外部面板动线"未接线"那句宣告搬进 `printRoundNotices()`（批 AI）：它在正常收场与提前收场
  * 两条路径上都要出现，而这一行所在的位置在模型闸之后——短轮走不到这里，宣告就会整轮消失。 */
 
-/* 自动归档的副作用先判（D11 F01 第 1 条静态路径）：分析成功会**自动**往 report.history
- * 里写一条。自 D-067（2026-11-29）起历史**不设硬上限**：写新条目不再淘汰旧条目，
+/* 自动归档的副作用先判（D11 F01 第 1 条静态路径）：分析成功会**自动**往报告历史里写一条。
+ * 自 D-067（2026-11-29）起历史**不设硬上限**：写新条目不再淘汰旧条目，
  * 条数只进读数，不再当"能不能产出"的闸；仍在闸上的只剩会话容量与列角色记忆
- * （见 `stateSafety`）。prefs 备份照旧做——它是还原通道，不是产出前提。 */
+ * （见 `stateSafety`）。S-1（2026-12-29）起归档落在 `files/reports/*.json`，
+ * 条数按该目录的 `.json` 文件现数（旧 APK 才退回 prefs `report.history`）。 */
 const prefsRead = adbCat('shared_prefs/datainsight.ui.xml');
-const history = parseHistoryCount(prefsRead.code === 0 ? prefsRead.buf.toString('utf8') : '');
+const history = readHistoryCount();
 const uiBackupPath = path.join(shotsDir, `datainsight.ui-${logStamp}.xml.bak`);
 let uiBackupOk = false;
 if (prefsRead.code === 0) {
@@ -4210,8 +4211,7 @@ for (let i = 0; i < 480; i++) {
   }
   if (findNodes(xml, '报告正文', { exact: true }).length) break;
   if (i % 15 === 14 && history.known) {
-    const prefsNow = adbCat('shared_prefs/datainsight.ui.xml');
-    const countNow = parseHistoryCount(prefsNow.code === 0 ? prefsNow.buf.toString('utf8') : '').count;
+    const countNow = readHistoryCount().count;
     if (countNow != null && countNow > history.count) {
       console.log(`  [采证] 报告历史 ${history.count}→${countNow}：模型报告已归档，结束等待并核对自动滚动落点`);
       await new Promise((r) => setTimeout(r, 3000));
@@ -4610,8 +4610,18 @@ const frameTag = auditSeq && auditSeq === branchSeq
  * 归档若陈旧，最坏造成对账矛盾而停手（安全），不会静默假绿。来源在 note 里标明。 */
 let engineSource = '帧';
 if (!engineLine) {
-  const prefsRaw = readAppFileViaRunAs('shared_prefs/datainsight.ui.xml');
-  const hits = prefsRaw ? [...String(prefsRaw).matchAll(/- 由谁生成：([^"'<\\\n]{0,70})/g)] : [];
+  /* S-1（2026-12-29）：归档在 files/reports/<hash>.json；优先读最新一份的辅助/正文，
+   * 旧 APK 才退回 prefs `report.history` 的原文。两句都是同一形状 `- 由谁生成：…`。 */
+  const latestArchive = readLatestArchivedReportRaw();
+  const parsedArchive = latestArchive.raw ? parseArchivedReportJson(latestArchive.raw) : null;
+  let hits = [];
+  if (parsedArchive && parsedArchive.known) {
+    hits = [...(`${parsedArchive.auxiliary}\n${parsedArchive.markdown}`).matchAll(/- 由谁生成：([^\n]{0,70})/g)];
+  }
+  if (!hits.length) {
+    const prefsRaw = readAppFileViaRunAs('shared_prefs/datainsight.ui.xml');
+    hits = prefsRaw ? [...String(prefsRaw).matchAll(/- 由谁生成：([^"'<\\\n]{0,70})/g)] : [];
+  }
   if (hits.length) {
     /* 归档行序是**新在前**（ReportArchive.remember 把新条目放头部，encode 原序落盘）。
      * 取末条会读到最旧那份：2026-12-02 真机轮现场——闸说真模型、截图写「模型智能体 · auto」，
@@ -5259,8 +5269,12 @@ if (!previewOpened) {
     '历史预览就是带走的那份 Markdown（本轮采集失效）');
 }
 /* 真机归档正文纯净度：预览只证明"展示层读了同一份"，这一格直接读盘上那份 Markdown，
- * 防模型在正文中段插入"用户可能在此处被截断…"之类续写推理后仍被预览判据放行。 */
-const archivedLatest = parseLatestArchivedReport(readAppFileViaRunAs('shared_prefs/datainsight.ui.xml') ?? '');
+ * 防模型在正文中段插入"用户可能在此处被截断…"之类续写推理后仍被预览判据放行。
+ * S-1（2026-12-29）：归档在 files/reports/*.json；旧 APK 才读 prefs `report.history`。 */
+const latestArchiveForPurity = readLatestArchivedReportRaw();
+const archivedLatest = latestArchiveForPurity.raw !== null
+  ? parseArchivedReportJson(latestArchiveForPurity.raw)
+  : parseLatestArchivedReport(readAppFileViaRunAs('shared_prefs/datainsight.ui.xml') ?? '');
 const archivedPurity = judgeArchivedReportPurity(archivedLatest);
 if (archivedPurity.state === 'invalid') {
   skipGroup('最新归档正文纯净度（归档读不出，这一条判不了）',
@@ -6631,6 +6645,42 @@ function readLatestSessionJson() {
   }
 }
 
+/** S-1 起报告归档落在 `files/reports/*.json`；目录读不回与"0 份"分开，不折成同一个数。 */
+function readReportArchiveListing() {
+  const r = adb(['shell', 'run-as', PACKAGE, 'ls', '-t', 'files/reports'], 30000);
+  if (r.code !== 0) return { ok: false, names: [], output: r.out };
+  const names = r.out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.endsWith('.json'));
+  return { ok: true, names, output: r.out };
+}
+
+/** 报告历史条数：读盘上 `.json` 份数；旧 APK 没有该目录时退回 prefs `report.history`。 */
+function readHistoryCount() {
+  const listing = readReportArchiveListing();
+  if (listing.ok) {
+    return {
+      known: true,
+      count: listing.names.length,
+      note: `报告历史 ${listing.names.length} 条（files/reports/*.json，不设上限；20 份起只提醒）`,
+    };
+  }
+  const prefsRead = adbCat('shared_prefs/datainsight.ui.xml');
+  const legacy = parseHistoryCount(prefsRead.code === 0 ? prefsRead.buf.toString('utf8') : '');
+  if (/No such file/i.test(listing.output)) {
+    return legacy.known && legacy.count > 0
+      ? legacy
+      : { known: true, count: 0, note: '没有报告归档目录（也没有旧 report.history）：本机一份报告都没存过' };
+  }
+  return { known: false, count: null, note: `报告归档目录读不出（${brief(listing.output, 60) || '无输出'}）` };
+}
+
+/** 最新一份归档：`ls -t` 交顺序、`adbCat` 交原文；读不回交 `null` 与空文件名。 */
+function readLatestArchivedReportRaw() {
+  const listing = readReportArchiveListing();
+  if (!listing.ok || listing.names.length === 0) return { raw: null, name: '' };
+  const first = listing.names[0];
+  return { raw: readAppFileViaRunAs(`files/reports/${first}`), name: first };
+}
+
 /** 段内共用的行程：进某一页 → 回顶。`reveal` 只会把内容往上推，
  *  而这一段的每一步都可能在**别的页、且视口停在底部**开始（D-165 / D-160 两轮实测就是这样丢的）；
  *  没有这两步，"界面上找不到那颗键"读的是我方的行程，不是产品有没有。 */
@@ -6964,11 +7014,14 @@ if (!target.dedicated) {
           record('追问的问题与回答都落进本机会话',
             s.agentId === 'stragent-in-process' && tail === 'user/assistant/user/assistant',
             `agentId=${s.agentId} · 末尾四条角色=${tail || '会话读不出'} · 目标那句送出=${typedGoal.sent ? `「${typedGoal.canonical}」` : '没送出（' + typedGoal.verdict.reasons.join('；') + '）'}`);
-          const archRaw = readAppFileViaRunAs('shared_prefs/datainsight.ui.xml');
-          const archHas = archRaw !== null && String(s.reportId || '').length > 0 && archRaw.includes(String(s.reportId));
+          const archLatest = readLatestArchivedReportRaw();
+          const archParsed = archLatest.raw !== null ? parseArchivedReportJson(archLatest.raw) : null;
+          const archHas = archParsed?.known === true && String(s.reportId || '').length > 0
+            && archParsed.id === String(s.reportId);
           record('本机会话把这份报告挂上（reportId 与归档同枚）',
             Boolean(s.reportId) && archHas,
-            `会话 reportId=${String(s.reportId ?? '读不出').slice(0, 60)} · 同一枚出现在 report.history=${archHas}`
+            `会话 reportId=${String(s.reportId ?? '读不出').slice(0, 60)} · 归档文件 ${archLatest.name || '（读不到）'} 的 id=`
+              + `${archParsed?.known ? String(archParsed.id).slice(0, 60) : (archParsed?.note || '读不出')} ⇒ 同枚=${archHas}`
               + `（拿记录自己的键比，不拿"关于它的叙述"比）`);
         }
       }

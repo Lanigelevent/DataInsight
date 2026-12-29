@@ -131,6 +131,12 @@ data class ChatActions(
     val onOpenSettings: () -> Unit = {},
     val onExportReport: (AgentReport, ExportFormat) -> Unit = { _, _ -> },
     val onShareText: (String, String) -> Unit = { _, _ -> },
+    val sanitizeReport: suspend (String, String) -> zcx.datainsight.platform.export.SanitizedReportDocument =
+        { title, markdown ->
+            zcx.datainsight.platform.export.ReportSanitizer.sanitize(
+                title, markdown, source = zcx.datainsight.platform.export.SanitizedSource.REPORT,
+            )
+        },
 )
 
 /** P6.7：调整留痕的折叠清单与追加口（两件一起走，构造函数不再各自占位）。 */
@@ -178,6 +184,12 @@ fun ChatScreen(
     val processNotes = view.processLog.lines
     val onProcessNote = view.processLog.add
     val settingsOpen = view.settingsOpen
+    /* I-15（2026-12-29）：分析目标输入走本地草稿，不再逐字符写回 AppUiState（每击键全量 copy + 全屏重组）；
+     * 停手 250ms 或点「开始分析」时再同步给 ViewModel；外部把目标改掉（切记录/恢复会话）时回填草稿。 */
+    val goalDraft = rememberSaveable { mutableStateOf(state.agentGoal) }
+    LaunchedEffect(state.agentGoal) {
+        if (state.agentGoal != goalDraft.value) goalDraft.value = state.agentGoal
+    }
     val listState = view.scroll.listState
     val itemCount = view.scroll.itemCount
 
@@ -199,7 +211,7 @@ fun ChatScreen(
             // ① 设置气泡（系统侧）：自动呈现，是这一条聊天的第一步
             chatSettingsItem(
                 state = state,
-                props = ChatProps(dataset, specs, briefLine, actions),
+                props = ChatProps(dataset, specs, briefLine, actions, goalDraft),
                 settingsOpen = settingsOpen.value,
                 onToggle = { settingsOpen.value = !settingsOpen.value },
                 onNote = onProcessNote,
@@ -232,7 +244,7 @@ fun ChatScreen(
             chatRunItems(
                 report = report,
                 specs = specs,
-                extras = RunItemExtras(state.reportUsesOldGoal, briefLine, state.egressRedactionHits),
+                extras = RunItemExtras(state.reportUsesOldGoal, briefLine, state.egressRedactionHits, actions.sanitizeReport),
                 onExport = actions.onExportReport,
                 onShareText = actions.onShareText,
             )
@@ -290,6 +302,7 @@ private data class ChatProps(
     val specs: List<AnalysisOption>,
     val briefLine: String,
     val actions: ChatActions,
+    val goalDraft: androidx.compose.runtime.MutableState<String>,
 )
 
 /** 聊天气泡（批 U1）：身份靠**对齐＋尾角＋填充/描边**三件一起说，不靠文案。
@@ -482,6 +495,7 @@ private data class RunItemExtras(
     val usesOldGoal: Boolean,
     val briefLine: String,
     val redactionHits: Int,
+    val sanitizeReport: suspend (String, String) -> zcx.datainsight.platform.export.SanitizedReportDocument,
 )
 
 private fun LazyListScope.chatRunItems(
@@ -506,7 +520,7 @@ private fun LazyListScope.chatRunItems(
         AgentReportCard(
             report = report,
             options = specs,
-            extras = ReportCardExtras(extras.redactionHits, extras.usesOldGoal, onShareText),
+            extras = ReportCardExtras(extras.redactionHits, extras.usesOldGoal, onShareText, extras.sanitizeReport),
             onExport = onExport,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -689,8 +703,8 @@ private fun LazyListScope.chatSettingsItem(
                         agent = state.agents.firstOrNull { it.id == state.selectedAgentId },
                         catalog = state.catalog,
                     )
-                    ChatRoleAndOptions(state, specs, actions, onNote, dataset.proseChars > 0)
-                    ChatModelAndRun(state, actions, onNote)
+                    ChatRoleAndOptions(state, specs, actions, onNote, dataset.proseChars > 0, props.goalDraft)
+                    ChatModelAndRun(state, actions, onNote, props.goalDraft)
                 }
             }
             }
@@ -794,6 +808,7 @@ private fun ChatRoleAndOptions(
     actions: ChatActions,
     onNote: (String) -> Unit,
     hasText: Boolean,
+    goalDraft: androidx.compose.runtime.MutableState<String>,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val localBrief = LocalReportPolicy.isLocalSelected(state.selectedModelId)
@@ -823,17 +838,24 @@ private fun ChatRoleAndOptions(
             )
         }
         OutlinedTextField(
-            value = state.agentGoal,
-            onValueChange = actions.onGoalChange,
+            value = goalDraft.value,
+            onValueChange = { goalDraft.value = it },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("分析目标（可留空）") },
             singleLine = true,
         )
+        /* 防抖写回：停手 250ms 才同步 VM（避免每击键一份 AppUiState）；开始分析前会立即提交一次。 */
+        LaunchedEffect(goalDraft.value) {
+            if (goalDraft.value != state.agentGoal) {
+                kotlinx.coroutines.delay(250)
+                actions.onGoalChange(goalDraft.value)
+            }
+        }
     }
 }
 
 @Composable
-private fun ChatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (String) -> Unit) {
+private fun ChatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (String) -> Unit, goalDraft: androidx.compose.runtime.MutableState<String>) {
     val haptics = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         /* 由谁生成就在这一屏里换（旧工作台的「选模型」那一步）：
@@ -854,6 +876,8 @@ private fun ChatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (St
             Button(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    /* 先把草稿提交，再发起分析——发起那一刻 state.agentGoal 就是用户眼下写的目标。 */
+                    actions.onGoalChange(goalDraft.value)
                     actions.onRun()
                 },
                 enabled = !state.agentRunning && !state.running && state.selectedDatasetId != null,

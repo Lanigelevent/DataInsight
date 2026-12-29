@@ -23,6 +23,7 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { SettingsPage } from '@/app/pages/SettingsPage'
 import { APP_VERSION } from '@/shared/config/app'
+import { clearApiKey, getApiKey, setApiKey } from '@/shared/lib/stepfun'
 
 let pass = 0, fail = 0
 const ok = (l: string, c: boolean, d = '') => {
@@ -31,17 +32,21 @@ const ok = (l: string, c: boolean, d = '') => {
 }
 
 const store = new Map<string, string>()
+const sessionStore = new Map<string, string>()
+const makeStorage = (map: Map<string, string>) => ({
+  getItem: (k: string) => map.get(k) ?? null,
+  setItem: (k: string, v: string) => map.set(k, String(v)),
+  removeItem: (k: string) => map.delete(k),
+  clear: () => map.clear(),
+  key: (i: number) => [...map.keys()][i],
+  get length() { return map.size },
+})
 ;(globalThis as any).window = {
-  localStorage: {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => store.set(k, String(v)),
-    removeItem: (k: string) => store.delete(k),
-    clear: () => store.clear(),
-    key: (i: number) => [...store.keys()][i],
-    get length() { return store.size },
-  },
+  localStorage: makeStorage(store),
+  sessionStorage: makeStorage(sessionStore),
 }
 ;(globalThis as any).localStorage = (globalThis as any).window.localStorage
+;(globalThis as any).sessionStorage = (globalThis as any).window.sessionStorage
 // 页面里有个 ResponsiveDialog 之类会问 matchMedia；SSR 下没有，补一个
 ;(globalThis as any).matchMedia = () => ({
   matches: false,
@@ -61,7 +66,7 @@ const FAKE_KEY = 'test-key-1234567890abcdef'
 
 say('== ① 页面能渲染，关键区块都在 ==')
 {
-  store.clear()
+  store.clear(); sessionStore.clear()
   const html = renderPage()
   ok('渲染出了内容', html.length > 1000, `${html.length} 字节`)
   ok('有大模型接入区块', html.includes('大模型接入'), '')
@@ -75,7 +80,7 @@ say('== ① 页面能渲染，关键区块都在 ==')
 
 say('\n== ② 未配置 Key：明说后果 ==')
 {
-  store.clear()
+  store.clear(); sessionStore.clear()
   const html = renderPage()
   ok('**说明未配置**', html.includes('未配置'), '')
   ok('**说明后果：AI 洞察不可用**（不是只留一个空输入框）',
@@ -84,8 +89,8 @@ say('\n== ② 未配置 Key：明说后果 ==')
 
 say('\n== ③ 已配置 Key：状态变化 ==')
 {
-  store.clear()
-  store.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
+  store.clear(); sessionStore.clear()
+  sessionStore.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
   const html = renderPage()
   ok('不再说"未配置"', !html.includes('未配置，AI 洞察不可用'), '')
   ok('页面仍能渲染', html.length > 1000, `${html.length} 字节`)
@@ -93,8 +98,8 @@ say('\n== ③ 已配置 Key：状态变化 ==')
 
 say('\n== ④ 安全：Key 只出现在 password input 的 value 里 ==')
 {
-  store.clear()
-  store.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
+  store.clear(); sessionStore.clear()
+  sessionStore.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
   const html = renderPage()
 
   ok('**输入框默认 type="password"**（不明文显示）',
@@ -127,8 +132,8 @@ say('\n== ④ 安全：Key 只出现在 password input 的 value 里 ==')
 
 say('\n== ⑤ 显示 / 隐藏切换 ==')
 {
-  store.clear()
-  store.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
+  store.clear(); sessionStore.clear()
+  sessionStore.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
   const html = renderPage()
   ok('有"显示 Key"按钮', html.includes('显示 Key'), '')
   ok('**切换按钮的 aria-label 说明动作**',
@@ -138,8 +143,8 @@ say('\n== ⑤ 显示 / 隐藏切换 ==')
 
 say('\n== ⑥ Key 相关的说明与动作都在 ==')
 {
-  store.clear()
-  store.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
+  store.clear(); sessionStore.clear()
+  sessionStore.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
   const html = renderPage()
   ok('有"保存 Key"按钮', html.includes('保存 Key'), '')
   ok('有"测试连接"按钮', html.includes('测试连接'), '')
@@ -147,6 +152,25 @@ say('\n== ⑥ Key 相关的说明与动作都在 ==')
     html.includes('阶跃星辰开放平台') && html.includes('控制台'), '')
   ok('说明了 Key 的存在范围（本机 / 不随工程分发）',
     /本机|localStorage|不进任何后端/.test(html) || html.includes('只写本机'), '')
+}
+
+say('\n== ⑦ Key 存储纪律：只进 sessionStorage，旧 localStorage 键迁走即删 ==')
+{
+  store.clear(); sessionStore.clear()
+  setApiKey(FAKE_KEY)
+  ok('setApiKey 写入 sessionStorage', sessionStore.get('app.stepfun.apiKey') === JSON.stringify(FAKE_KEY), String(sessionStore.get('app.stepfun.apiKey')))
+  ok('setApiKey 不写 localStorage', !store.has('app.stepfun.apiKey'), JSON.stringify([...store.keys()]))
+  ok('getApiKey 从 sessionStorage 读回', getApiKey() === FAKE_KEY, getApiKey())
+  // 旧版明文键：首次读取迁移进本会话后立刻抹掉旧键
+  sessionStore.clear()
+  store.set('app.stepfun.apiKey', JSON.stringify(FAKE_KEY))
+  ok('旧 localStorage 键读取时迁入 sessionStorage', getApiKey() === FAKE_KEY && sessionStore.get('app.stepfun.apiKey') === JSON.stringify(FAKE_KEY), '')
+  ok('迁移后旧 localStorage 键已删除', !store.has('app.stepfun.apiKey'), JSON.stringify([...store.keys()]))
+  clearApiKey()
+  ok('clearApiKey 抹掉 sessionStorage', !sessionStore.has('app.stepfun.apiKey') && getApiKey() === '', '')
+  store.clear(); sessionStore.clear()
+  const html = renderPage()
+  ok('未配置态仍按未配置渲染', html.includes('未配置'), '')
 }
 
 say(`\n结果：${pass} 通过，${fail} 失败`)

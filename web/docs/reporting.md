@@ -11,7 +11,7 @@
    （`src/shared/lib/report-chapters.ts` 规划章节表，并发度 3，逐章经
    `src/shared/lib/chapter-draft.ts` 落盘断点续传）；联网检索失败降级为纯本地分析。
 3. **模型调用**：`src/shared/lib/stepfun.ts`，OpenAI 兼容 `/chat/completions`。
-   Key 由用户在设置页自填，存本机（`stepfun.apiKey`），不透传后端。
+   Key 由用户在设置页自填，只存当前标签页的 sessionStorage（关掉页面即清除），不写 localStorage、不透传后端。
 4. **校验**：`src/shared/lib/report-verify.ts` 的 `verifyReport` 做数字溯源——
    白名单外的数字必须能被原数据核出（算式核对 / 关系核对 / 样本行核对），
    核不出的标「疑似编造」。假设句、格式示例、结构性数字有豁免判据。

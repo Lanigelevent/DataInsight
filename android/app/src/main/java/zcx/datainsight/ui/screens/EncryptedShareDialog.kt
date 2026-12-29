@@ -37,6 +37,7 @@ internal fun EncryptedShareDialog(
     markdown: String,
     onDismiss: () -> Unit,
     onShareText: ((String, String) -> Unit)? = null,
+    sanitizeReport: (suspend (String, String) -> zcx.datainsight.platform.export.SanitizedReportDocument)? = null,
 ) {
     var passphrase by remember { mutableStateOf("") }
     var shareUrl by remember { mutableStateOf<String?>(null) }
@@ -108,10 +109,16 @@ internal fun EncryptedShareDialog(
                         busy = true
                         scope.launch {
                             try {
+                                val safe = sanitizeReport?.invoke(title, markdown)
+                                    ?: zcx.datainsight.platform.export.ReportSanitizer.sanitize(
+                                        title,
+                                        markdown,
+                                        source = zcx.datainsight.platform.export.SanitizedSource.REPORT,
+                                    )
                                 val payload = withContext(Dispatchers.Default) {
-                                    ShareCrypto.encrypt(markdown, passphrase, title)
+                                    ShareCrypto.encrypt(safe.markdown, passphrase, safe.title)
                                 }
-                                shareUrl = ShareCrypto.buildShareUrl(payload, title)
+                                shareUrl = ShareCrypto.buildShareUrl(payload, safe.title)
                             } catch (e: Exception) {
                                 WorkflowErrors.report(
                                     workflow = "SHARE_LINK",

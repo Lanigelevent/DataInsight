@@ -50,16 +50,25 @@ object OcrRecognize {
         if (!file.isFile) error("这张图已经不在本机，请重新选一次")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth > 0 && bounds.outHeight > OcrTiling.MAX_TILE_HEIGHT) {
-            return recognizeTall(file, chinese)
+        /* I-8（2026-12-29）：解码前先量像素预算——25MB 的 PNG/JPEG 可解出数亿像素位图，
+         * 超限直接给可读失败，不让 BitmapFactory/ML Kit 把进程拖进 OOM。 */
+        if (OcrPixelBudget.exceeded(bounds.outWidth, bounds.outHeight)) {
+            error("图片尺寸过大（${bounds.outWidth}×${bounds.outHeight}，超过 ${OcrPixelBudget.MAX_DECODE_PIXELS / 1_000_000} 百万像素上限）：请先裁剪或缩小后再识别")
         }
-        val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-        val recognizer = recognizerFor(chinese)
         try {
-            val result = await(recognizer, image)
-            return Recognized(blocks = blocksOf(result), fullText = result.text)
-        } finally {
-            runCatching { recognizer.close() }
+            if (bounds.outWidth > 0 && bounds.outHeight > OcrTiling.MAX_TILE_HEIGHT) {
+                return recognizeTall(file, chinese)
+            }
+            val image = InputImage.fromFilePath(context, Uri.fromFile(file))
+            val recognizer = recognizerFor(chinese)
+            try {
+                val result = await(recognizer, image)
+                return Recognized(blocks = blocksOf(result), fullText = result.text)
+            } finally {
+                runCatching { recognizer.close() }
+            }
+        } catch (e: OutOfMemoryError) {
+            throw IllegalStateException("图片解码时内存不足：请先裁剪或缩小后再识别", e)
         }
     }
 

@@ -18,7 +18,8 @@
  *   · 签名打在**原始请求体字符串**上，必须在 JSON.parse 之前取，否则规范化对不上；
  *   · ±60s 时间窗 + nonce 一次性：本机两侧同一时钟，窗口本身不防时钟偏差，
  *     它唯一的作用是给重放划界；没有 nonce 去重，窗口内重放仍然成立，所以两件事一起做。
- *   · 非法的 mode 值退回 `off`（与 STEPX_PORT 非法退回 7788 同一条纪律：不静默换行为）。
+ *   · 缺省与非法 mode 都按 `sign`（fail-safe）；只有显式 `STEPX_HOST_TOKEN=off` 才关闭
+ *     （I-4，2026-12-29：不再默认免鉴权）。
  *   · 错误文案**永远不含令牌与签名值**（拿到错误串等于拿到凭据的事不允许发生）。
  * ============================================================================= */
 'use strict';
@@ -30,10 +31,10 @@ const WINDOW_MS = 60 * 1000;
 const NONCE_CACHE_MAX = 4096;
 const NONCE_PATTERN = /^[0-9a-f]{8,64}$/i;
 
-/** 读环境决定模式：缺省与非法值都是 `off`（现有开发动线与门禁行为不变）。 */
+/** 读环境决定模式：缺省与非法值都按 `sign`（fail-safe）；显式 `off` 才关闭开发态。 */
 function readMode(env) {
   const raw = String((env && env.STEPX_HOST_TOKEN) || '').trim().toLowerCase();
-  return MODES.includes(raw) ? raw : 'off';
+  return MODES.includes(raw) ? raw : 'sign';
 }
 
 /** 每次启动一枚：24 字节随机数转 hex。 */
@@ -92,6 +93,54 @@ function createNonceCache(max) {
     },
     size: () => seen.size,
   };
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+function hostNameOf(hostHeader) {
+  const text = String(hostHeader || '').trim().toLowerCase();
+  if (!text) return '';
+  if (text.startsWith('[')) {
+    const end = text.indexOf(']');
+    return end > 0 ? text.slice(0, end + 1) : text;
+  }
+  return text.replace(/:\d+$/, '');
+}
+
+/**
+ * I-4（2026-12-29）：POST 端点的浏览器/DNS rebinding 边界（纯函数）。
+ *  - Host 必须是回环主机名（防 DNS rebinding 把 evil.com 解析到 127.0.0.1）；
+ *  - Origin 若在场则必须是本服务同源（防跨站页面 CSRF 调 /exec）；
+ *  - Content-Type 必须是 application/json（浏览器跨源「简单请求」发不出该类型，且与服务口径一致）。
+ */
+function checkPostBoundary(input) {
+  const headers = (input && input.headers) || {};
+  const port = input && input.port ? String(input.port) : '';
+  const hostName = hostNameOf(headerOf(headers, 'host'));
+  if (!LOOPBACK_HOSTS.has(hostName)) {
+    return { ok: false, status: 403, code: 'forbidden_host', error: 'Host 头不是本机回环地址：已拒绝（防 DNS rebinding）' };
+  }
+  const origin = headerOf(headers, 'origin').trim();
+  if (origin) {
+    let parsed;
+    try {
+      parsed = new URL(origin);
+    } catch (_) {
+      return { ok: false, status: 403, code: 'forbidden_origin', error: 'Origin 头无法解析：已拒绝' };
+    }
+    const originHost = String(parsed.hostname || '').toLowerCase();
+    const normalizedOriginHost = originHost.includes(':') && !originHost.startsWith('[') ? `[${originHost}]` : originHost;
+    const defaultPort = parsed.protocol === 'https:' ? '443' : parsed.protocol === 'http:' ? '80' : '';
+    const originPort = parsed.port || defaultPort;
+    if (!LOOPBACK_HOSTS.has(normalizedOriginHost) || !['http:', 'https:'].includes(parsed.protocol) || (port && originPort !== port)) {
+      return { ok: false, status: 403, code: 'forbidden_origin', error: '跨源请求被拒绝：Origin 必须是本机同源页面' };
+    }
+  }
+  const contentType = headerOf(headers, 'content-type').trim().toLowerCase();
+  if (!/^application\/json(?:\s*;|$)/.test(contentType)) {
+    return { ok: false, status: 415, code: 'unsupported_media_type', error: 'POST 请求必须带 Content-Type: application/json' };
+  }
+  return { ok: true };
 }
 
 function deny(reason, error) {
@@ -160,4 +209,5 @@ module.exports = {
   headerOf,
   createNonceCache,
   verifyRequest,
+  checkPostBoundary,
 };

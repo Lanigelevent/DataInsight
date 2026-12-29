@@ -573,12 +573,15 @@ fun deleteDataset(datasetId: String) {
 fun importFile(uri: Uri, chinese: Boolean = true) {
     if (stateFlow.value.fileImporting) return
     val app = app
-    val route = DeviceCap.routeShare(app.contentResolver.getType(uri), Inbox.displayName(app, uri))
-    if (route == DeviceCap.ShareRoute.IMAGE) {
-        host.recognizeImage(uri, chinese)
-        return
-    }
     scope.launch {
+        /* I-7（2026-12-29）：ContentProvider 查询（getType/displayName）可能跨进程，移进 IO 块。 */
+        val route = withContext(Dispatchers.IO) {
+            DeviceCap.routeShare(app.contentResolver.getType(uri), Inbox.displayName(app, uri))
+        }
+        if (route == DeviceCap.ShareRoute.IMAGE) {
+            host.recognizeImage(uri, chinese)
+            return@launch
+        }
         stateFlow.update {
             it.copy(fileImporting = true, fileImportError = null, fileImportNotice = "")
         }
@@ -822,17 +825,21 @@ fun handleShare(uri: Uri?, text: String?) {
         stateFlow.update { it.copy(fileImportNotice = DeviceCapWording.Share.UNTRUSTED_URI) }
         return
     }
-    val mime = uri?.let { app.contentResolver.getType(it) }
-    val name = uri?.let { Inbox.displayName(app, it) }
-    when (DeviceCap.routeShare(mime, name)) {
-        DeviceCap.ShareRoute.TABLE -> if (uri != null) importFile(uri)
-        DeviceCap.ShareRoute.IMAGE -> if (uri != null) host.recognizeImage(uri, true)
-        DeviceCap.ShareRoute.TEXT -> when {
-            text != null -> importDataset("分享", text)
-            uri != null -> importFile(uri)
+    scope.launch {
+        /* I-7（2026-12-29）：分享入站的 MIME/显示名查询移到 IO，路由分支本身留在协程里照旧。 */
+        val meta = withContext(Dispatchers.IO) {
+            (uri?.let { app.contentResolver.getType(it) }) to (uri?.let { Inbox.displayName(app, it) })
         }
-        DeviceCap.ShareRoute.UNSUPPORTED ->
-            stateFlow.update { it.copy(fileImportNotice = DeviceCapWording.Share.route(DeviceCap.ShareRoute.UNSUPPORTED)) }
+        when (DeviceCap.routeShare(meta.first, meta.second)) {
+            DeviceCap.ShareRoute.TABLE -> if (uri != null) importFile(uri)
+            DeviceCap.ShareRoute.IMAGE -> if (uri != null) host.recognizeImage(uri, true)
+            DeviceCap.ShareRoute.TEXT -> when {
+                text != null -> importDataset("分享", text)
+                uri != null -> importFile(uri)
+            }
+            DeviceCap.ShareRoute.UNSUPPORTED ->
+                stateFlow.update { it.copy(fileImportNotice = DeviceCapWording.Share.route(DeviceCap.ShareRoute.UNSUPPORTED)) }
+        }
     }
 }
 

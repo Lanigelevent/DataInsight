@@ -3,6 +3,7 @@ package zcx.datainsight.presentation.access
 import android.app.Application
 import com.stragent.core.ports.LlmClient
 import java.io.File
+import java.util.concurrent.ConcurrentMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import zcx.datainsight.platform.agent.ChannelReadiness
 import zcx.datainsight.platform.agent.CountingLlmClient
 import zcx.datainsight.platform.agent.CredentialRules
 import zcx.datainsight.platform.agent.CredentialStore
+import zcx.datainsight.platform.agent.EgressPolicy
 import zcx.datainsight.platform.agent.FilePrefsStore
 import zcx.datainsight.platform.agent.KeyProfile
 import zcx.datainsight.platform.agent.KeyProfiles
@@ -85,7 +87,7 @@ internal interface AccessHost {
     val accessPrefs: FilePrefsStore
     val modelAccessUseCase: ModelAccessUseCase
     val modelChannelUseCase: ModelChannelUseCase
-    val credentialSlots: MutableMap<String, CredentialStore>
+    val credentialSlots: ConcurrentMap<String, CredentialStore>
     val localServices: LocalServices
     val sandbox: DatasetSandbox
 }
@@ -108,7 +110,8 @@ internal class AccessController(private val host: AccessHost) {
     private val migrationGate = Any()
     private var migrationDone = false
 
-    fun storeFor(profileId: String): CredentialStore = credentialSlots.getOrPut(profileId) {
+    /* I-6（2026-12-29）：并发容器上的 computeIfAbsent（同一 profileId 只造一份；与 AppContainer 同口径）。 */
+    fun storeFor(profileId: String): CredentialStore = credentialSlots.computeIfAbsent(profileId) {
         CredentialStore(
             File(app.filesDir, ModelCredential.DIR),
             KeystoreProtector(),
@@ -654,8 +657,9 @@ internal class AccessController(private val host: AccessHost) {
                 }
             }
         }
-        /* 出站内容面脱敏（I1）：只有真会发请求的两条 HTTP 通道才包；本机与 AMOO 都不出站。 */
-        val client: LlmClient = if (channel == Channel.AMOO || channel == Channel.LOCAL) base else RedactingLlmClient(base) { summary ->
+        /* 出站内容面脱敏（I1；I-2 2026-12-29 收口）：除本机外的通道都包——AMOO 会写进第三方应用对话历史，
+         * 同意预览已是脱敏文本，发送前不脱敏就是"预览与实发不一致"。本机内容不出设备，不包。 */
+        val client: LlmClient = if (!EgressPolicy.needsContentRedaction(channel)) base else RedactingLlmClient(base) { summary ->
             if (register) stateFlow.update { it.copy(egressRedactionHits = it.egressRedactionHits + summary.hits) }
         }
         /* 两本账（T-MODEL-HEADER-SCOPE-2）：入口计数与盘上台账是不同来源的同一件事；

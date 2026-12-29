@@ -379,6 +379,7 @@ data class ReportCardExtras(
     val redactionHits: Int = 0,
     val usesOldGoal: Boolean = false,
     val onShareText: ((String, String) -> Unit)? = null,
+    val sanitizeReport: (suspend (String, String) -> zcx.datainsight.platform.export.SanitizedReportDocument)? = null,
 )
 
 /** 一行下拉的静态描述：标签、当前值与选项，参数合并后仍保持单一调用形状。 */
@@ -606,19 +607,6 @@ fun MonoText(
     color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Text(text, modifier = modifier, style = style.copy(fontFamily = FontFamily.Monospace), color = color)
-}
-
-/**
- * 结果呈现：表 / 键值 / 文本，三种形状分别画（判据在 platform 层的 ResultShaper）。
- * 表以外的顶层键值一并给出——数据集编号、口径说明这些不能被表格挤掉。
- */
-@Composable
-fun ResultView(shape: ResultShape, modifier: Modifier = Modifier) {
-    when (shape) {
-        is ResultShape.Table -> TableView(shape, modifier)
-        is ResultShape.Pairs -> KeyValueList(shape.entries, modifier)
-        is ResultShape.Text -> Text(shape.text, modifier = modifier, style = MaterialTheme.typography.bodyMedium)
-    }
 }
 
 /** 一张表：表头固定一行，行可横向滚动。 */

@@ -43,6 +43,10 @@ data class DatasetsActions(
     val onRefreshModels: () -> Unit = {},
     val onExportReport: (AgentReport, ExportFormat) -> Unit = { _, _ -> },
     val onShareText: (String, String) -> Unit = { _, _ -> },
+    val sanitizeOutgoing: suspend (String, String, zcx.datainsight.platform.export.SanitizedSource) ->
+    zcx.datainsight.platform.export.SanitizedReportDocument = { title, markdown, source ->
+        zcx.datainsight.platform.export.ReportSanitizer.sanitize(title, markdown, source = source)
+    },
     /** P6.4：历史改独立页面——这里只导航，列表与动作在 reports / sessions 路由里装配。 */
     val onOpenReports: () -> Unit = {},
     val onOpenSessions: () -> Unit = {},

@@ -9,7 +9,7 @@ import zcx.datainsight.platform.WorkflowErrors
 /** 一轮报告落地的固定序列：状态收口 → 归档 → 通知 → 会话补记。 */
 internal class ReportPublisher(
     private val update: ((AppUiState) -> AppUiState) -> Unit,
-    private val remember: (AgentReport) -> String,
+    private val remember: suspend (AgentReport) -> String,
     private val notify: (String) -> Unit,
     private val recordSession: suspend (String?, AgentReport, String) -> Unit,
 ) {

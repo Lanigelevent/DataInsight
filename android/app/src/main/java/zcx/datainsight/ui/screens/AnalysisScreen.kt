@@ -80,6 +80,12 @@ internal data class ReportHistoryActions(
     val onClear: () -> Unit = {},
     val onExport: (ArchivedReport, ExportFormat) -> Unit = { _, _ -> },
     val onShareText: (String, String) -> Unit = { _, _ -> },
+    val sanitizeReport: suspend (String, String) -> zcx.datainsight.platform.export.SanitizedReportDocument =
+        { title, markdown ->
+            zcx.datainsight.platform.export.ReportSanitizer.sanitize(
+                title, markdown, source = zcx.datainsight.platform.export.SanitizedSource.ARCHIVE,
+            )
+        },
     val onDismiss: () -> Unit = {},
 )
 
@@ -230,7 +236,8 @@ internal fun ReportsScreen(
         onToggleRaw = { rawPreview = !rawPreview },
         onCopy = { entry ->
             scope.launch {
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("报告 Markdown", entry.markdown)))
+                val safe = actions.sanitizeReport(entry.title, entry.markdown)
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("报告 Markdown", safe.markdown)))
                 copiedId = entry.id
             }
         },

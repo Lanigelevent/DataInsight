@@ -20,7 +20,7 @@ roborazzi = "1.84.0"
 # 对这两条不再成立（首次解析要联网），如实记在这里而不是假装还是离线自足。
 mlkitTextRecognition = "16.0.1"
 mlkitTextRecognitionChinese = "16.0.1"
-# 批 CJ（D-061 DC-1）：CameraX 直拍（用户拍板，修订 D-056）。钉**稳定版 1.3.4**（本机缓存有、
+# 批 CJ（D-061 DC-1）：CameraX 直拍（用户拍板，修订 D-056）。批 CJ 初钉 1.3.4，2026-12-29 现读实际为 **1.7.0**（本机缓存有、
 # 兼容 minSdk24/targetSdk28）；避开 1.5-beta 的 minSdk35。首次若缓存未命中需联网，如实记。
 cameraX = "1.7.0"
 # T-AGENT-CORE-1（P0）：str-agent 走组合构建（settings.gradle 的 includeBuild），这个版本号只是坐标的一部分，
@@ -73,7 +73,7 @@ poi-scratchpad = { group = "org.apache.poi", name = "poi-scratchpad", version.re
 # B3：真实 WS 环回只进 testImplementation，不进 APK。
 mockwebserver3 = { group = "com.squareup.okhttp3", name = "mockwebserver3", version.ref = "okhttp" }
 # S5-1：真实 Compose 渲染测试（只进 testImplementation，不进 APK）。
-# ui-test-junit4 的版本由 compose-bom 管（现取 BOM 2024.10.01 = 1.7.5，与 ui 同版）。
+# ui-test-junit4 的版本由 compose-bom 管（2026-12-29 现读 composeBom = 2026.12.00，与 ui 同版）。
 compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }

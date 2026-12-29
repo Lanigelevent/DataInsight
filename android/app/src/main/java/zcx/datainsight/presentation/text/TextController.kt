@@ -66,11 +66,11 @@ internal interface TextHost {
     fun readinessOf(access: AccessSnapshot): ChannelReadiness
     fun clientForRun(plan: ChannelPlan, access: AccessSnapshot): LlmClient
     suspend fun beginModelAction(datasetId: String): ActionExecutionStart.Approved?
-    fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable)
-    fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: String)
+    suspend fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable)
+    suspend fun completeModelAction(start: ActionExecutionStart.Approved, archivedDigest: String)
     fun usageWindowLine(startedAt: Long, label: String): String
     suspend fun runImportProse(name: String, text: String, prose: Boolean = true): ImportResult
-    fun rememberArchive(entry: ArchivedReport)
+    suspend fun rememberArchive(entry: ArchivedReport)
 }
 
 internal class TextController(private val host: TextHost) {

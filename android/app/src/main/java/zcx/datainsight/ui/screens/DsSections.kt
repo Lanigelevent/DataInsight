@@ -106,6 +106,9 @@ internal fun dsChildPages(state: AppUiState, actions: DatasetsActions, ui: DsUi)
                 onBack = { ui.textTargetState.value = null; actions.onCloseTextRecord() },
                 onExport = actions.onExportTextRecord,
                 onShareText = actions.onShareText,
+                sanitizeText = { title, markdown ->
+                    actions.sanitizeOutgoing(title, markdown, zcx.datainsight.platform.export.SanitizedSource.TEXT_RECORD)
+                },
                 onSelectSummaryKind = actions.onSetTextSummaryKind,
                 onRunSummary = { actions.onRunTextSummary(textDataset.datasetId) },
                 onStopSummary = actions.onStopTextSummary,
@@ -136,6 +139,9 @@ internal fun dsChildPages(state: AppUiState, actions: DatasetsActions, ui: DsUi)
                 onOpenSettings = actions.onOpenSettings,
                 onExportReport = actions.onExportReport,
                 onShareText = actions.onShareText,
+                sanitizeReport = { title, markdown ->
+                    actions.sanitizeOutgoing(title, markdown, zcx.datainsight.platform.export.SanitizedSource.REPORT)
+                },
             )
             val session = ChatSession(sessionId = ui.chatSessionIdState.value, restored = state.restoredSession)
             if (wideChatEnabled(LocalAppWindowSize.current.widthDp)) {

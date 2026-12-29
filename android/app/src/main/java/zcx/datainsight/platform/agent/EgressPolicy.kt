@@ -18,4 +18,11 @@ object EgressPolicy {
         is ChannelPlan.Classic -> plan.channel.takeIf { it != Channel.LOCAL }
         is ChannelPlan.FactNarration -> plan.channel.takeIf { it != Channel.LOCAL }
     }
+
+    /**
+     * 内容面脱敏（I-2，2026-12-29）：除本机外都要包 [RedactingLlmClient]。
+     * AMOO 虽不经 HTTP 发请求，但提示词会写进第三方应用对话历史，且同意弹窗展示的是脱敏预览——
+     * 不包就等于"同意看的"与"实际发出去的"不是同一份。本机内容不出设备，不包。
+     */
+    fun needsContentRedaction(channel: Channel): Boolean = channel != Channel.LOCAL
 }

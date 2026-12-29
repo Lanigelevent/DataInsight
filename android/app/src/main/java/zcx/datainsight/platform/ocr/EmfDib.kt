@@ -8,7 +8,9 @@ internal data class DibImage(val width: Int, val height: Int, val pixels: IntArr
 
 /** EMF 里位图记录（STRETCHBLT 等）携带的 DIB；纯层解码成 ARGB，便于 JVM 单测与端上转 Bitmap。 */
 internal object EmfDib {
-    private const val MAX_PIXELS = 40_000_000L
+    /* 2026-12-29（I-8）：40M 像素会让 IntArray(160MB) + ARGB Bitmap(160MB) 在手机上直接顶爆堆；
+     * 16M 像素（如 4000×4000）覆盖常见插图/公式图，超出按"解不了"退回不渲染，不拿 OOM 换图。 */
+    private const val MAX_PIXELS = 16_000_000L
     private const val BI_RGB = 0
     private const val BI_BITFIELDS = 3
     private const val BI_ALPHABITFIELDS = 6

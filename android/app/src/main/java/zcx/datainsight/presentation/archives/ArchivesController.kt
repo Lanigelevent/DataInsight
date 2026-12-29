@@ -32,13 +32,15 @@ internal class ArchivesController(
     private val prefs: SharedPreferences,
     private val historyStore: ReportHistoryStore,
     private val localServices: LocalServices,
-    private val onRemember: (AgentReport) -> String,
+    private val onRemember: suspend (AgentReport) -> String,
     private val onRoleMemoryLoaded: (Map<String, Map<String, String>>) -> Unit,
 ) {
     /** 归档一份报告，返回**进历史的那一条的 id**：会话上挂的必须是同一枚，各算一次毫秒就会指向两条。 */
-    fun rememberReport(report: AgentReport): String = onRemember(report)
+    suspend fun rememberReport(report: AgentReport): String = onRemember(report)
 
-    fun rememberArchive(entry: ArchivedReport) {
+    /* S-1（2026-12-29）：落盘切到 IO（historyStore 内部 withContext(Dispatchers.IO)）。
+     * 文本总结两个分支在协程里调用它，保持 suspend；表格分析那一路经 rememberReport 走同一入口。 */
+    suspend fun rememberArchive(entry: ArchivedReport) {
         val ok = historyStore.mutate { ReportArchive.remember(it, entry) }
         if (!ok) {
             WorkflowErrors.report(
@@ -54,37 +56,42 @@ internal class ArchivesController(
     }
 
     /** 删一条归档（id 含保存时刻：同一轮存两次也是两条，删哪条就清哪条）。
-     *  清单怎么变交给 [ReportArchive.forget]——删除的产品语义在纯层里才有 JVM 判据。 */
+     *  清单怎么变交给 [ReportArchive.forget]——删除的产品语义在纯层里才有 JVM 判据。
+     *  S-1：界面回调非 suspend，这里起协程把落盘挪到 IO；失败照旧报可读错误。 */
     fun deleteArchivedReport(id: String) {
-        val ok = historyStore.mutate { ReportArchive.forget(it, id) }
-        if (!ok) {
-            WorkflowErrors.report(
-                workflow = "ARCHIVE",
-                stage = "delete",
-                cause = null,
-                userMessage = "删除报告失败：报告历史写入失败",
-                correlationId = id,
-                code = "STORAGE_WRITE",
-                nextStep = "检查存储空间后重试。",
-            )
+        scope.launch {
+            val ok = historyStore.mutate { ReportArchive.forget(it, id) }
+            if (!ok) {
+                WorkflowErrors.report(
+                    workflow = "ARCHIVE",
+                    stage = "delete",
+                    cause = null,
+                    userMessage = "删除报告失败：报告历史写入失败",
+                    correlationId = id,
+                    code = "STORAGE_WRITE",
+                    nextStep = "检查存储空间后重试。",
+                )
+            }
         }
     }
 
-    /** 清空历史（危险动作：界面必须先确认）。 */
+    /** 清空历史（危险动作：界面必须先确认）。S-1：落盘在 IO，成功由 onChanged 更新状态。 */
     fun clearReportHistory() {
-        val ok = historyStore.mutate { emptyList() }
-        if (!ok) {
-            WorkflowErrors.report(
-                workflow = "ARCHIVE",
-                stage = "clear",
-                cause = null,
-                userMessage = "清空报告历史失败：写入失败",
-                code = "STORAGE_WRITE",
-                nextStep = "检查存储空间后重试。",
-            )
-            return
+        scope.launch {
+            val ok = historyStore.mutate { emptyList() }
+            if (!ok) {
+                WorkflowErrors.report(
+                    workflow = "ARCHIVE",
+                    stage = "clear",
+                    cause = null,
+                    userMessage = "清空报告历史失败：写入失败",
+                    code = "STORAGE_WRITE",
+                    nextStep = "检查存储空间后重试。",
+                )
+                return@launch
+            }
+            stateFlow.update { it.copy(reportHistory = emptyList()) }
         }
-        stateFlow.update { it.copy(reportHistory = emptyList()) }
     }
 
     /** 标记引导已完成，写入 SharedPreferences，后续启动跳过引导页。 */
@@ -270,20 +277,33 @@ internal class ArchivesController(
 
     /** 读本机归档（报告历史 + 列角色记忆 + 会话缓存 + 引导完成标记）。坏掉的记录由 codec 丢弃，不半解析。 */
     fun loadArchives() {
-        onRoleMemoryLoaded(RoleStore.decode(prefs.getString(AppViewModel.KEY_ROLE_MEMORY, "").orEmpty()))
-        val history = ReportArchive.decode(prefs.getString(AppViewModel.KEY_REPORT_HISTORY, "").orEmpty())
-        val sessions = SessionStore.decode(prefs.getString(AppViewModel.KEY_SESSION_CACHE, "").orEmpty())
-        val onboardingDone = prefs.getBoolean(AppViewModel.KEY_ONBOARDING, false)
-        stateFlow.update {
-            it.copy(
-                reportHistory = history,
-                // 读到这一刻之前，`reportHistory` 那个空表是"还没数过"，不是"没有东西"（批 CC）。
-                reportHistoryLoaded = true,
-                sessionCache = sessions,
-                sessionListLoaded = true,
-                sessionListError = null,
-                onboardingCompleted = onboardingDone,
-            )
+        /* S-1：报告历史读盘/旧 prefs 迁移与其余本机偏好读取都不再占主线程（旧版在 init 主线程全量解析）。
+         * 读完才置 reportHistoryLoaded=true——读盘期间界面按"未数过"的既有形状处理。 */
+        scope.launch {
+            val roleMemory = withContext(Dispatchers.IO) {
+                RoleStore.decode(prefs.getString(AppViewModel.KEY_ROLE_MEMORY, "").orEmpty())
+            }
+            val history = withContext(Dispatchers.IO) {
+                runCatching { historyStore.load() }.getOrDefault(stateFlow.value.reportHistory)
+            }
+            val sessions = withContext(Dispatchers.IO) {
+                SessionStore.decode(prefs.getString(AppViewModel.KEY_SESSION_CACHE, "").orEmpty())
+            }
+            val onboardingDone = withContext(Dispatchers.IO) {
+                prefs.getBoolean(AppViewModel.KEY_ONBOARDING, false)
+            }
+            onRoleMemoryLoaded(roleMemory)
+            stateFlow.update {
+                it.copy(
+                    reportHistory = history,
+                    // 读到这一刻之前，`reportHistory` 那个空表是"还没数过"，不是"没有东西"（批 CC）。
+                    reportHistoryLoaded = true,
+                    sessionCache = sessions,
+                    sessionListLoaded = true,
+                    sessionListError = null,
+                    onboardingCompleted = onboardingDone,
+                )
+            }
         }
     }
 }

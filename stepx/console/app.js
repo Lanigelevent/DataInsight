@@ -29,18 +29,62 @@
 
   /* ── API ────────────────────────────────────────────────────────────── */
   /* 注意返回形状有两类：/exec 回 {ok, result}；/search 回 {ok, results}（顶层数组）。
-   * 这里统一成「有 result 就取 result，否则取整个 payload」。 */
+   * 这里统一成「有 result 就取 result，否则取整个 payload」。
+   * I-4（2026-12-29）：宿主缺省鉴权改为 sign；令牌只存本页 sessionStorage，请求带
+   * Bearer + X-Ts/X-Nonce/X-Sig（token/sign 两档都兼容）。未带令牌收到 401 时询问一次。 */
+  const HOST_TOKEN_KEY = 'stepx.hostToken';
+  let hostToken = (() => {
+    try { return sessionStorage.getItem(HOST_TOKEN_KEY) || '' } catch { return '' }
+  })();
+
+  function setHostToken(value) {
+    hostToken = String(value || '').trim();
+    try {
+      if (hostToken) sessionStorage.setItem(HOST_TOKEN_KEY, hostToken);
+      else sessionStorage.removeItem(HOST_TOKEN_KEY);
+    } catch { /* 会话存储不可用时不落盘，仅本次页面内存有效 */ }
+  }
+
+  async function hmacHex(key, message) {
+    const enc = new TextEncoder();
+    const cryptoKey = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', cryptoKey, enc.encode(message));
+    return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function authHeaders(rawBody) {
+    if (!hostToken) return {};
+    const ts = String(Date.now());
+    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const sig = await hmacHex(hostToken, `${ts}\n${nonce}\n${rawBody}`);
+    return { authorization: `Bearer ${hostToken}`, 'x-ts': ts, 'x-nonce': nonce, 'x-sig': sig };
+  }
+
   async function api(endpoint, body) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body || {}),
-    });
-    const data = await res.json();
-    if (!data || data.ok !== true) {
-      throw new Error((data && data.error) || '未知错误（宿主没有返回可读说明）');
+    const raw = JSON.stringify(body || {});
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders(raw)) },
+        body: raw,
+      });
+      if (res.status === 401 && !hostToken && attempt === 0) {
+        let entered = '';
+        try {
+          entered = window.prompt('宿主已开启回环鉴权（sign）。请输入 STEPX_HOST_TOKEN_VALUE（只保存在本页会话）：') || '';
+        } catch { entered = ''; }
+        if (entered.trim()) {
+          setHostToken(entered);
+          continue;
+        }
+      }
+      const data = await res.json();
+      if (!data || data.ok !== true) {
+        throw new Error((data && data.error) || '未知错误（宿主没有返回可读说明）');
+      }
+      return data.result !== undefined ? data.result : data;
     }
-    return data.result !== undefined ? data.result : data;
+    throw new Error('宿主鉴权未通过（401）：请设置 STEPX_HOST_TOKEN_VALUE 并在控制台输入同一令牌');
   }
 
   /* ── 小工具 ─────────────────────────────────────────────────────────── */

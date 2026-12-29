@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import zcx.datainsight.cap.device.KeystoreProtector
 import zcx.datainsight.cap.device.KeystoreStudioSecretCodec
 import zcx.datainsight.platform.LocalServices
@@ -40,9 +41,11 @@ open class AppContainer(val application: Application) {
         DatasetSandbox(File(application.filesDir.canonicalPath, AppViewModel.SANDBOX_DIR))
     }
 
-    open val credentialSlots = HashMap<String, CredentialStore>()
+    /* I-6（2026-12-29）：凭据槽会被主线程与 IO 协程同时取用（各档案保存/测试/状态读取），
+     * HashMap.getOrPut 并发写可能丢条目或抛内部异常；改 ConcurrentHashMap.computeIfAbsent。 */
+    open val credentialSlots = ConcurrentHashMap<String, CredentialStore>()
 
-    open fun storeFor(profileId: String): CredentialStore = credentialSlots.getOrPut(profileId) {
+    open fun storeFor(profileId: String): CredentialStore = credentialSlots.computeIfAbsent(profileId) {
         CredentialStore(
             File(application.filesDir, ModelCredential.DIR),
             KeystoreProtector(),
