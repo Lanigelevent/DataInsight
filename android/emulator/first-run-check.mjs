@@ -16,6 +16,7 @@
  * 用法：
  *   node android/emulator/first-run-check.mjs [--serial emulator-5554] [--apk <apk 路径>]
  *   --apk  先安装指定 APK（-r -d）；不给则要求目标模拟器已安装应用
+ *   DI_FIRST_RUN_REGISTRY=<file>  用临时 AVD 登记簿（如 DI-API34 跨 API/大字体验证）；默认专用登记簿
  *
  * 产物：android/emulator/runs/first-run-check-<时间戳>.log
  * =============================================================================
@@ -34,7 +35,9 @@ const SDK = process.env.ANDROID_HOME ?? path.join(TOOLCHAIN, 'android-sdk');
 const ADB = path.join(SDK, 'platform-tools/adb.exe');
 const PACKAGE = 'zcx.datainsight';
 const ACTIVITY = 'zcx.datainsight/.MainActivity';
-const REGISTRY = path.join(EMU_DIR, 'dedicated-avds.json');
+const REGISTRY = process.env.DI_FIRST_RUN_REGISTRY
+  ? path.resolve(process.env.DI_FIRST_RUN_REGISTRY)
+  : path.join(EMU_DIR, 'dedicated-avds.json');
 const RUNS = path.join(EMU_DIR, 'runs');
 
 function argValue(name, fallback) {
@@ -380,9 +383,21 @@ async function main() {
       await sleep(800);
       f = { ok: true, frame: await dump() };
     }
-    const statsValue = valueAboveLabel(f.frame, '表格张数');
+    let statsValue = valueAboveLabel(f.frame, '表格张数');
+    for (let i = 0; i < 2 && statsValue === null; i++) {
+      adbText(['shell', 'input', 'swipe', '540', '1900', '540', '1000', '350'], 30000);
+      await sleep(600);
+      const statsFrame = await dump();
+      const found = valueAboveLabel(statsFrame, '表格张数');
+      if (found !== null) {
+        statsValue = found;
+        f = { ok: true, frame: statsFrame };
+      }
+    }
     await sleep(500);
-    for (let i = 0; i < 2 && !hasText(await dump(), '样例 · 门店月度销售'); i++) {
+    for (let i = 0; i < 3; i++) {
+      const cardTry = await dump();
+      if (hasText(cardTry, '样例 · 门店月度销售') && hasText(cardTry, '表格 1 张 · CSV')) break;
       adbText(['shell', 'input', 'swipe', '600', '2000', '600', '800', '350'], 30000);
       await sleep(600);
     }

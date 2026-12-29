@@ -186,6 +186,28 @@ if (arg === '--selftest') {
   process.exit(ok ? 0 : 1)
 }
 
+if (arg === '--gen-key') {
+  const privatePath = process.argv[3]
+  const publicPath = argValue('--public-key-out')
+  if (!privatePath || !publicPath) {
+    console.error('用法：node android/slsa-provenance.mjs --gen-key <private.pem> --public-key-out <public.pem>')
+    process.exit(2)
+  }
+  try {
+    if (fs.existsSync(privatePath)) throw new Error(`拒绝覆盖已有私钥：${privatePath}`)
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    fs.mkdirSync(path.dirname(path.resolve(privatePath)), { recursive: true })
+    fs.mkdirSync(path.dirname(path.resolve(publicPath)), { recursive: true })
+    fs.writeFileSync(privatePath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' })
+    fs.writeFileSync(publicPath, publicKey.export({ type: 'spki', format: 'pem' }), 'utf8')
+    console.log(`generated Ed25519 provenance key: private=${privatePath} public=${publicPath} key=${publicKeyFingerprint(publicKey)}`)
+    process.exit(0)
+  } catch (e) {
+    console.error(`[x] 生成密钥失败：${e.message}`)
+    process.exit(1)
+  }
+}
+
 if (arg === '--verify') {
   const provPath = process.argv[3]
   const pubPath = argValue('--public-key')
@@ -206,7 +228,7 @@ if (arg === '--verify') {
 }
 
 if (!arg) {
-  console.error('用法：node android/slsa-provenance.mjs <apk> [--sign-key <private.pem>] | --verify <provenance.json> --public-key <pub.pem> | --selftest')
+  console.error('用法：node android/slsa-provenance.mjs <apk> [--sign-key <private.pem>] | --gen-key <private.pem> --public-key-out <public.pem> | --verify <provenance.json> --public-key <pub.pem> | --selftest')
   process.exit(2)
 }
 

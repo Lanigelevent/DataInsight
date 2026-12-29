@@ -250,8 +250,12 @@ try {
   }
   capture('datasets', 'datasets.xml')
 
-  /* 聊天 + 设置气泡：只点表格卡（prose 卡进的是阅读页） */
+  /* 聊天 + 设置气泡：只点表格卡（prose 卡进的是阅读页）；卡片可能在首屏折叠线下方，先滚动再点 */
   let openedCard = tapTableCard(f)
+  for (let i = 0; i < 3 && !openedCard; i++) {
+    adb(['shell', 'input', 'swipe', '600', '1900', '600', '900', '350'])
+    sleep(700); f = dump(); openedCard = tapTableCard(f)
+  }
   sleep(2200)
   f = dump()
   if (!f.includes('分析设定') && !f.includes('开始分析')) {

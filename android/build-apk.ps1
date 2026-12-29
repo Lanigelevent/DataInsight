@@ -100,8 +100,16 @@ try {
     Write-Host "[provenance] 生成 SBOM 与 SLSA 来源证明..."
     & $Node (Join-Path $Android "supply-chain-audit.mjs")
     if ($LASTEXITCODE -ne 0) { throw "供应链审计/SBOM 生成失败（exit $LASTEXITCODE）：禁止分发" }
+    $ProvKey = $env:DI_PROVENANCE_KEY
+    if (-not $ProvKey) {
+        $DefaultProvKey = Join-Path $HOME ".workbuddy\secrets\datainsight-provenance-ed25519.pem"
+        if (Test-Path $DefaultProvKey) {
+            $ProvKey = $DefaultProvKey
+            Write-Host "[provenance] 使用本机默认签名密钥（$DefaultProvKey）"
+        }
+    }
     $ProvArgs = @((Join-Path $Android "slsa-provenance.mjs"), $Dest)
-    if ($env:DI_PROVENANCE_KEY) { $ProvArgs += @("--sign-key", $env:DI_PROVENANCE_KEY) }
+    if ($ProvKey) { $ProvArgs += @("--sign-key", $ProvKey) }
     & $Node @ProvArgs
     if ($LASTEXITCODE -ne 0) { throw "SLSA 来源证明生成失败（exit $LASTEXITCODE）：禁止分发" }
     Write-Host "完成：$Dest"

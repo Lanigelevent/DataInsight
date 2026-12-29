@@ -5,9 +5,10 @@
  *   node android/release-verify.mjs --selftest
  * 校验：APK ↔ sidecar 摘要/大小/四组指纹形状；APK ↔ provenance subject/提交祖先；
  *       APK 干净审计（调用 audit-apk.mjs）；SBOM CycloneDX 组件完整性。
- * 不联网、不读凭据；签名密钥按用户 2026-12-26 决定暂缓，provenance 的 signed=false 如实显示而不伪造通过。
+ * 不联网、不读凭据；provenance signed=true 且提供公钥（默认 android/provenance-public.pem）时离线验签；
+ * signed=false 如实告警而不伪造通过。
  */
-import { createHash } from 'node:crypto'
+import { createHash, createPublicKey, constants as cryptoConstants, verify as cryptoVerify } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -19,6 +20,33 @@ const REPO = path.resolve(HERE, '..')
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 const HEX64 = /^[0-9a-f]{64}$/
 const GROUPS = ['shell', 'capability', 'upstream', 'criteria']
+
+function canonicalForSignature(prov) {
+  const { signed, signature, note, ...rest } = prov
+  return JSON.stringify(rest)
+}
+
+function verifyProvenanceSignature(prov, publicKeyPem) {
+  try {
+    const publicKey = createPublicKey(publicKeyPem)
+    const fingerprint = sha256(publicKey.export({ type: 'spki', format: 'der' })).slice(0, 32)
+    if (fingerprint !== prov.signature?.keyFingerprint) return '公钥指纹与签名不匹配'
+    const data = Buffer.from(canonicalForSignature(prov), 'utf8')
+    const signature = Buffer.from(String(prov.signature?.value || ''), 'base64')
+    let ok = false
+    if (prov.signature?.alg === 'ed25519') ok = cryptoVerify(null, data, publicKey, signature)
+    else if (prov.signature?.alg === 'rsa-pss-sha256') {
+      ok = cryptoVerify('sha256', data, {
+        key: publicKey,
+        padding: cryptoConstants.RSA_PKCS1_PSS_PADDING,
+        saltLength: cryptoConstants.RSA_PSS_SALTLEN_DIGEST,
+      }, signature)
+    }
+    return ok ? '' : '签名校验失败'
+  } catch (error) {
+    return `签名校验异常：${error.message}`
+  }
+}
 
 function readJson(file, label, errors) {
   if (!fs.existsSync(file)) {
@@ -66,7 +94,15 @@ export function verifyRelease(input) {
     if (!/^[0-9a-f]{40}$/.test(prov.source?.commit || '')) errors.push('provenance source.commit 不是 40 位 sha1')
     else if (typeof input.isAncestor === 'function' && !input.isAncestor(prov.source.commit)) errors.push(`provenance 提交不在当前 HEAD 历史上：${prov.source.commit}`)
     if (prov.signed === true && !prov.signature?.value) errors.push('provenance 声明 signed=true 但缺签名')
-    if (prov.signed !== true) warnings.push('provenance signed=false（用户 2026-12-26 决定个人自用暂缓外部签名）')
+    else if (prov.signed === true) {
+      if (typeof input.publicKeyPem === 'string' && input.publicKeyPem.trim()) {
+        const why = verifyProvenanceSignature(prov, input.publicKeyPem)
+        if (why) errors.push(`provenance 签名无效：${why}`)
+      } else {
+        warnings.push('provenance signed=true 但未提供公钥：仅确认签名字段在场，未做离线验签')
+      }
+    }
+    if (prov.signed !== true) warnings.push('provenance signed=false（未启用本地签名密钥；启用后出包链会签）')
   }
   const sbom = readJson(input.sbom, 'SBOM', errors)
   let components = 0
@@ -157,7 +193,9 @@ const apk = path.resolve(arg('--apk', path.join(REPO, `DataInsight-${version}.ap
 const sidecar = path.join(HERE, 'artifacts', `${path.basename(apk)}.build-info.json`)
 const provenance = path.join(HERE, 'artifacts', `${path.basename(apk)}.provenance.json`)
 const sbom = path.resolve(arg('--sbom', path.join(HERE, 'build', 'sbom', 'cyclonedx.json')))
-const result = verifyRelease({ apk, sidecar, provenance, sbom, isAncestor: gitAncestor })
+const publicKeyPath = path.resolve(arg('--public-key', path.join(HERE, 'provenance-public.pem')))
+const publicKeyPem = fs.existsSync(publicKeyPath) ? fs.readFileSync(publicKeyPath, 'utf8') : undefined
+const result = verifyRelease({ apk, sidecar, provenance, sbom, isAncestor: gitAncestor, publicKeyPem })
 if (result.ok) {
   try {
     execFileSync(process.execPath, [path.join(HERE, 'audit-apk.mjs'), apk], { cwd: REPO, stdio: 'pipe', timeout: 120000 })

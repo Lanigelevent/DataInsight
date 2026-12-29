@@ -102,7 +102,8 @@ node android/audit-apk.mjs <apk>
 node android/audit-apk.mjs --emulator android/artifacts/DataInsight-<versionName>-emu.apk
 ```
 
-- 出包链（2026-12-25 起）：随包资产就位 → `clean assembleRelease`（R8/资源收缩真正生效、非 debuggable）→ 落仓库根 → 干净包审计（含 debuggable/签名 v2+v3/证书指纹发布硬化）→ sidecar → SBOM（`android/supply-chain-audit.mjs`）→ SLSA 来源证明（`android/slsa-provenance.mjs`，落 `android/artifacts/<apk>.provenance.json`）；任一失败禁止分发。设置 `DI_PROVENANCE_KEY=<私钥.pem>` 时出包脚本追加 `--sign-key` 生成本地签名来源证明，可用 `node android/slsa-provenance.mjs --verify <provenance.json> --public-key <公钥.pem>` 离线验证（Ed25519 或 RSA-PSS-SHA256；对接 Sigstore/cosign 仍需外部密钥）。
+- 出包链（2026-12-25 起；2026-12-29 起默认本地签名）：随包资产就位 → `clean assembleRelease`（R8/资源收缩真正生效、非 debuggable）→ 落仓库根 → 干净包审计（含 debuggable/签名 v2+v3/证书指纹发布硬化）→ sidecar → SBOM（`android/supply-chain-audit.mjs`）→ SLSA 来源证明（`android/slsa-provenance.mjs`，落 `android/artifacts/<apk>.provenance.json`）；任一失败禁止分发。设置 `DI_PROVENANCE_KEY=<私钥.pem>` 时出包脚本追加 `--sign-key`；未设该环境变量但本机存在 `%USERPROFILE%\.workbuddy\secrets\datainsight-provenance-ed25519.pem` 时自动使用本机默认签名密钥（私钥不入库）。公钥在 `android/provenance-public.pem`（入库、可公开），可用 `node android/slsa-provenance.mjs --verify <provenance.json> --public-key android/provenance-public.pem` 离线验签；`node android/release-verify.mjs` 在 `--public-key` 可读时同时校验签名，否则对 `signed=true` 给出“仅确认字段在场”的告警。
+- 来源证明密钥运维（Ed25519）：生成用 `node android/slsa-provenance.mjs --gen-key %USERPROFILE%\.workbuddy\secrets\datainsight-provenance-ed25519.pem --public-key-out android/provenance-public.pem`（已有同名私钥拒绝覆盖）；备份把私钥复制到同一 secrets 目录的带日期副本（如 `datainsight-provenance-ed25519.backup-<date>.pem`，权限仅本用户）并核对公钥指纹；轮换按“生成新 key → 更新公钥文件 → 重出下一版 provenance → 保留旧公钥指纹记录”执行，不复用同一私钥跨仓。丢失私钥不会破坏既有 APK 安装/升级（APK 签名是另一把 release keystore），只影响新 provenance 的签名连续性。
 - 发布签名前置：`android/release-keystore.properties` 与 `storeFile` 指向的 keystore 必须在本机就位（均 gitignored、不入仓）；缺失时 `build-apk.ps1` 直接拒跑。CI/新机器需由受保护 Secret 注入后重建同一套文件；`debug.keystore` 仅用于本地/QA 构建，不再用于出包。
 - APK 与 sidecar 均不入库（`DataInsight-*.apk` 在 `.gitignore`）。
 - 两个出包入口共用 assets，必须串行；`clean` 清残渣，防增量构建把旧字节留在包里。
@@ -259,7 +260,15 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
 
 ### 7.4 发布回滚演练与制品留存
 
-- **每次正式发布前**：保留上一版 `DataInsight-<version>.apk` + sidecar + provenance + SBOM 到内部归档（不入库、不入公开镜像），并记录其 SHA-256 与 `versionCode`。
+- **单次发布固定流程（1.2.29 起，按序不漏项）**：
+  1. 工作树静止、确认无在途 CI run；改 `android/app/build.gradle` 的 versionCode/versionName，提交源码并记下提交 sha（发布包 provenance 要求干净树）。
+  2. 本地全量门禁：`gradle -p android --no-daemon --offline --rerun-tasks :app:testQaUnitTest :app:detekt :app:lintDebug :app:compileQaAndroidTestKotlin :app:qaCoverageReport`、`node stepx/test/gates.js`、`ci-probe --no-mutations`、`parse-check`、`doc-criteria`；改动判据时跑 LF/CRLF 全量变异并集。
+  3. 出包：`powershell -NoProfile -ExecutionPolicy Bypass -File android\build-apk.ps1`（本地默认签名密钥自动生效则 provenance `signed=true`）；随后 `node android/release-verify.mjs --apk DataInsight-<ver>.apk --sbom android/build/sbom/cyclonedx.json` 与 `node android/build-fingerprint.mjs --check-build-info android/artifacts/DataInsight-<ver>.apk.build-info.json`（带 `DI_STR_AGENT_DIR=<pin>`）均 `ok/current`。
+  4. 保留上一版 APK + sidecar/provenance/SBOM 作回滚候选；记录本版字节/SHA-256/审计条目/sidecar 聚合/SBOM 组件/provenance commit+signed。
+  5. `git push origin master`；用 `android/build/watch-ci.py <head_sha> ...` 按 sha 查 Gitea run 到 completed；分别核对 `gates`/`web`/`android-build` 的 conclusion（`eval-baseline`/`mutations` 在 push 班 skipped，不冒充实跑；gates 若为 studio-check 环境采证缺口 exit 2，按 flake 记账并本地单跑复验，不无限重推）。
+  6. 公开镜像：提交后 `python records/evidence/github-mirror-2026-12-24/sanitize.py export HEAD <outdir>` → 导出树自检（gates/parse/README/残留）→ `upload.py <outdir> --message ...`（外网不稳加重试循环，token 只读入环境变量；登录为空按瞬断重试，非空且非 Lanigelevent 才中止）→ `verify_remote.py <outdir>` 回读 `remote=local bad=0 extra=0`。
+  7. 记录回填：更新发布/真机/模拟器记录、`records/INDEX.md`、`docs/INDEX.md`、`records/current-todos-2026-12-11.md`、changelog；纯 records 提交不改公开镜像；最后核对 `git status` 干净、`master==origin/master`。
+- **真机/模型轮清理前留存用量摘要**（QA/debuggable 包可 `run-as` 时）：`node android/usage-summary.mjs --serial <SERIAL> --out records/evidence/<round>/usage-summary.json`，只聚合 `files/usage/model-usage-*.jsonl` 的次数/成功失败/token/耗时/首字等待；随后才按轮前基线删除本轮 usage 文件或清理行（release 包不可 `run-as`，须在 QA 窗口执行）。
 - **回滚目标 ≤15 分钟**：停止分发新包 → 检查故障是否可先用功能开关（如外发同意/解析器/模型目录）降级 → 需要整包回退时发布上一版包并保留数据兼容（存储 schema 只做向前兼容的加字段；迁移幂等）。
 - **签名不可逆提醒**：debug 与 release 签名互不覆盖；跨签名切换需备份/导出→卸载→重装→导入，且 AndroidKeyStore 中的模型 Key/Studio 会话密钥不会随备份恢复（需重新配置/登录）。
 - **发布后**：核对新包 `audit-apk.mjs` 通过、`provenance.json` subject sha256 与 APK 一致、SBOM 生成；在内部→稳定两个通道分批放量，出现崩溃/ANR 升高或核心任务失败率异常立即停止放量并按上一条回滚。
