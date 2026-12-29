@@ -18,7 +18,7 @@ class InProcessAgentsTest {
         assertEquals(AnalysisPaths.IN_PROCESS_AGENT_ID, p.id)
         assertTrue("canReport 为假时界面不给「开始分析」", p.canReport)
         assertTrue("追问方法位留空会被判成「这个智能体没有追问能力」", p.followupMethod.isNotEmpty())
-        assertEquals("AI 生成（进程内）", p.name)
+        assertEquals("本机分析（进程内）", p.name)
     }
 
     @Test

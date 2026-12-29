@@ -247,7 +247,7 @@ internal fun AgentDeclaration(agent: AgentProfile?, catalog: AbilityCatalog) {
     val who = agent?.name?.ifBlank { agent.id }.orEmpty()
     val line = when {
         agent == null -> "智能体档案还在加载或尚未合成：重进一次分析页让它再读一遍（不是你没选——这一步本来不用选）"
-        tools.isEmpty() -> "分析由「$who」完成 · ${kind}未声明自带工具"
+        tools.isEmpty() -> "分析由「$who」完成 · ${kind}本机执行"
         else -> "分析由「$who」完成 · ${kind}自带 ${tools.size} 个工具：${tools.joinToString("、")}"
     }
     Text(

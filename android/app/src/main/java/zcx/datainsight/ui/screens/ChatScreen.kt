@@ -692,21 +692,23 @@ private fun LazyListScope.chatSettingsItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                AgentDeclaration(
+                    agent = state.agents.firstOrNull { it.id == state.selectedAgentId },
+                    catalog = state.catalog,
+                )
+                /* 模型与主操作常驻首屏：首次进入不用滚动就能看到当前模型并开始分析；
+                 * 行业 / 报告种类 / 详尽程度 / 目标收进「改设置」折叠区。 */
+                ChatModelAndRun(state, actions, onNote, props.goalDraft)
                 TextButton(
                     onClick = { onToggle() },
                     contentPadding = PaddingValues(0.dp),
                 ) { Text(if (settingsOpen) "收起设置" else "改设置") }
-            if (settingsOpen) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("分析设定", style = MaterialTheme.typography.titleSmall)
-                    AgentDeclaration(
-                        agent = state.agents.firstOrNull { it.id == state.selectedAgentId },
-                        catalog = state.catalog,
-                    )
-                    ChatRoleAndOptions(state, specs, actions, onNote, dataset.proseChars > 0, props.goalDraft)
-                    ChatModelAndRun(state, actions, onNote, props.goalDraft)
+                if (settingsOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("分析设定", style = MaterialTheme.typography.titleSmall)
+                        ChatRoleAndOptions(state, specs, actions, onNote, dataset.proseChars > 0, props.goalDraft)
+                    }
                 }
-            }
             }
         }
     }
@@ -825,7 +827,6 @@ private fun ChatRoleAndOptions(
             )
             ReportMaterialPolicy.note(hasText, localBrief)?.let { NoteBanner(it) }
         }
-        if (localBrief) NoteBanner(LocalReportPolicy.NOTE)
         for (spec in specs) {
             DropdownPicker(
                 spec = DropdownSpec(spec.label, spec.resolve(state.analysisChoices[spec.name]), spec.values),
@@ -870,6 +871,16 @@ private fun ChatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (St
             },
             onOpenSettings = actions.onOpenSettings,
         )
+        if (LocalReportPolicy.isLocalSelected(state.selectedModelId)) {
+            NoteBanner(LocalReportPolicy.NOTE)
+        }
+        if (state.modelChoices.none { it.ready && it.channel != null }) {
+            Text(
+                "当前未接入 AI 模型：用固定规则也能出报告；点上方模型一行可去设置接入模型。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         state.actionError?.let { ErrorBanner(message = "操作未完成：$it") }
         state.agentError?.let { ErrorBanner(message = "上一次分析未完成：$it") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -976,8 +987,8 @@ private fun rememberChatBasics(
         reportEngineLabel(engineId),
         AnalysisOptions.summary(specs, summaryChoices),
     ).filter { it.isNotBlank() }.joinToString(" · ")
-    // 还没有报告时设置气泡默认展开（"自动弹出分析设置入口"）；出过报告后收起成一行，可点开改。
-    val settingsOpenState = rememberSaveable(dataset.datasetId, report?.generatedAt) { mutableStateOf(report == null) }
+    // 首屏只留模型与主操作；高级设定默认收起，点「改设置」再展开，避免新用户一进来就面对一屏下拉。
+    val settingsOpenState = rememberSaveable(dataset.datasetId, report?.generatedAt) { mutableStateOf(false) }
     /* 批次C：打开历史会话时按 messages[] 还原"问-答"与其它消息；没有快照就是空流。
      * 报告只认这份会话自己的 reportId（由归档提供正文），不拿全局最近报告顶位。 */
     val restoredForThis = restored?.takeIf { it.id == sessionId && it.datasetId == dataset.datasetId }

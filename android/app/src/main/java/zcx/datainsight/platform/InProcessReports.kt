@@ -63,7 +63,7 @@ data class InProcessRunContext(
  * 并把 `isModel` 说成 false（决策 D-12）。
  */
 object InProcessReports {
-    const val AGENT_NAME = "AI 生成（进程内）"
+    const val AGENT_NAME = "本机分析（进程内）"
 
     /** 通道计划到由谁生成说法：确定性叙述与事实叙述都是"不使用 AI 模型（固定规则）"，classic 才谈模型通道。 */
     fun transportFor(plan: ChannelPlan): String = when (plan) {

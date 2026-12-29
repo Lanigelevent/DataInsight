@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.dataset.ImportResult
 
 @RunWith(AndroidJUnit4::class)
@@ -41,6 +42,27 @@ class SampleImportFlowTest {
         assertTrue(done.agentReport?.highlights?.isNotEmpty() == true)
         assertEquals("", done.datasetQuery)
         assertTrue(done.datasets.any { it.datasetId == done.selectedDatasetId })
+        val sample = done.datasets.first { it.name == AppViewModel.SAMPLE_NAME }
+        assertEquals(1, sample.tableCount)
+        assertEquals("csv", sample.format)
+        assertEquals("表格 1 张", DatasetMetricsWording.shape(sample))
+        assertEquals(1, DatasetMetricsWording.effectiveTableTotal(done.datasets))
+    }
+
+    @Test
+    fun 粘贴表格的提示格式与卡片存储格式一致() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = AppViewModel(app)
+        awaitState(vm) { it.agents.isNotEmpty() && it.sandboxDir.isNotBlank() }
+        vm.importDataset("粘贴样本", "门店,销售额\n东城,12800\n西城,9600\n")
+        val done = awaitState(vm) {
+            it.fileImportNotice.isNotBlank() && it.datasets.any { d -> d.name == "粘贴样本" } || it.runError != null
+        }
+        assertNull("粘贴导入不应失败：${done.runError}", done.runError)
+        assertEquals("已导入《粘贴样本》：表格 1 张，格式 csv", done.fileImportNotice)
+        val item = done.datasets.first { it.name == "粘贴样本" }
+        assertEquals(1, item.tableCount)
+        assertEquals("csv", item.format)
     }
 
     @Test

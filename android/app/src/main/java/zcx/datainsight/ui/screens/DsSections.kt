@@ -61,6 +61,7 @@ import zcx.datainsight.platform.AgentReport
 import zcx.datainsight.platform.DatasetContentKind
 import zcx.datainsight.platform.DatasetSummary
 import zcx.datainsight.platform.DestructiveWording
+import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.DeviceCap
 import zcx.datainsight.platform.DeviceCapWording
 import zcx.datainsight.platform.ExportFormat
@@ -484,7 +485,7 @@ Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
 @Composable
 internal fun DsDataOverview(state: AppUiState) {
     val datasets = state.datasets
-    val tables = datasets.sumOf { it.tableCount }
+    val tables = DatasetMetricsWording.effectiveTableTotal(datasets)
     val images = datasets.sumOf { it.imageCount }
     val proseChars = datasets.sumOf { it.proseChars }
     SectionCard(

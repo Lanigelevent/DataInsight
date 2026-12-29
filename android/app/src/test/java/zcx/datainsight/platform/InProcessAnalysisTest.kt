@@ -91,7 +91,7 @@ class InProcessAnalysisTest {
         assertFalse("用户本来就没选通道 ⇒ 不是降级；报成降级会把「没配置」演成「配置坏了」", report.degraded)
         assertEquals("", report.engine?.fallbackReason)
         assertEquals("不使用 AI 模型（固定规则）", report.engine?.label)
-        assertEquals("进程内这路的 agentName 要说清是谁", "AI 生成（进程内）", report.agentName)
+        assertEquals("进程内这路的 agentName 要说清是谁", "本机分析（进程内）", report.agentName)
     }
 
     @Test
@@ -138,7 +138,7 @@ class InProcessAnalysisTest {
         model = "",
         chosen = chosen,
         readiness = readiness,
-        agentName = "AI 生成（进程内）",
+        agentName = "本机分析（进程内）",
     )
 
     @Test

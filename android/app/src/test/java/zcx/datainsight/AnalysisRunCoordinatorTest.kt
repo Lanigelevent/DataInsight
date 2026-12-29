@@ -239,7 +239,7 @@ class AnalysisRunCoordinatorTest {
     fun `确定性路径成功时发布报告并清空运行位`() = runBlocking {
         val report = AgentReport(
             agentId = AnalysisPaths.IN_PROCESS_AGENT_ID,
-            agentName = "AI 生成（进程内）",
+            agentName = "本机分析（进程内）",
             datasetId = "ds_1",
             datasetName = "样例",
             goal = "看趋势",
@@ -271,7 +271,7 @@ class AnalysisRunCoordinatorTest {
     fun `确定性路径收尾不误清另一条通道的停止指针`() = runBlocking {
         val report = AgentReport(
             agentId = AnalysisPaths.IN_PROCESS_AGENT_ID,
-            agentName = "AI 生成（进程内）",
+            agentName = "本机分析（进程内）",
             datasetId = "ds_1",
             datasetName = "样例",
             goal = "看趋势",
@@ -294,7 +294,7 @@ class AnalysisRunCoordinatorTest {
 
     private fun reportFixture(report: String = "旧轮正文") = AgentReport(
         agentId = AnalysisPaths.IN_PROCESS_AGENT_ID,
-        agentName = "AI 生成（进程内）",
+        agentName = "本机分析（进程内）",
         datasetId = "ds_1",
         datasetName = "样例",
         goal = "看趋势",
@@ -310,7 +310,7 @@ class AnalysisRunCoordinatorTest {
     fun `迟到结果不发布不覆盖新一轮运行位`() = runBlocking {
         val report = AgentReport(
             agentId = AnalysisPaths.IN_PROCESS_AGENT_ID,
-            agentName = "AI 生成（进程内）",
+            agentName = "本机分析（进程内）",
             datasetId = "ds_1",
             datasetName = "样例",
             goal = "看趋势",

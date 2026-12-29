@@ -291,10 +291,11 @@ fun importDataset(name: String, csv: String) {
             withContext(Dispatchers.IO) {
                 host.migrateOnce()
                 val decision = ImportDecision.decide("$sourceName.txt", csv.toByteArray(Charsets.UTF_8)).getOrThrow()
+                val tableMetrics = DatasetMetrics(tableCount = 1)
                 val result = when (decision) {
                     is ImportDecision.Table -> {
                         val payload = StrictDatasetCsv.encode(decision.table.columns, decision.table.rows)
-                        host.runImport(sourceName, payload).also { r ->
+                        host.runImport(sourceName, payload, metrics = tableMetrics).also { r ->
                             if (r is ImportResult.Ok) sandbox.attachSource(r.entry.id, "$sourceName.txt", csv.toByteArray(Charsets.UTF_8))
                         }
                     }
@@ -307,7 +308,7 @@ fun importDataset(name: String, csv: String) {
                     is ImportDecision.Mixed -> {
                         val tableCsv = StrictDatasetCsv.encode(decision.table.columns, decision.table.rows)
                         val text = decision.prose.content.segments.joinToString("\n\n") { it.text }
-                        host.runImportMixed(sourceName, tableCsv, text).also { r ->
+                        host.runImportMixed(sourceName, tableCsv, text, metrics = tableMetrics).also { r ->
                             if (r is ImportResult.Ok) sandbox.attachSource(r.entry.id, "$sourceName.txt", csv.toByteArray(Charsets.UTF_8))
                         }
                     }
@@ -318,10 +319,28 @@ fun importDataset(name: String, csv: String) {
                             "paste_import_finished",
                             fields = mapOf("kind" to decision::class.simpleName, "chars" to csv.length, "ok" to true),
                         )
+                        val displayFormat = DatasetAuthority
+                            .summary(result.entry, sandbox.sourceOf(result.entry.id))
+                            .format
+                            .ifBlank { "csv" }
                         notice = when (decision) {
-                            is ImportDecision.Table -> ImportWording.table(sourceName, decision.table)
-                            is ImportDecision.Prose -> ImportWording.prose(sourceName, decision, decision.prose.content.segments.joinToString("\n\n") { it.text }, decision.prose.content.segments.size)
-                            is ImportDecision.Mixed -> ImportWording.mixed(sourceName, decision.table, decision.prose)
+                            is ImportDecision.Table -> ImportWording.table(
+                                sourceName,
+                                decision.table.copy(format = displayFormat),
+                                tableMetrics,
+                            )
+                            is ImportDecision.Prose -> ImportWording.prose(
+                                sourceName,
+                                decision,
+                                decision.prose.content.segments.joinToString("\n\n") { it.text },
+                                decision.prose.content.segments.size,
+                            )
+                            is ImportDecision.Mixed -> ImportWording.mixed(
+                                sourceName,
+                                decision.table.copy(format = displayFormat),
+                                decision.prose,
+                                tableMetrics,
+                            )
                         }
                         TaskCheckpoints.complete(taskId, metadata = mapOf("datasetId" to result.entry.id))
                         null
@@ -417,16 +436,6 @@ fun reimportDataset(id: String, shape: zcx.datainsight.platform.dataset.Reimport
 }
 
 /**
- * 导入内置样例（P1-3）：空态里的一键可跑数据。
- *
- * 样例刻意是三门店 × 两月 × 两品类的销售表——有指标、有维度、有时间列，
- * 第一次打开就能把「智能体分析」整条链路走通，不用先自己编一份 CSV。
- */
-fun importSampleDataset() {
-    importDataset(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV)
-}
-
-/**
  * 导入样例并**直接跑一轮分析**（P1-3「导入即出报告」）。
  *
  * 确认动线落在按钮文案上（「导入样例并立即分析」）——用户点之前就知道它会分析，
@@ -451,7 +460,12 @@ fun runSampleImport(generation: Int) {
         val imported = try {
             withContext(Dispatchers.IO) {
                 host.migrateOnce()
-                when (val result = host.runImport(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV)) {
+                val result = host.runImport(
+                    AppViewModel.SAMPLE_NAME,
+                    AppViewModel.SAMPLE_CSV,
+                    metrics = DatasetMetrics(tableCount = 1),
+                )
+                when (result) {
                     is ImportResult.Ok -> {
                         val entry = result.entry
                         val listing = sandbox.list()

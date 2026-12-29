@@ -38,6 +38,7 @@ import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.DatasetContentKind
 import zcx.datainsight.platform.ModelChannelRows
 import zcx.datainsight.platform.StorageRows
+import zcx.datainsight.platform.dataset.DatasetMetricsWording
 import zcx.datainsight.platform.agent.ModelAccess
 import zcx.datainsight.platform.agent.ModelOption
 import zcx.datainsight.ui.AppTheme
@@ -216,7 +217,7 @@ private fun OverviewContentCard(state: AppUiState, onOpenAnalyze: () -> Unit) {
             tableFiles = datasets.count { it.contentKind == DatasetContentKind.TABLE },
             proseFiles = datasets.count { it.contentKind == DatasetContentKind.PROSE },
             mixedFiles = datasets.count { it.contentKind == DatasetContentKind.MIXED },
-            tables = datasets.sumOf { it.tableCount },
+            tables = DatasetMetricsWording.effectiveTableTotal(datasets),
             images = datasets.sumOf { it.imageCount },
             ocrImages = datasets.sumOf { it.ocrImageCount },
             proseChars = datasets.sumOf { it.proseChars },

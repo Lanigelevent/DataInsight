@@ -2930,6 +2930,7 @@ export const PARSE_TARGETS = [
   'emulator/build-emu.mjs',
   'emulator/run-check.mjs',
   'emulator/launch-emulator.mjs',
+  'emulator/first-run-check.mjs',
   /* 批 CT-1-f：变异表的两支盘点量具（都只读、零副作用）。
    * expect-audit 数"还有多少支靶指着已退役的尺"，scope-audit 数"某把尺的靶里哪些真要动"——
    * 本轮就是靠后者把工作量从误估的 266 支纠正到 121 支（子串匹配把 -wiring 算进来了）。

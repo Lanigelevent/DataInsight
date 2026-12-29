@@ -40,8 +40,8 @@ android {
         }
         // 1.2.2：全局概览、全内容分析、历史报告、运行日志与图片 OCR 多形态导入。
         // versionCode 必须往前走，否则真机覆盖安装会被系统当成"同级或更旧"。
-        versionCode 30
-        versionName "1.2.27"
+        versionCode 31
+        versionName "1.2.28"
         // 1.2.27（2026-12-29）：非真机项全量收口——G-4 复制/分享/加密分享统一走 ReportSanitizer；
         // G-3 Web API Key 改 sessionStorage（旧 localStorage 键迁移即删）；I-4 stepx 缺省 sign 鉴权 +
         // POST Host/Origin/Content-Type 边界 + import_file 限 inbox/ 并拒敏感文件；死代码/未装配 Repository

@@ -53,6 +53,19 @@ class DatasetMetricsTest {
     }
 
     @Test
+    fun `纯表格旧记录按一张计且汇总与卡片同口径`() {
+        assertEquals(1, DatasetMetricsWording.effectiveTableCount(zcx.datainsight.platform.DatasetContentKind.TABLE, 0))
+        assertEquals(2, DatasetMetricsWording.effectiveTableCount(zcx.datainsight.platform.DatasetContentKind.TABLE, 2))
+        assertEquals(0, DatasetMetricsWording.effectiveTableCount(zcx.datainsight.platform.DatasetContentKind.PROSE, 0))
+        assertEquals(0, DatasetMetricsWording.effectiveTableCount(zcx.datainsight.platform.DatasetContentKind.MIXED, 0))
+        val sample = summary(rows = 12, columns = 5, tableCount = 0)
+        assertEquals(1, DatasetMetricsWording.effectiveTableTotal(listOf(sample)))
+        assertEquals("表格 1 张", DatasetMetricsWording.shape(sample))
+        val prose = summary(rows = 0, columns = 0, proseChars = 120, tableCount = 0)
+        assertEquals(0, DatasetMetricsWording.effectiveTableTotal(listOf(prose)))
+    }
+
+    @Test
     fun `计数合法性拒绝负数与 OCR 超过图片总数`() {
         assertTrue(DatasetMetrics(18, 74, 32).isValid())
         assertTrue(DatasetMetrics(0, 0, 0).isValid())

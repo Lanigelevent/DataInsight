@@ -46,7 +46,7 @@ class ReportEvidenceBuilderTest {
         val summary = ReportEvidenceBuilder.deterministic(dataset, identity, ledger)
         val markdown = ReportExport.auxiliary(AgentReport(
             agentId = "stragent-in-process",
-            agentName = "AI 生成（进程内）",
+            agentName = "本机分析（进程内）",
             datasetId = identity.id,
             datasetName = "销售",
             goal = "看差异",

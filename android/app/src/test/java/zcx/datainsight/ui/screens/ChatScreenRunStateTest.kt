@@ -576,6 +576,27 @@ class ChatScreenRunStateTest {
     }
 
     @Test
+    @Config(qualifiers = "w369dp-h822dp-port")
+    fun 首屏常驻模型与开始分析_高级设定默认收起可展开() {
+        val profile = zcx.datainsight.platform.agent.InProcessAgents.profile()
+        render(
+            AppUiState(
+                selectedDatasetId = "ds-1",
+                agents = listOf(profile),
+                selectedAgentId = profile.id,
+            ),
+            dataset = sampleDataset,
+        )
+        compose.onNodeWithText("开始分析").assertIsDisplayed()
+        compose.onNodeWithText("不使用 AI 模型（按固定规则计算）").assertIsDisplayed()
+        compose.onNodeWithText("当前未接入 AI 模型", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("分析设定").assertDoesNotExist()
+        compose.onNodeWithText("改设置").assertIsDisplayed().performClick()
+        compose.onNodeWithText("分析设定").assertExists()
+        compose.onNodeWithText("收起设置").assertExists()
+    }
+
+    @Test
     fun localModel_showsBriefOnlyNote() {
         render(AppUiState(selectedDatasetId = "ds-1", selectedModelId = "local"))
         reveal("本地模型仅支持简略报告", substring = true)

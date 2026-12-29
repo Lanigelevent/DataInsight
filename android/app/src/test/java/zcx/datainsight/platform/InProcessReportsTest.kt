@@ -57,7 +57,7 @@ class InProcessReportsTest {
     fun 折算逐键落位且溯源裁决带过去() {
         val report = InProcessReports.of(view, run(3), ledger = null, ctx = ctx())
         assertEquals(AnalysisPaths.IN_PROCESS_AGENT_ID, report.agentId)
-        assertEquals("AI 生成（进程内）", report.agentName)
+        assertEquals("本机分析（进程内）", report.agentName)
         assertEquals("样本表", report.datasetName)
         assertEquals("ds-1", report.datasetId)
         assertEquals("看看渠道差异", report.goal)

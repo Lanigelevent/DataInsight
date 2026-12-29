@@ -216,11 +216,11 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { ModelsEntryCard(actions) }
         item { StorageCard(state) }
         item { AppearanceCard(themeMode, actions) }
         item { BackupCard(actions) }
         item { NotificationPermissionCard() }
-        item { ModelsEntryCard(actions) }
         item { TelemetryCard(telemetryOptIn, actions) }
         item { DiagnosticsCard(state, actions) }
         item { CapabilitiesCard(state) }
@@ -310,7 +310,7 @@ private fun BackupCard(actions: SettingsActions) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "留空导出明文备份；填写口令后使用 PBKDF2-HMAC-SHA256 + AES-256-GCM 加密，恢复时需要同一口令。导入只新增缺失项，不覆盖已有记录。",
+            "留空导出明文备份；填写口令后加密导出，恢复时需要同一口令。导入只新增缺失项，不覆盖已有记录。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -450,7 +450,7 @@ private fun ModelsEntryCard(actions: SettingsActions) {
         title = "模型与接入",
         tone = SectionTone.MODEL,
         icon = AppIcons.AutoAwesome,
-        subtitle = "服务商 API、Step Studio、AMOO 与本机模型统一在这一页",
+        subtitle = "服务商 API、Step Studio、AMOO 与本机模型统一在这一页；不配置也能先用固定规则出报告",
         ),
     ) {
         OutlinedButton(onClick = actions.onOpenModels, modifier = Modifier.fillMaxWidth()) {
@@ -577,6 +577,12 @@ internal fun ModelAccessCard(state: AppUiState, actions: SettingsActions) {
         ),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (usableModels == 0) {
+                NoteBanner(
+                    "还没接入 AI 模型：不接入也能用固定规则出报告。要用 AI，推荐先选「服务商 API」填入 Key；" +
+                        "也可以登录 Step Studio 或下载本机模型，AMOO 为可选进阶。",
+                )
+            }
             ModelRouteNote(state)
             /* 三行来源概览常驻，细节收进二级（点开才占版面）。三行之间**不是互斥选择**：
              * 它们各自配置、彼此共存，所以这里没有"选中哪一条"的语义，只有"展开哪一份细节"。 */
@@ -909,7 +915,7 @@ private fun ProviderSearchField(query: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
-        label = { Text("搜索服务商（名称 / 厂商 / 默认模型 / 地址）") },
+        label = { Text("搜索服务商") },
         singleLine = true,
         leadingIcon = { Icon(AppIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
         trailingIcon = {
@@ -1089,6 +1095,7 @@ private fun ProviderPickRow(provider: ModelProvider, state: AppUiState, onPick: 
                 text = if (ready) "已配置" else "已存",
                 tone = if (ready) Tone.SUCCESS else Tone.NEUTRAL,
             )
+            else -> Text("选择", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

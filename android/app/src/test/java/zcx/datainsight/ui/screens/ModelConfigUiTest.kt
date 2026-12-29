@@ -183,7 +183,7 @@ class ModelConfigUiTest {
         compose.setContent { DataInsightTheme { ModelsScreen(state = AppUiState()) } }
         compose.onNode(hasText("服务商 API") and hasClickAction()).performClick()
         compose.onNodeWithText("选择服务商").performClick()
-        compose.onNode(hasText("搜索服务商（名称 / 厂商 / 默认模型 / 地址）") and hasSetTextAction())
+        compose.onNode(hasText("搜索服务商") and hasSetTextAction())
             .performTextInput("Token Plan")
         compose.onNodeWithText("阿里云百炼（Qwen Token Plan）").assertIsDisplayed()
         compose.onNodeWithText("智谱（GLM）").assertDoesNotExist()

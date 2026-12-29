@@ -11,7 +11,7 @@ import zcx.datainsight.platform.agent.SemanticDefinitions
 class ReportProvenanceLineTest {
     private fun reportWith(verdict: ProvenanceVerdict?) = AgentReport(
         agentId = "stragent-in-process",
-        agentName = "AI 生成（进程内）",
+        agentName = "本机分析（进程内）",
         datasetId = "ds-1",
         datasetName = "渠道表",
         goal = "看看渠道差异",

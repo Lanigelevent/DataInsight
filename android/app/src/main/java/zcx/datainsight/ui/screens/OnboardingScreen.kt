@@ -196,7 +196,7 @@ private fun InitPage(localReady: Boolean, onNext: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text(
             if (localReady)
-                "str-agent core 已在本进程内加载，报告与追问都全部在本机完成，不联网。"
+                "本机分析已就绪：默认用固定规则在本机生成报告，不出网；配置远端模型时，发送前会展示脱敏预览并征求你的同意。"
             else
                 "正在读取 core 的能力声明并合成本机智能体档案，通常不到一秒。",
             style = MaterialTheme.typography.bodyMedium,
@@ -249,7 +249,7 @@ private fun ReadyPage(onComplete: () -> Unit, onImportSample: () -> Unit) {
                     )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "一份 6 行 4 列的销售表，跑一遍完整分析流程。",
+                    "一份门店月度销售样例表，导入后自动生成第一份分析报告。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -16,7 +16,7 @@ import zcx.datainsight.platform.AgentProfile
  * 两条刻意的"不写"：
  * ① **工具面留空**——core 声明的是能力面（report / followup / review / editorial / mcp-bridge），
  *    不是某个智能体自带的工具清单；把能力 id 抄成 `tools` 就是拿另一种东西冒充这一种，
- *    界面会照既有分支如实说「未声明自带工具」（**D3-D-047** 的口径：权威是档案声明，没写就不编）。
+ *    界面会照既有分支如实说「本机执行」（**D3-D-047** 的口径：权威是档案声明，没写就不编）。
  * ② **`reportMethod` / `followupMethod` 用本机标识**——这两个字段是**引擎侧概念**，
  *    进程内那一路不发方法名（`InProcessAnalysis` 直接调 `AgentHost.report/followup`）。
  *    它们只用于 `canReport` 与 `profile.followupMethod.isEmpty()` 那两处"有没有这个能力"的判断，
@@ -30,8 +30,8 @@ object InProcessAgents {
 
     fun profile(): AgentProfile = AgentProfile(
         id = AnalysisPaths.IN_PROCESS_AGENT_ID,
-        name = "AI 生成（进程内）",
-        summary = "报告与追问都在本进程里由 str-agent core 计算，全部在本机完成，不联网；数字出自本仓事实账本。",
+        name = "本机分析（进程内）",
+        summary = "报告与追问默认在本进程内计算：固定规则不调用模型，配置模型后由所选模型生成；数字出自本仓事实账本。",
         focus = emptyList(),
         reportMethod = REPORT_METHOD,
         followupMethod = FOLLOWUP_METHOD,

@@ -20,6 +20,7 @@
 | 安卓离线动态 | `gradle -p android :app:detekt :app:testQaUnitTest --no-daemon --offline --rerun-tasks` | detekt（platform + UI）+ JVM 单测；加 `:app:qaCoverageReport` 出离线 JaCoCo 报告 | 是（`android-build` 班） |
 | 安卓设备 | `android\di-gate.cmd <SERIAL>`、`node android/device-check.mjs` | 六步闸门 / 17 步真机回归 | 否 |
 | 模拟器 | `node android/emulator/run-check.mjs` | 日常回归替身 | 否 |
+| 模拟器首启（清数据） | `node android/emulator/first-run-check.mjs --serial emulator-5554 --apk <emu.apk>` | 仅专用 AVD：清应用数据后验三页引导、引导页样例到报告、主按钮到分析后底部概览可返回、设置首屏模型入口、样例统计/格式一致 | 否 |
 | 出包审计 | `android/build-apk.ps1` 内置；`node android/audit-apk.mjs <apk>`；模拟器调试包用 `--emulator <*-emu.apk>` 跳过发布硬化层 | 必带/禁带资产、ABI 面、发布硬化分层 | 否 |
 | 包同源 | `node android/build-fingerprint.mjs --check-build-info <sidecar>` | 全四组指纹 `current` | 否 |
 | 发布物离线复核 | `node android/release-verify.mjs`（`--selftest` 负控自证） | APK↔sidecar 摘要/组指纹、provenance subject/提交祖先、SBOM 组件、`audit-apk` 复核；签名按个人自用暂缓并如实告警 | 否 |

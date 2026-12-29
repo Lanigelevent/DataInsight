@@ -20,8 +20,8 @@ object ReportMaterialPolicy {
 
     fun label(engineId: String?): String = when (engineId) {
         AgentEngine.CLASSIC -> "经典综述（正文/混合材料）"
-        "report-deepdive" -> "深挖报告（单 Agent）"
-        "report-standard" -> "标准报告（单 Agent）"
+        "report-deepdive" -> "深挖报告"
+        "report-standard" -> "标准报告"
         "editorial-deepdive" -> "编辑部深挖（多 Agent）"
         else -> ""
     }

@@ -47,6 +47,13 @@ Terminology: **host** = this repository; **plugin** = the separate `str-agent` r
 - **Develop or integrate new analysis abilities**: add `insight_*` abilities under `stepx/abilities/`, or register the `str-agent` plugin into the host through the contract.
 - **Evaluate or take over the project**: evaluate the delivery surface using gate results, decision records and known limitations.
 
+### 3-Minute Quick Start (Android Client)
+
+1. Open the app for the first time and finish the 3-page onboarding; tap **"Import sample data"** on the ready page to import a sample sales table and generate your first report automatically (no login or API key required).
+2. Without configuring a model, the default **"No AI model (fixed rules)"** mode produces a report; to use AI, go to **Settings → Model access → Open model access** and either enter a provider API key, sign in to Step Studio, or download an on-device model.
+3. Tap a material on the **Analysis** tab to open its chat: the current model and **Start analysis** are visible on the first screen; industry / report type / depth / goal live under **Edit settings**.
+4. Use the bottom **Overview / Analysis / Settings** tabs to switch pages; see [`docs/USAGE.md`](docs/USAGE.md) for the detailed walkthrough.
+
 The project has a clear boundary; the following are **not done**:
 
 | Not done | Owner / reason |
@@ -54,7 +61,7 @@ The project has a clear boundary; the following are **not done**:
 | Cloud services, multi-user, tenant isolation | Console and engine bind to loopback; data stays on the local machine |
 | Built-in plugin implementation | `str-agent` is a separate repository; this repository only keeps the contract [`stepx/contract/`](stepx/contract/README.md) |
 | Changing `web/` statistics without a parity check (bypassing C-007) | `web/` is the reference implementation and source of truth for statistics (originally `shudu/`); unfrozen 2026-12-25 under C-007 (security/perf/UX allowed, statistics semantics must stay compatible and Web tests/types/build must pass, see `docs/ARCHITECTURE.md` §2) |
-| Producing model-reasoning reports by default | Model backend is off by default; the deterministic local narration is used and labeled "no model inference" |
+| Producing model-reasoning reports by default | Model backend is off by default; deterministic local rules are used and labeled "No AI model (fixed rules)" |
 | Managing a recycle bin | Deletion is immediate; files disappear from disk synchronously |
 | Generating PDF on the engine side | PDF is produced by Android `PdfDocument`; the engine rejects `pdf` export requests |
 

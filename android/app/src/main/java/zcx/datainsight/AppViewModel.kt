@@ -268,7 +268,15 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     /** 待确认的脱敏分享件（MA-3.2）：预览态只显示片段，确认后才取整份交给系统面板。 */
     override var pendingShare: zcx.datainsight.platform.export.SanitizedReportDocument? = null
 
-    override val stateFlow = MutableStateFlow(AppUiState(datasetsLoading = true))
+    /* 引导完成标记同步读一个布尔（与 themeMode/telemetryOptIn 同法）：AppRoot 的起始目的地
+     * 只在首帧定一次，若等异步 loadArchives 回填，已完成引导的用户冷启会被误判回欢迎页。
+     * 报告历史等重数据仍由 loadArchives 异步加载。 */
+    override val stateFlow = MutableStateFlow(
+        AppUiState(
+            datasetsLoading = true,
+            onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING, false),
+        ),
+    )
     val state: StateFlow<AppUiState> = stateFlow.asStateFlow()
 
     /** 外发同意闸状态机（纯层可测）：挂起/确认/持久化都在 gate 内部，AppViewModel 只转发。 */

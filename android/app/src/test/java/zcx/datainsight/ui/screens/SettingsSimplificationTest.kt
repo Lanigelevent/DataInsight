@@ -91,6 +91,19 @@ class SettingsSimplificationTest {
     }
 
     @Test
+    fun 设置首屏直接显示模型入口且备份说明不暴露密码学参数() {
+        compose.setContent {
+            DataInsightTheme { SettingsScreen(state = AppUiState()) }
+        }
+        compose.onNodeWithText("模型与接入").assertIsDisplayed()
+        compose.onNodeWithText("打开模型与接入").assertIsDisplayed()
+        val list = compose.onAllNodes(hasScrollAction()).onFirst()
+        list.performScrollToNode(hasText("备份与恢复"))
+        compose.onNodeWithText("填写口令后加密导出", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("PBKDF2", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun 外观三档在设置页可选并回调目标模式() {
         val picked = mutableListOf<ThemeMode>()
         compose.setContent {

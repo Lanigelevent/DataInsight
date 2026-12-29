@@ -1380,10 +1380,10 @@ const CHECKS = [
         'ActionFailureCode.EVIDENCE_REJECTED',
       ]) if (!executor.includes(needle)) bad.push(`执行器守卫缺失：${needle}`)
       for (const needle of [
-        'host.runImport(sourceName, payload)',
+        'host.runImport(sourceName, payload, metrics = tableMetrics)',
         'host.runImport(name, csv, metrics = metrics)',
-        'host.runImport(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV)',
-        'host.runImportMixed(sourceName, tableCsv, text)',
+        'host.runImport(\n                    AppViewModel.SAMPLE_NAME,\n                    AppViewModel.SAMPLE_CSV,\n                    metrics = DatasetMetrics(tableCount = 1),\n                )',
+        'host.runImportMixed(sourceName, tableCsv, text, metrics = tableMetrics)',
         'host.deleteDatasetNow(datasetId)',
         'executeExportBuild(target, digest)',
         'host.beginModelAction(datasetId)',
@@ -2005,19 +2005,112 @@ const CHECKS = [
         }
       }
       if (!/onSampleAnalyze = viewModel::importSampleAndAnalyze/.test(root)) bad.push('「用户开始导入分析」的接线不在了')
-      if (/onImportSample = viewModel::importSampleDataset/.test(root)) bad.push('数据集页仍挂着「只导入样例」的引线：入口已删，引线就是尸体')
-      if (!/fun (?:AppViewModel\.)?importSampleDataset\(\)/.test(vm)) bad.push('importSampleDataset 不在了（Onboarding 的样例入口还要用）')
+      if (!/onImportSample = \{[\s\S]*?importSampleAndAnalyze\(\)/.test(root)) {
+        bad.push('引导页样例入口没有复用 importSampleAndAnalyze（应一次点击导入并自动分析）')
+      }
+      if (/importSampleDataset\b/.test(root + vm)) {
+        bad.push('旧的只导入样例入口 importSampleDataset 又回来了：引导页与空态必须共用同一动线')
+      }
       if (!/fun (?:AppViewModel\.)?importSampleAndAnalyze\(\)/.test(vm)) bad.push('importSampleAndAnalyze 不在了（一键那条的落点）')
       const sample = /SAMPLE_CSV = """([\s\S]*?)"""/.exec(vm)
       if (!sample || sample[1].trim().split(/\r?\n/).length < 6) {
         bad.push('样例数据不足 6 行（空态演示没有意义）')
       }
-      if (!/importDataset\((?:AppViewModel\.)?SAMPLE_NAME, (?:AppViewModel\.)?SAMPLE_CSV\)/.test(vm)) bad.push('一键动线导入的不再是那份样例表')
+      if (!/host\.runImport\([\s\S]{0,120}?AppViewModel\.SAMPLE_NAME,[\s\S]{0,80}?AppViewModel\.SAMPLE_CSV/.test(vm)) bad.push('一键动线导入的不再是那份样例表')
+      if (!/onboarding[\s\S]*?导入样例数据/.test(stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/OnboardingScreen.kt'))) &&
+          !/导入样例数据/.test(stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/OnboardingScreen.kt')))) {
+        bad.push('引导页样例入口文案不见了')
+      }
       return {
         ok: bad.length === 0,
         detail: bad.length === 0
-          ? ['空态一键动线恰好 1 颗 + importSampleDataset 仍供 Onboarding + 12 行演示数据（本条不含任何文案锚点）']
+          ? ['空态一键动线恰好 1 颗 + 引导页复用同一动线 + 12 行演示数据（本条不含任何文案锚点）']
           : bad,
+      }
+    },
+  },
+  {
+    id: 'first-run-ux',
+    title: '首启体验（2026-12-29）：引导样例复用一键动线、主按钮导航统一、聊天首屏常驻开始、统计格式一致',
+    run: (ctx) => {
+      const root = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/AppRoot.kt'))
+      const onboarding = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/OnboardingScreen.kt'))
+      const chat = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/ChatScreen.kt'))
+      const agentUi = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/AgentModule.kt'))
+      const settings = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/SettingsScreen.kt'))
+      const dsCtl = stripComments(ctx.read('app/src/main/java/zcx/datainsight/presentation/datasets/DatasetController.kt'))
+      const overview = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/OverviewScreen.kt'))
+      const dsSections = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/DsSections.kt'))
+      const metrics = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/dataset/DatasetMetrics.kt'))
+      const agents = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/agent/InProcessAgents.kt'))
+      const reports = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/InProcessReports.kt'))
+      const dc = stripComments(ctx.read('device-check.mjs'))
+      const bad = []
+      if (!/onOpenAnalyze = \{ navigateToTab\(nav, "datasets"\) \}/.test(root)) {
+        bad.push('概览主按钮没有走 navigateToTab("datasets")：首启主路径与底部导航用两套栈，概览标签会回不去')
+      }
+      if (!/onOpenSettings = \{ navigateToTab\(nav, "settings"\) \}/.test(root)) {
+        bad.push('概览的「打开设置与诊断」没有走 navigateToTab("settings")')
+      }
+      if (!/onImportSample = \{[\s\S]*?importSampleAndAnalyze\(\)/.test(root)) {
+        bad.push('引导页样例入口没有调用 importSampleAndAnalyze（只导入不会自动出报告）')
+      }
+      if (!/val startDestination = remember \{ if \(state\.onboardingCompleted\) "home" else "onboarding" \}/.test(root) || !/startDestination = startDestination,/.test(root)) {
+        bad.push('NavHost 起始目的地又随 onboardingCompleted 动态切换：引导完成后的目标页会被图重建重置')
+      }
+      if (!/popUpTo\("home"\) \{ saveState = true \}/.test(root)) {
+        bad.push('一级 tab 导航没用固定 home 作为 popUpTo 锚点（起始页仍可能是 onboarding，栈状态会漂）')
+      }
+      const vmSource = stripComments(ctx.read('app/src/main/java/zcx/datainsight/AppViewModel.kt'))
+      if (!/onboardingCompleted = prefs\.getBoolean\(KEY_ONBOARDING, false\)/.test(vmSource)) {
+        bad.push('stateFlow 初始值未同步读 onboarding.completed：固定起始目的地后冷启会把已完成引导的用户送回欢迎页')
+      }
+      if (/importSampleDataset\b/.test(root + dsCtl)) {
+        bad.push('旧的只导入样例入口又回来了：引导页/空态必须共用同一动线')
+      }
+      if (onboarding.includes('6 行 4 列')) bad.push('引导页仍写死的错误样例规格「6 行 4 列」（实际 12 条 × 5 列）')
+      if (!onboarding.includes('自动生成第一份分析报告')) bad.push('引导页样例说明没有说清会导入并自动生成报告')
+      if (onboarding.includes('不联网。') && !onboarding.includes('配置远端模型时')) {
+        bad.push('引导页仍把「不联网」写成绝对承诺（配置远端模型后会外发）')
+      }
+      if (!/val settingsOpenState = rememberSaveable\(dataset\.datasetId, report\?\.generatedAt\) \{ mutableStateOf\(false\) \}/.test(chat)) {
+        bad.push('聊天页高级设定仍默认展开：首屏会再次被下拉淹没')
+      }
+      if (!/ChatModelAndRun\([\s\S]*?Text\("分析设定"/.test(chat)) {
+        bad.push('聊天页模型/开始分析不在「分析设定」之前常驻：首屏看不到主操作')
+      }
+      if (agentUi.includes('未声明自带工具')) bad.push('智能体声明仍把「未声明自带工具」露在首屏（应改为本机执行的用户语言）')
+      if (!/name = "本机分析（进程内）"/.test(agents) || !/AGENT_NAME = "本机分析（进程内）"/.test(reports)) {
+        bad.push('本机执行体仍叫「AI 生成（进程内）」或两处名字不一致')
+      }
+      if (!/effectiveTableTotal\(datasets\)/.test(overview) || !/effectiveTableTotal\(datasets\)/.test(dsSections)) {
+        bad.push('概览/分析概况未共用 effectiveTableTotal：卡片 1 张、汇总 0 张的冲突可能复发')
+      }
+      if (!/fun effectiveTableCount\(/.test(metrics)) bad.push('DatasetMetricsWording 缺 effectiveTableCount 纯层口径')
+      if (!/tableMetrics = DatasetMetrics\(tableCount = 1\)/.test(dsCtl) || !/metrics = DatasetMetrics\(tableCount = 1\)/.test(dsCtl)) {
+        bad.push('样例/粘贴表格导入没有再写实 tableCount=1')
+      }
+      if (!/ImportWording\.table\([\s\S]{0,80}?decision\.table\.copy\(format = displayFormat\)[\s\S]{0,80}?tableMetrics/.test(dsCtl)) {
+        bad.push('导入回执仍可能用临时 .txt 伪格式而不是存储格式')
+      }
+      if (!/if \(usableModels == 0\) \{[\s\S]*?NoteBanner\(/.test(settings)) {
+        bad.push('模型接入页空态没有给出「不接入也能出报告 + 推荐先选服务商 API」的引导')
+      }
+      if (!/item \{ ModelsEntryCard\(actions\) \}\s*\n\s*item \{ StorageCard\(state\) \}/.test(settings)) {
+        bad.push('设置页单列未把模型与接入放在首屏第一张卡')
+      }
+      if (settings.includes('PBKDF2-HMAC-SHA256')) bad.push('设置页备份卡又把密码学参数直接摊在用户面前')
+      if (!dc.includes("skipGroup('首启引导走查（本机已过引导，本轮未清数据）'")) {
+        bad.push('D-120 在无引导页时仍直接记通过（首启假绿）')
+      }
+      if (!existsSync(join(ctx.android, 'emulator/first-run-check.mjs'))) {
+        bad.push('首启清数据回归脚本 emulator/first-run-check.mjs 不在场')
+      }
+      return {
+        ok: bad.length === 0,
+        detail: bad.length ? bad : [
+          '导航统一走 navigateToTab · 引导页样例复用一键动线 · 聊天首屏常驻模型/开始 · 统计格式同口径 · 执行体如实 · 首启回归脚本独立',
+        ],
       }
     },
   },
@@ -3066,7 +3159,7 @@ const CHECKS = [
       if (dc.includes('沿用设定：电商零售 · 数据快讯 · 详尽')) bad.push('D-080 仍找已退役 Node 引擎的旧文案')
       if (!registry.includes('追问答复与报告同一套事实算法')) bad.push('D-080 新标题未进台账')
       if (!dc.includes("findNodes(uiDump(), '收起设置', { exact: true })")) bad.push('D-159 不认新聊天默认展开态')
-      if (!/const settingsOpen =[\s\S]*const startFrame = await reveal\('开始分析'/.test(dc)) bad.push('D-159 设置态没在点开始分析前快照')
+      if (!/const settingsOpen =[\s\S]*const startFrame = await reveal(?:Sweep)?\('开始分析'/.test(dc)) bad.push('D-159 设置态没在点开始分析前快照')
       if (!/function seedInProcessFixture\(\)/.test(dc) || !/if \(!emulatorMode \|\| !target\.dedicated\)/.test(dc)) bad.push('第 ⑰ 段前没有“仅专用 AVD 重建夹具”的守卫：空态清场后夹具消失会假绿/假红')
       if (!/const seeded = seedInProcessFixture\(\);/.test(dc) || !/skipGroup\('进程内那一段（专用夹具重建失败）'/.test(dc)) bad.push('第 ⑰ 段夹具重建失败没有整组按未跑宣布')
       if (!/const fixtureCleanup = cleanupInProcessFixture\(\);/.test(dc)) bad.push('第 ⑰ 段结束后没有清掉重建夹具：专用 AVD 会累积测试数据')
@@ -9208,7 +9301,7 @@ const CHECKS = [
       const uiSrc = stripComments(ctx.read('app/src/main/java/zcx/datainsight/ui/screens/AgentModule.kt'))
       const modelSrc = stripComments(ctx.read('app/src/main/java/zcx/datainsight/platform/Models.kt'))
       if (!/id = AnalysisPaths\.IN_PROCESS_AGENT_ID/.test(ia)) bad.push('本机档案的 id 不再认 IN_PROCESS_AGENT_ID：报告分流与追问分流（都按报告自己的 agentId 认）会指错那一路')
-      if (!/name = "AI 生成（进程内）"/.test(ia)) bad.push('本机档案的名字与报告抬头那句不再同串：档案与产物说两个名字，用户无从核对')
+      if (!/name = "本机分析（进程内）"/.test(ia)) bad.push('本机档案的名字与报告抬头那句不再同串：档案与产物说两个名字，用户无从核对')
       if (!/tools = emptyList\(\)/.test(ia) || !/focus = emptyList\(\)/.test(ia)) {
         bad.push('本机档案给 core 编了工具面：core 声明的是能力面不是某个智能体自带的工具，界面那句「未声明自带工具」才是实话（D3-D-047）')
       }
@@ -15319,8 +15412,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'P6.7 「能力声明」说明又说两遍 ⇒ chat-process-log 红',
       expect: 'chat-process-log',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/ChatScreen.kt',
-        '                    AgentDeclaration(',
-        '                    Text("行业 / 报告种类 / 详尽程度都由能力声明渲染；这一栏为空只说明声明缺席，不是没有设定")\n                    AgentDeclaration('),
+        '                AgentDeclaration(',
+        '                Text("行业 / 报告种类 / 详尽程度都由能力声明渲染；这一栏为空只说明声明缺席，不是没有设定")\n                AgentDeclaration('),
     },
     {
       name: 'P6.5 AMOO 选项又按安装态隐藏（硬门禁回来）⇒ amoo-not-hard-gated 红',
@@ -15732,8 +15825,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'D2：驱动里的本机智能体名字与 Kotlin 常量漂了（界面声明与报告抬头不符）',
       expect: 'device-guard',
       apply: (dir) => patch(dir, 'android/device-check.mjs',
-        "const LOCAL_AGENT_NAME = 'AI 生成（进程内）';",
-        "const LOCAL_AGENT_NAME = 'AI 生成（引擎）';"),
+        "const LOCAL_AGENT_NAME = '本机分析（进程内）';",
+        "const LOCAL_AGENT_NAME = '本机分析（引擎）';"),
     },
     {
       name: '把"读不到应答"当成"本机没有数据集"（假空态的源头）',
@@ -23348,8 +23441,8 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       name: 'MA-1.2：样例导入重新直写沙箱',
       expect: 'data-action-executor',
       apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/presentation/datasets/DatasetController.kt',
-        'when (val result = host.runImport(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV))',
-        'when (val result = sandbox.import(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV, System.currentTimeMillis()))'),
+        '                val result = host.runImport(\n                    AppViewModel.SAMPLE_NAME,\n                    AppViewModel.SAMPLE_CSV,\n                    metrics = DatasetMetrics(tableCount = 1),\n                )',
+        '                val result = sandbox.import(AppViewModel.SAMPLE_NAME, AppViewModel.SAMPLE_CSV, System.currentTimeMillis())'),
     },
     {
       name: 'MA-1.2：数据集删除绕过统一执行器',
@@ -23772,6 +23865,55 @@ record('报告正文逐行成节点（无吞掉整份正文的巨型文本节点
       apply: (dir) => patch(dir, 'android/device-check.mjs',
         'if (!/存储|模型接入|参考卡/.test(capFrame)) {',
         'if (false) {'),
+    },
+    {
+      name: '首启 FR-01：概览主按钮改回直接 nav.navigate("datasets")（底部概览返回失效）',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/AppRoot.kt',
+        'onOpenAnalyze = { navigateToTab(nav, "datasets") },',
+        'onOpenAnalyze = { nav.navigate("datasets") },'),
+    },
+    {
+      name: '首启 FR-01：NavHost 起始目的地退回按状态动态切换（引导完成后被重置回首页）',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/AppRoot.kt',
+        'startDestination = startDestination,',
+        'startDestination = if (state.onboardingCompleted) "home" else "onboarding",'),
+    },
+    {
+      name: '首启 FR-02：引导页样例退回只导入不分析（importSampleDataset 幽灵）',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/AppRoot.kt',
+        'viewModel.importSampleAndAnalyze()',
+        'viewModel.importSampleDataset()'),
+    },
+    {
+      name: '首启 FR-02：引导页样例文案写回错误规格 6 行 4 列',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/OnboardingScreen.kt',
+        '一份门店月度销售样例表，导入后自动生成第一份分析报告。',
+        '一份 6 行 4 列的销售表，跑一遍完整分析流程。'),
+    },
+    {
+      name: '首启 FR-04：聊天高级设定默认改回展开（首屏再次被设置淹没）',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/ChatScreen.kt',
+        'val settingsOpenState = rememberSaveable(dataset.datasetId, report?.generatedAt) { mutableStateOf(false) }',
+        'val settingsOpenState = rememberSaveable(dataset.datasetId, report?.generatedAt) { mutableStateOf(true) }'),
+    },
+    {
+      name: '首启 FR-03：汇总退回直接 sumOf tableCount（卡片 1 张、汇总 0 张复发）',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/ui/screens/OverviewScreen.kt',
+        'tables = DatasetMetricsWording.effectiveTableTotal(datasets),',
+        'tables = datasets.sumOf { it.tableCount },'),
+    },
+    {
+      name: '首启 FR-04：报告执行体改名回「AI 生成（进程内）」（固定规则冒充 AI）',
+      expect: 'first-run-ux',
+      apply: (dir) => patch(dir, 'android/app/src/main/java/zcx/datainsight/platform/InProcessReports.kt',
+        'const val AGENT_NAME = "本机分析（进程内）"',
+        'const val AGENT_NAME = "AI 生成（进程内）"'),
     },
   ]
 

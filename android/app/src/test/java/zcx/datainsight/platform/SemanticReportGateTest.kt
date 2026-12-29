@@ -11,7 +11,7 @@ import zcx.datainsight.platform.agent.SemanticDefinitions
 class SemanticReportGateTest {
     private fun report(body: String = "平均 150，占比 88.9%，趋势上涨") = AgentReport(
         agentId = AnalysisPaths.IN_PROCESS_AGENT_ID,
-        agentName = "AI 生成（进程内）",
+        agentName = "本机分析（进程内）",
         datasetId = "ds-1",
         datasetName = "样本",
         goal = "",

@@ -123,7 +123,6 @@ import zcx.datainsight.exportReportFile
 import zcx.datainsight.handleShare
 import zcx.datainsight.importFile
 import zcx.datainsight.importSampleAndAnalyze
-import zcx.datainsight.importSampleDataset
 import zcx.datainsight.loadStudioModels
 import zcx.datainsight.loadStudioStatus
 import zcx.datainsight.loginStudio
@@ -283,9 +282,12 @@ fun AppRoot(
                         }
                     },
             ) {
+                /* 起始目的地只在进入页面时定一次：运行中随 onboardingCompleted 切换会让
+                 * NavHost 重建图并把引导完成后刚导航到的目标页重置回首页（2026-12-29 首启回归复现）。 */
+                val startDestination = remember { if (state.onboardingCompleted) "home" else "onboarding" }
                 NavHost(
                     navController = nav,
-                    startDestination = if (state.onboardingCompleted) "home" else "onboarding",
+                    startDestination = startDestination,
                     modifier = Modifier.fillMaxSize(),
                     /* 页面切换动效：轻淡入 + 轻微上浮，避免整页硬切；时长统一取 AppTheme.motion。 */
                     enterTransition = {
@@ -310,11 +312,11 @@ fun AppRoot(
             composable("home") {
                 OverviewScreen(
                     state = state,
-                    onOpenAnalyze = { nav.navigate("datasets") },
+                    onOpenAnalyze = { navigateToTab(nav, "datasets") },
                     onOpenModels = { nav.navigate("models") },
                     onOpenReports = { nav.navigate("reports") },
                     onOpenSessions = { nav.navigate("sessions") },
-                    onOpenSettings = { nav.navigate("settings") },
+                    onOpenSettings = { navigateToTab(nav, "settings") },
                 )
             }
             composable("datasets") { DatasetsRoute(viewModel, state, nav) }
@@ -382,10 +384,11 @@ private fun OnboardingRoute(viewModel: AppViewModel, state: AppUiState, nav: Nav
             },
             onImportSample = {
                 viewModel.completeOnboarding()
-                viewModel.importSampleDataset()
+                viewModel.importSampleAndAnalyze()
                 nav.navigate("home") {
                     popUpTo("onboarding") { inclusive = true }
                 }
+                navigateToTab(nav, "datasets")
             },
         )
 }
@@ -612,7 +615,7 @@ private fun showPrimaryNavigation(isSecondary: Boolean, isOnboarding: Boolean): 
 
 private fun navigateToTab(nav: NavHostController, tabRoute: String) {
     nav.navigate(tabRoute) {
-        popUpTo(nav.graph.startDestinationId) { saveState = true }
+        popUpTo("home") { saveState = true }
         launchSingleTop = true
         restoreState = true
     }

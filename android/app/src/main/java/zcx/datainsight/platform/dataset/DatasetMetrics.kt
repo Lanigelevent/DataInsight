@@ -18,14 +18,23 @@ data class DatasetMetrics(
 
 /** 数据集元信息的一行文案：直接给表格张数/图片数，不再展示表格行列数。 */
 object DatasetMetricsWording {
+    /** 旧无指标记录里，纯表格按一张计；其余形态保持 0（不把未知冒充多张表）。 */
+    fun effectiveTableCount(kind: DatasetContentKind, tableCount: Int): Int =
+        if (tableCount > 0) tableCount else if (kind == DatasetContentKind.TABLE) 1 else 0
+
+    /** 首页 / 分析页共用同一个表格张数口径，避免卡片说 1 张、汇总说 0 张。 */
+    fun effectiveTableTotal(datasets: Iterable<DatasetSummary>): Int =
+        datasets.sumOf { effectiveTableCount(it.contentKind, it.tableCount) }
+
     fun shape(dataset: DatasetSummary): String =
         shapeOf(dataset.contentKind, dataset.tableCount, dataset.imageCount, dataset.ocrImageCount, dataset.proseChars)
 
     fun shapeOf(kind: DatasetContentKind, tableCount: Int, imageCount: Int, ocrImageCount: Int, proseChars: Int): String {
-        val hasMetrics = tableCount > 0 || imageCount > 0 || ocrImageCount > 0
+        val tables = effectiveTableCount(kind, tableCount)
+        val hasMetrics = tables > 0 || imageCount > 0 || ocrImageCount > 0
         if (!hasMetrics) return legacyShape(kind, proseChars)
         val parts = ArrayList<String>()
-        if (tableCount > 0) parts.add("表格 $tableCount 张")
+        if (tables > 0) parts.add("表格 $tables 张")
         if (proseChars > 0) parts.add("文字 $proseChars 字")
         if (imageCount > 0) {
             val ocr = if (ocrImageCount > 0) "OCR $ocrImageCount 张" else "未 OCR"

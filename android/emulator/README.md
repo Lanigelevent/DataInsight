@@ -24,7 +24,18 @@ node android/emulator/run-check.mjs
 node android/emulator/build-emu.mjs        :: 出带独立 sidecar 的 -emu 包（固定 clean；与交付包同输入口径）
 node android/emulator/launch-emulator.mjs  :: 启动/复用 PZ261A-API36（无窗口；--window 可看界面）
 node android/emulator/run-check.mjs        :: 装包 + 复刻数据 + 跑回归（--build 先重出包）
+node android/emulator/first-run-check.mjs  :: 清应用数据后走真正的新用户首启流程（仅专用 AVD；可选 --apk 安装新包）
 ```
+
+### 首启体验回归（`first-run-check.mjs`）
+
+常规 `run-check.mjs` 不清应用数据，应用已过引导时 `device-check` 的 `D-120` 会按“本轮未覆盖”记账而不是假绿。要验证真正的新用户首启路径，在**登记过的专用模拟器**上运行：
+
+```cmd
+node android/emulator/first-run-check.mjs --serial emulator-5554 --apk android/artifacts/DataInsight-<version>-emu.apk
+```
+
+脚本只接受 `emulator-<端口>`、`ro.kernel.qemu=1` 且 AVD 名在 `dedicated-avds.json` 的设备，会执行 `pm clear zcx.datainsight` 后检查：跳过引导 → 概览主按钮进入分析 → 底部「概览」返回；设置首屏可见模型入口且不暴露密码学参数；引导页点样例自动进入报告、执行体标注如实；返回列表后样例统计与格式一致（`表格 1 张 · CSV`）；空态一键样例到报告。日志落在 `runs/first-run-check-*.log`，结束会再次清理测试数据。真机永远拒绝。
 
 前置：本机 Android SDK（`ANDROID_HOME`，缺省 `$HOME/toolchain/android-sdk`）、JDK 17、Gradle 9.8.1；工具链根可用 `ANDROID_TOOLCHAIN` 覆盖，Gradle 可用 `GRADLE_BAT` 覆盖。出包与回归还必须设置 `DI_STR_AGENT_DIR` 指向 `upstream-pin.json` 声明的干净副本。
 

@@ -2754,12 +2754,21 @@ const ONBOARDING_MARKERS = ['欢迎使用 DataInsight', '正在准备本机分�
 let onboardingSeen = false;
 let onboardingCleared = false;
 let onboardingStuckOn = '';
-for (let i = 0; i < 8; i++) {
+let onboardingMainReady = false;
+for (let i = 0; i < 10; i++) {
   const frame = uiDump();
   const marker = ONBOARDING_MARKERS.find((m) => frame.includes(m)) || '';
   if (!marker) {
-    onboardingCleared = true;
-    break;
+    /* 「没有引导文案」不等于「已经在主界面」：空帧、ANR 系统弹窗、过渡页都可能是这形状。
+     * 必须真读到主界面的「本机工作台」（冷启动起始页恒为 home）才允许把首启判过。 */
+    if (frame.includes('本机工作台')) {
+      onboardingMainReady = true;
+      onboardingCleared = true;
+      break;
+    }
+    onboardingStuckOn = frame && frame.length > 80 ? '未见引导页且未到主界面（可能停在过渡/系统弹窗）' : '界面树为空（采集不可用）';
+    await new Promise((r) => setTimeout(r, 900));
+    continue;
   }
   onboardingSeen = true;
   onboardingStuckOn = marker;
@@ -2768,10 +2777,18 @@ for (let i = 0; i < 8; i++) {
   if (!tapped) break;
   await new Promise((r) => setTimeout(r, 1200));
 }
-record('首启引导走查：过引导后落到主界面', onboardingCleared,
-  onboardingCleared
-    ? (onboardingSeen ? '走过引导页后到达主界面' : '设备无引导页：onboarding.completed 已置位')
-    : `停在「${onboardingStuckOn}」，界面树里没有可点的引导按钮`);
+if (onboardingSeen) {
+  record('首启引导走查：过引导后落到主界面', onboardingCleared,
+    onboardingCleared ? '走过引导页后到达主界面' : `停在「${onboardingStuckOn}」，界面树里没有可点的引导按钮`);
+} else if (onboardingMainReady) {
+  /* 设备已经过了引导：本轮并没有走首启动线，不能记通过冒充首启覆盖。
+   * 真正的清数据首启走查在 android/emulator/first-run-check.mjs（仅专用模拟器）。 */
+  skipGroup('首启引导走查（本机已过引导，本轮未清数据）', ['首启引导走查：过引导后落到主界面'],
+    'onboarding.completed 已置位，未在新用户状态下走三页引导', 'no-basis');
+} else {
+  record('首启引导走查：过引导后落到主界面', false,
+    `既没读到引导页也没读到主界面：${onboardingStuckOn || '界面树无可用内容'}`);
+}
 if (!onboardingCleared) {
   try {
     const png = execFileSync(ADB, ['-s', serial, 'exec-out', 'screencap', '-p'], {
@@ -3000,7 +3017,7 @@ console.log('\n[8/17] 本机智能体档案与类别声明');
  * 页面 IA 已把「分析由…」声明搬进聊天设置气泡；这里不再去概览页找一个已经不存在的入口，
  * 真实帧读数延到第 [12] 步进入聊天后完成，避免把导航搬家误判成档案缺失。 */
 const LOCAL_AGENT_ID = 'stragent-in-process';
-const LOCAL_AGENT_NAME = 'AI 生成（进程内）';
+const LOCAL_AGENT_NAME = '本机分析（进程内）';
 console.log(`  · [延后取证] 档案声明已随分析设定搬进聊天页；第 [12] 步从真帧核对名字、类别与工具面（id=${LOCAL_AGENT_ID}）`);
 
 /* 模型后端隔离闸（D12 EX-01）：批 CT-1-f 第五片之后，全轮第一次真的产报告在第 ⑿ 步（第 ⑨ 步只落一份表，不出报告）。
@@ -3950,6 +3967,14 @@ recordSeen('第 1 步已预选好数据', !stillMissingData && fixtureNamed,
 /* 批 UI-CHAT-1：工作台搬进聊天窗口后，这两格在这里取证（原来在概览页的走查里）。
  * **先滑到再把断言做在当前帧上**：设置气泡比一屏高（"分析设定"在头几行、"开始分析"在最底下），
  * 拿「选数据」那一帧顺带验它们，等于赌"整张气泡刚好在一屏里"——赌输就是一条假红。 */
+/* 2026-12-29 首启优化：模型与「开始分析」常驻首屏，高级设定默认收起；先点「改设置」展开，
+ * 再按原判据验收分析设定与说明（判据断言本身不变，只补用户本来就要走的那一跳）。 */
+let settingsEntryFrame = await revealSweep('改设置', { exact: true, maxSwipes: 8, ratio: 0.25 });
+if (findNodes(settingsEntryFrame, '改设置', { exact: true }).length > 0) {
+  tapNode(settingsEntryFrame, '改设置', { exact: true });
+  await new Promise((r) => setTimeout(r, 1000));
+  xml = uiDump();
+}
 xml = await revealSweep('分析设定', { maxSwipes: 12, ratio: 0.2 });
 recordSeen('聊天设置气泡给出分析设定一步', xml.includes('分析设定'),
   xml.includes('分析设定') ? '设置气泡里摆着行业 / 报告种类 / 详尽程度（原第 2 步「选智能体」已随 D3-D-057 下架）'
@@ -3976,8 +4001,8 @@ const declName = (declLine.match(/分析由「([^」]+)」完成/) ?? [])[1] ?? 
 const KIND_LABELS_LOCAL = { 报告类: 'report', 追问答疑: 'followup', 语义审查: 'review', 编辑部: 'editorial' };
 const declKindLabel = Object.keys(KIND_LABELS_LOCAL).find((k) => declLine.includes(k)) ?? '';
 const declToolCount = (declLine.match(/自带 (\d+) 个工具/) ?? [])[1];
-const declToolsAbsent = declLine.includes('未声明自带工具');
-const declToolsNote = declToolsAbsent ? '未声明自带工具（本机档案有意留空）'
+const declToolsAbsent = declLine.includes('未声明自带工具') || declLine.includes('本机执行');
+const declToolsNote = declToolsAbsent ? '本机执行（工具面有意留空）'
   : declToolCount !== undefined ? `自带 ${declToolCount} 个工具` : '工具面那半句没读到';
 recordSeen('本机智能体档案在场', declName === LOCAL_AGENT_NAME,
   declName ? `真帧读到「分析由「${declName}」完成」· id ${LOCAL_AGENT_ID} · ${declToolsNote}`
@@ -4074,7 +4099,7 @@ xml = await revealAll(selectedEchoes);
 recordSeen('三轴选中态回显', selectedEchoes.every((t) => xml.includes(t)),
   `当前回显：${selectedEchoes.filter((t) => xml.includes(t)).join('、') || '（无）'}`);
 
-xml = await reveal('开始分析');
+xml = await revealSweep('开始分析', { exact: true, maxSwipes: 14, ratio: 0.2 });
 const startedRun = tapNode(xml, '开始分析', { exact: true });
 recordSeen('第 4 步点「开始分析」', startedRun, startedRun ? '此后用户不再点任何能力' : '这一帧里找不到「开始分析」按钮',
   '滑到页底也没把「开始分析」采进树，而本轮出现过"屏在变、树不变"——采不到不等于按钮不在');
@@ -6713,10 +6738,20 @@ if (!target.dedicated) {
       console.log(`  · [第 ⑰ 段夹具] ${seeded.note}`);
       /* ---- ② 报告：「分析」页交给智能体 → 聊天窗口里开始分析 ---- */
       let f17 = uiDump();
+      /* 冷启动在慢机/并发模拟器下 1.8s 可能还未挂上底部导航：等导航在屏再点，别把启动慢记成没进聊天。 */
+      for (let i = 0; i < 15 && !findNodes(f17, NAV_TARGET, { exact: true }).some((n) => n.y > size.h - 320); i++) {
+        await new Promise((r) => setTimeout(r, 800));
+        f17 = uiDump();
+      }
       const navDs = findNodes(f17, NAV_TARGET, { exact: true }).sort((a, b) => a.y - b.y);
       if (navDs.length) {
         adb(['shell', 'input', 'tap', String(navDs[navDs.length - 1].x), String(navDs[navDs.length - 1].y)], 30000);
         await new Promise((r) => setTimeout(r, 1800));
+        for (let i = 0; i < 6; i++) {
+          const cur = uiDump();
+          if (findNodes(cur, IMPORT_ENTRY_LABEL, { exact: true }).length || findNodes(cur, REGRESSION_FIXTURE, { exact: true }).length) break;
+          await new Promise((r) => setTimeout(r, 800));
+        }
       }
       /* 「分析」页会**恢复上次打开的阅读页/聊天**，不是数据集列表（2026-11-22 多次实测）。
        * 先按返回退到列表，再找夹具；留在阅读页上滑多少次也读不到夹具卡。 */
@@ -6750,16 +6785,23 @@ if (!target.dedicated) {
       const toAgent = ipCardBind.ok && ipCardBind.node
         ? (adb(['shell', 'input', 'tap', String(ipCardBind.node.x), String(ipCardBind.node.y)], 30000), true)
         : false;
-      await new Promise((r) => setTimeout(r, 1600));
-      let chatEntered = findNodes(uiDump(), '改设置', { exact: true }).length > 0
-        || findNodes(uiDump(), '收起设置', { exact: true }).length > 0
-        || findNodes(uiDump(), '继续追问', { exact: true }).length > 0;
+      const chatOpened = () => {
+        const cur = uiDump();
+        return findNodes(cur, '改设置', { exact: true }).length > 0
+          || findNodes(cur, '收起设置', { exact: true }).length > 0
+          || findNodes(cur, '继续追问', { exact: true }).length > 0;
+      };
+      let chatEntered = false;
+      for (let i = 0; i < 6 && !chatEntered; i++) {
+        await new Promise((r) => setTimeout(r, 900));
+        chatEntered = chatOpened();
+      }
       if (!chatEntered && ipCardBind.node) {
         adb(['shell', 'input', 'tap', String(ipCardBind.node.x), String(ipCardBind.node.y)], 30000);
-        await new Promise((r) => setTimeout(r, 1600));
-        chatEntered = findNodes(uiDump(), '改设置', { exact: true }).length > 0
-          || findNodes(uiDump(), '收起设置', { exact: true }).length > 0
-          || findNodes(uiDump(), '继续追问', { exact: true }).length > 0;
+        for (let i = 0; i < 6 && !chatEntered; i++) {
+          await new Promise((r) => setTimeout(r, 900));
+          chatEntered = chatOpened();
+        }
       }
       /* 进聊天后视图可能停在报告底部，而设置气泡在**上方**（reveal 只往下扫）⇒ 先回顶。 */
       await revealTop({ ratio: 0.5, maxSwipes: 20 });
@@ -6891,7 +6933,7 @@ if (!target.dedicated) {
       }
       const settingsOpen = findNodes(uiDump(), '分析目标（可留空）', { exact: false }).length > 0
         || findNodes(uiDump(), '收起设置', { exact: true }).length > 0;
-      const startFrame = await reveal('开始分析', { exact: true, maxSwipes: 14 });
+      const startFrame = await revealSweep('开始分析', { exact: true, maxSwipes: 14, ratio: 0.2 });
       const started = startFrame && tapNode(startFrame, '开始分析', { exact: true });
       const runReady = judgeInProcessRunReady({ chatEntered, settingsOpen, goalLocated: Boolean(goalBox), goalSent: typedGoal.sent, startTapped: Boolean(started) });
       /* 报告是算出来的，不是点完就画完的：**轮询**到抬头出现或超时，不"等满 N 秒"。
@@ -6901,9 +6943,9 @@ if (!target.dedicated) {
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 2000));
         headerFrame = uiDump();
-        if (/AI 生成（进程内）/.test(headerFrame) || /这一轮|没成功|失败/.test(headerFrame)) break;
+        if (/本机分析（进程内）/.test(headerFrame) || /这一轮|没成功|失败/.test(headerFrame)) break;
       }
-      const hasHeader = findNodes(headerFrame, 'AI 生成（进程内）', { exact: false }).length > 0;
+      const hasHeader = findNodes(headerFrame, '本机分析（进程内）', { exact: false }).length > 0;
       const executorLine = parseFrameNodes(headerFrame)
         .map((n) => n.text || n.desc || '')
         .find((t) => /由谁生成|不使用 AI 模型（固定规则）/.test(t)) || '';
@@ -6914,7 +6956,7 @@ if (!target.dedicated) {
         recordSeen('进程内那一路出的报告抬头与由谁生成各归各',
           hasHeader && executorLine !== '',
           hasHeader ? `抬头在场 · 由谁生成那句现读「${executorLine.slice(0, 60)}」` : '九十万毫秒内没采到进程内报告的抬头',
-          '这一帧里没有「AI 生成（进程内）」，而本轮出现过屏在变、树不变——采不到不等于报告没出');
+          '这一帧里没有「本机分析（进程内）」，而本轮出现过屏在变、树不变——采不到不等于报告没出');
       }
 
       /* ---- ③④⑤ 追问 + 会话写侧两点 ----
