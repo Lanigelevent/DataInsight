@@ -269,6 +269,7 @@ node -e "fetch('http://127.0.0.1:7788/health').then(r=>r.json()).then(j=>console
   6. 公开镜像：提交后 `python records/evidence/github-mirror-2026-12-24/sanitize.py export HEAD <outdir>` → 导出树自检（gates/parse/README/残留）→ `upload.py <outdir> --message ...`（外网不稳加重试循环，token 只读入环境变量；登录为空按瞬断重试，非空且非 Lanigelevent 才中止）→ `verify_remote.py <outdir>` 回读 `remote=local bad=0 extra=0`。
   7. 记录回填：更新发布/真机/模拟器记录、`records/INDEX.md`、`docs/INDEX.md`、`records/current-todos-2026-12-11.md`、changelog；纯 records 提交不改公开镜像；最后核对 `git status` 干净、`master==origin/master`。
 - **真机/模型轮清理前留存用量摘要**（QA/debuggable 包可 `run-as` 时）：`node android/usage-summary.mjs --serial <SERIAL> --out records/evidence/<round>/usage-summary.json`，只聚合 `files/usage/model-usage-*.jsonl` 的次数/成功失败/token/耗时/首字等待；随后才按轮前基线删除本轮 usage 文件或清理行（release 包不可 `run-as`，须在 QA 窗口执行）。
+- **本机遥测队列导出（M3-3 本地导出，不联网）**：`node android/telemetry-export.mjs --serial <SERIAL> --out records/evidence/<round>/telemetry-export.json`（或 `--dir <目录>` 导出本地副本；QA/debuggable 包可 `run-as`；队列默认关闭、最多 50 条）；逐条校验 `datainsight-telemetry/1` schema/kind/字段白名单，坏件单列到 `invalid`，不上传、不改设备队列。
 - **回滚目标 ≤15 分钟**：停止分发新包 → 检查故障是否可先用功能开关（如外发同意/解析器/模型目录）降级 → 需要整包回退时发布上一版包并保留数据兼容（存储 schema 只做向前兼容的加字段；迁移幂等）。
 - **签名不可逆提醒**：debug 与 release 签名互不覆盖；跨签名切换需备份/导出→卸载→重装→导入，且 AndroidKeyStore 中的模型 Key/Studio 会话密钥不会随备份恢复（需重新配置/登录）。
 - **发布后**：核对新包 `audit-apk.mjs` 通过、`provenance.json` subject sha256 与 APK 一致、SBOM 生成；在内部→稳定两个通道分批放量，出现崩溃/ANR 升高或核心任务失败率异常立即停止放量并按上一条回滚。
