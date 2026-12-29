@@ -2,6 +2,7 @@ package zcx.datainsight.platform.dataset
 
 import com.stragent.core.dataset.Dataset
 import org.json.JSONArray
+import org.json.JSONObject
 import zcx.datainsight.platform.DatasetSummary
 
 /** 一份数据集的来源标注（迁移件从原件里读，沙箱原生导入按文件名扩展名说源格式）。 */
@@ -50,6 +51,11 @@ object DatasetAuthority {
         return csv
     }
 
-    /** core 的数据集 → 列名清单（本机导出器要的 columnList 形状）。 */
-    fun columnList(dataset: Dataset): JSONArray = JSONArray(dataset.columns)
+    /** core 的数据集 → 列名清单（本机导出器要的 columnList 形状：与引擎同形，[{name,type}]，type 取 number/text）。 */
+    fun columnList(dataset: Dataset): JSONArray = JSONArray().apply {
+        dataset.columns.forEachIndexed { index, name ->
+            val type = dataset.columnTypes.getOrNull(index)?.name?.lowercase() ?: "text"
+            put(JSONObject().put("name", name).put("type", type))
+        }
+    }
 }

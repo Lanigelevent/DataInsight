@@ -62,7 +62,12 @@ class DatasetAuthorityTest {
         val back = StrictDatasetCsv.parse(csv)
         assertEquals(dataset.columns, back.columns)
         assertEquals(dataset.rows, back.rows)
-        assertEquals(JSONArray(listOf("门店", "金额")).toString(), DatasetAuthority.columnList(dataset).toString())
+        val expectedColumns = JSONArray().apply {
+            dataset.columns.forEachIndexed { index, name ->
+                put(JSONObject().put("name", name).put("type", dataset.columnTypes[index].name.lowercase()))
+            }
+        }
+        assertEquals(expectedColumns.toString(), DatasetAuthority.columnList(dataset).toString())
     }
 
     @Test
