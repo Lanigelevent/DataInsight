@@ -44,6 +44,11 @@ internal fun LocalModelPanel(state: AppUiState, actions: SettingsActions) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text(
+            "本机 4B 适合离线简略报告；复杂推理、表格算术与长文档建议优先使用服务商 API 或 Step Studio（不会自动切换）。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (state.localModelBusy) {
             Text(
                 state.localModelProgress.ifBlank { "正在下载…" },

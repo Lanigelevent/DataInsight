@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.studio
 
+import zcx.datainsight.copy
+
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.nio.file.Files

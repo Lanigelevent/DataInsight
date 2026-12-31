@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.datasets
 
+import zcx.datainsight.copy
+
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -260,7 +262,9 @@ class DatasetControllerExtraTest {
         ) as ImportResult.Ok
         ctx.host.importResult = ok
         ctx.controller.importSampleAndAnalyze()
-        waitUntil("handoff") { ctx.state.value.sampleImportSucceeded && !ctx.state.value.sampleImporting }
+        waitUntil("handoff") {
+            ctx.state.value.sampleImportSucceeded && !ctx.state.value.sampleImporting && ctx.host.runs == 1
+        }
         assertEquals(ok.entry.id, ctx.host.selectedDataset)
         assertEquals(InProcessAgents.profile().id, ctx.host.selectedAgent)
         assertEquals(1, ctx.host.runs)

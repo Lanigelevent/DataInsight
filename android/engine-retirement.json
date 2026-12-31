@@ -295,7 +295,7 @@
         "min": 1
       },
       "consumer": {
-        "file": "app/src/main/java/zcx/datainsight/AnalysisRunCoordinator.kt",
+        "file": "app/src/main/java/zcx/datainsight/AnalysisRunCoordinatorSupport.kt",
         "needle": "StreamingFollowupClient(rawClient)",
         "min": 1
       },

@@ -63,16 +63,7 @@ internal class AnalysisRunHost(private val vm: AppViewModel) : AnalysisRunCoordi
         vm.completeModelAction(start, sha)
     override fun clientFor(plan: ChannelPlan, access: AccessSnapshot): LlmClient =
         vm.clientFor(plan, access)
-    override fun inProcessRequest(
-        datasetId: String,
-        datasetDigest: String,
-        snapshot: AppUiState,
-        access: AccessSnapshot,
-        readiness: ChannelReadiness,
-        plan: ChannelPlan,
-    ): InProcessRequest = vm.inProcessRequest(
-        datasetId, datasetDigest, snapshot, access, readiness, plan,
-    )
+    override fun inProcessRequest(call: InProcessCall): InProcessRequest = vm.inProcessRequest(call)
     override fun actionSha(text: String): String = zcx.datainsight.actionSha(text)
     override fun providerFailureText(plan: ChannelPlan, access: AccessSnapshot, reason: String): String =
         vm.providerFailureText(plan, access, reason)

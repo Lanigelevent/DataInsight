@@ -1,5 +1,7 @@
 package zcx.datainsight.ui.screens
 
+import zcx.datainsight.copy
+
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity

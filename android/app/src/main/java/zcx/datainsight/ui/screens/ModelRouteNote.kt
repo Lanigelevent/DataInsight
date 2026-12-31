@@ -11,7 +11,7 @@ import zcx.datainsight.ui.NoteBanner
 internal fun ModelRouteNote(state: AppUiState) {
     val autoRoute = state.modelChoices.firstOrNull { it.id == ModelRoutes.AUTO_ID && it.id == state.selectedModelId } ?: return
     val text = when (state.accessChannel) {
-        Channel.LOCAL.slug -> "本机模型已就绪：本轮只走本机"
+        Channel.LOCAL.slug -> "本机模型已就绪：本轮只走本机（离线简略报告；复杂/长文建议改用云端或 Step Studio）"
         Channel.OPENAI.slug -> "本机模型未就绪：本轮使用云端兜底（API Key · ${state.accessModel.ifBlank { "默认模型" }}）"
         Channel.STUDIO.slug -> "本机模型未就绪：本轮使用云端兜底（Step Studio · ${state.accessModel.ifBlank { "auto" }}）"
         else -> autoRoute.blockedReason ?: "本机与云端都未就绪"

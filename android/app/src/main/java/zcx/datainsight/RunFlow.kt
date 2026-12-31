@@ -23,16 +23,8 @@ internal fun AppViewModel.reportSpecsOf(snapshot: AppUiState): List<AnalysisOpti
     return LocalReportPolicy.forSelection(specs, snapshot.selectedModelId)
 }
 
-internal fun AppViewModel.inProcessRequest(
-    datasetId: String,
-    datasetDigest: String,
-    snapshot: AppUiState,
-    access: AccessSnapshot,
-    readiness: ChannelReadiness,
-    plan: ChannelPlan,
-): InProcessRequest = analysisRequestFactory.build(
-    datasetId, datasetDigest, snapshot, access, readiness, plan,
-)
+internal fun AppViewModel.inProcessRequest(call: InProcessCall): InProcessRequest =
+    analysisRequestFactory.build(call)
 
 internal fun AppViewModel.runAgentAnalysisFlow() {
     val snapshot = stateFlow.value

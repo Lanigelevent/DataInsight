@@ -37,16 +37,17 @@ node android/emulator/first-run-check.mjs --serial emulator-5554 --apk android/a
 
 脚本只接受 `emulator-<端口>`、`ro.kernel.qemu=1` 且 AVD 名在 `dedicated-avds.json` 的设备，会执行 `pm clear zcx.datainsight` 后检查：跳过引导 → 概览主按钮进入分析 → 底部「概览」返回；设置首屏可见模型入口且不暴露密码学参数；引导页点样例自动进入报告、执行体标注如实；返回列表后样例统计与格式一致（`表格 1 张 · CSV`）；空态一键样例到报告。日志落在 `runs/first-run-check-*.log`，结束会再次清理测试数据。真机永远拒绝。返回列表后若首屏看不到统计卡（小屏 + 200% 字体），脚本会先滚动再读「表格张数」，不把折叠线以下当数据缺陷。
 
-临时跨 API / 大字体验证（不写入正式登记簿）：同一脚本可用 `DI_FIRST_RUN_REGISTRY` 指向临时登记簿（内容 `{"avds":["DI-API34"]}`），配合临时 AVD（Android 14 / API34，aosp_atd，1080×2400@420，端口 5558）：
+跨 API / 大字体验证：`DI-API34`（Android 14 / API34，aosp_atd，1080×2400@420，端口 5558）已正式登记在 `dedicated-avds.json`（2026-12-30，D-5）。它按自身配置直接启动（不要用 `launch-emulator.mjs`，该启动器按 PZ261A 手机口径改配置）：
 
 ```cmd
-set DI_FIRST_RUN_REGISTRY=android\build\di-api34-registry.json
 node android/emulator/first-run-check.mjs --serial emulator-5558 --apk android/artifacts/DataInsight-<version>-emu.apk
 :: 200% 字体档
 adb -s emulator-5558 shell settings put system font_scale 2.0
 node android/emulator/first-run-check.mjs --serial emulator-5558 --apk android/artifacts/DataInsight-<version>-emu.apk
 adb -s emulator-5558 shell settings put system font_scale 1.0
 ```
+
+若临时新增未登记的 AVD，仍可用 `DI_FIRST_RUN_REGISTRY` 指向临时登记簿；正式回归不再需要该环境变量。
 
 完整 AVD 创建/启动命令见 `docs/TESTING.md` §4「跨 API / 200% 字体首启」。
 

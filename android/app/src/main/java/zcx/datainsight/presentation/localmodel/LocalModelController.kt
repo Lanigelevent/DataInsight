@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.localmodel
 
+
+import zcx.datainsight.copy
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +16,7 @@ import zcx.datainsight.platform.LocalModelStore
 import zcx.datainsight.platform.TaskCheckpoints
 import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.agent.LocalModelDownloader
+import zcx.datainsight.platform.agent.LocalModelSpec
 import zcx.datainsight.platform.agent.LocalModelStatus
 import zcx.datainsight.platform.agent.residentLocalLlm
 
@@ -126,32 +129,7 @@ internal class LocalModelController(
     fun download() {
         if (state.value.localModelBusy) return
         scope.launch {
-            val spec = try {
-                withContext(Dispatchers.IO) { LocalModelStore.spec(app) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val failure = WorkflowErrors.report(
-                    workflow = "LOCAL_MODEL",
-                    stage = "load_spec",
-                    cause = e,
-                    userMessage = "读取本机模型清单失败：${e.message ?: e.javaClass.simpleName}",
-                )
-                state.update { it.copy(localModelError = failure.userMessage) }
-                return@launch
-            }
-            if (spec == null) {
-                val failure = WorkflowErrors.report(
-                    workflow = "LOCAL_MODEL",
-                    stage = "load_spec",
-                    cause = null,
-                    userMessage = "本机模型清单读不出，无法下载",
-                    code = "NO_MODEL_SPEC",
-                    nextStep = "检查本机模型目录或重新进入设置页。",
-                )
-                state.update { it.copy(localModelError = failure.userMessage) }
-                return@launch
-            }
+            val spec = loadSpecForDownload() ?: return@launch
             val taskId = "LOCAL_MODEL:${spec.id}"
             TaskCheckpoints.begin(
                 taskId = taskId,
@@ -171,53 +149,8 @@ internal class LocalModelController(
                         localModelProgress = "准备下载 ${spec.name}…",
                     )
                 }
-                val outcome = runCatching {
-                    withContext(Dispatchers.IO) {
-                        var lastMb = -1L
-                        var lastLoggedBand = -1L
-                        LocalModelDownloader(OkHttpClient(), app.assets::open) { done, total, path ->
-                            val mb = done / MIB
-                            if (mb != lastMb) {
-                                lastMb = mb
-                                val pct = if (total > 0) done * 100 / total else 0
-                                val totalMb = total / MIB
-                                state.update {
-                                    it.copy(localModelProgress = "$path · $mb/$totalMb MB（$pct%）")
-                                }
-                                val band = pct / 10
-                                if (band != lastLoggedBand) {
-                                    lastLoggedBand = band
-                                    TaskCheckpoints.stage(taskId, "download", done = done, total = total, title = path)
-                                }
-                            }
-                        }.download(spec, LocalModelStore.root(app))
-                    }
-                }
-                val error = outcome.exceptionOrNull()
-                if (error is CancellationException) throw error
-                val failure = error?.let {
-                    WorkflowErrors.report(
-                        workflow = "LOCAL_MODEL",
-                        stage = "download",
-                        cause = it,
-                        userMessage = "本机模型下载/校验失败：${it.message ?: it.javaClass.simpleName}",
-                        correlationId = spec.id,
-                    )
-                }
-                if (error == null) {
-                    TaskCheckpoints.complete(taskId, metadata = mapOf("modelId" to spec.id))
-                }
-                val status = outcome.getOrNull() ?: withContext(Dispatchers.IO) { LocalModelStore.status(app) }
-                state.update {
-                    it.copy(
-                        localModelBusy = false,
-                        localModelStatus = status,
-                        localModelReady = status is LocalModelStatus.Ready,
-                        localModelLoaded = residentLocalLlm.loaded(),
-                        localModelError = failure?.userMessage,
-                    )
-                }
-                onSourcesChanged()
+                val outcome = runDownload(spec, taskId)
+                completeDownload(spec, taskId, outcome)
             } catch (e: CancellationException) {
                 TaskCheckpoints.cancel(taskId, stage = "download", reason = "用户取消下载")
                 state.update { it.copy(localModelBusy = false) }
@@ -234,6 +167,86 @@ internal class LocalModelController(
             }
         }
     }
+
+    private suspend fun loadSpecForDownload(): LocalModelSpec? {
+        val spec = try {
+            withContext(Dispatchers.IO) { LocalModelStore.spec(app) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = WorkflowErrors.report(
+                workflow = "LOCAL_MODEL",
+                stage = "load_spec",
+                cause = e,
+                userMessage = "读取本机模型清单失败：${e.message ?: e.javaClass.simpleName}",
+            )
+            state.update { it.copy(localModelError = failure.userMessage) }
+            return null
+        }
+        if (spec == null) {
+            val failure = WorkflowErrors.report(
+                workflow = "LOCAL_MODEL",
+                stage = "load_spec",
+                cause = null,
+                userMessage = "本机模型清单读不出，无法下载",
+                code = "NO_MODEL_SPEC",
+                nextStep = "检查本机模型目录或重新进入设置页。",
+            )
+            state.update { it.copy(localModelError = failure.userMessage) }
+        }
+        return spec
+    }
+
+    private suspend fun runDownload(spec: LocalModelSpec, taskId: String): Result<LocalModelStatus> = runCatching {
+        withContext(Dispatchers.IO) {
+            var lastMb = -1L
+            var lastLoggedBand = -1L
+            LocalModelDownloader(OkHttpClient(), app.assets::open) { done, total, path ->
+                val mb = done / MIB
+                if (mb != lastMb) {
+                    lastMb = mb
+                    val pct = if (total > 0) done * 100 / total else 0
+                    val totalMb = total / MIB
+                    state.update {
+                        it.copy(localModelProgress = "$path · $mb/$totalMb MB（$pct%）")
+                    }
+                    val band = pct / 10
+                    if (band != lastLoggedBand) {
+                        lastLoggedBand = band
+                        TaskCheckpoints.stage(taskId, "download", done = done, total = total, title = path)
+                    }
+                }
+            }.download(spec, LocalModelStore.root(app))
+        }
+    }
+
+    private suspend fun completeDownload(spec: LocalModelSpec, taskId: String, outcome: Result<LocalModelStatus>) {
+        val error = outcome.exceptionOrNull()
+        if (error is CancellationException) throw error
+        val failure = error?.let { downloadFailureText(spec.id, it) }
+        if (error == null) {
+            TaskCheckpoints.complete(taskId, metadata = mapOf("modelId" to spec.id))
+        }
+        val status = outcome.getOrNull() ?: withContext(Dispatchers.IO) { LocalModelStore.status(app) }
+        state.update {
+            it.copy(
+                localModelBusy = false,
+                localModelStatus = status,
+                localModelReady = status is LocalModelStatus.Ready,
+                localModelLoaded = residentLocalLlm.loaded(),
+                localModelError = failure,
+            )
+        }
+        onSourcesChanged()
+    }
+
+    private fun downloadFailureText(specId: String, error: Throwable): String? = WorkflowErrors.report(
+        workflow = "LOCAL_MODEL",
+        stage = "download",
+        cause = error,
+        userMessage = "本机模型下载/校验失败：${error.message ?: error.javaClass.simpleName}",
+        correlationId = specId,
+    ).userMessage
 
     private companion object {
         const val MIB = 1024L * 1024L

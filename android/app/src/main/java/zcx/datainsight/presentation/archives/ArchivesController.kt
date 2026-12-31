@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.archives
 
+
+import zcx.datainsight.copy
 import android.content.SharedPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,12 +28,16 @@ import zcx.datainsight.platform.readSession
 import zcx.datainsight.platform.sessions
 import androidx.core.content.edit
 
+internal data class ArchivesStorage(
+    val prefs: SharedPreferences,
+    val historyStore: ReportHistoryStore,
+    val localServices: LocalServices,
+)
+
 internal class ArchivesController(
     private val stateFlow: MutableStateFlow<AppUiState>,
     private val scope: CoroutineScope,
-    private val prefs: SharedPreferences,
-    private val historyStore: ReportHistoryStore,
-    private val localServices: LocalServices,
+    private val storage: ArchivesStorage,
     private val onRemember: suspend (AgentReport) -> String,
     private val onRoleMemoryLoaded: (Map<String, Map<String, String>>) -> Unit,
 ) {
@@ -41,7 +47,7 @@ internal class ArchivesController(
     /* S-1（2026-12-29）：落盘切到 IO（historyStore 内部 withContext(Dispatchers.IO)）。
      * 文本总结两个分支在协程里调用它，保持 suspend；表格分析那一路经 rememberReport 走同一入口。 */
     suspend fun rememberArchive(entry: ArchivedReport) {
-        val ok = historyStore.mutate { ReportArchive.remember(it, entry) }
+        val ok = storage.historyStore.mutate { ReportArchive.remember(it, entry) }
         if (!ok) {
             WorkflowErrors.report(
                 workflow = "ARCHIVE",
@@ -60,7 +66,7 @@ internal class ArchivesController(
      *  S-1：界面回调非 suspend，这里起协程把落盘挪到 IO；失败照旧报可读错误。 */
     fun deleteArchivedReport(id: String) {
         scope.launch {
-            val ok = historyStore.mutate { ReportArchive.forget(it, id) }
+            val ok = storage.historyStore.mutate { ReportArchive.forget(it, id) }
             if (!ok) {
                 WorkflowErrors.report(
                     workflow = "ARCHIVE",
@@ -78,7 +84,7 @@ internal class ArchivesController(
     /** 清空历史（危险动作：界面必须先确认）。S-1：落盘在 IO，成功由 onChanged 更新状态。 */
     fun clearReportHistory() {
         scope.launch {
-            val ok = historyStore.mutate { emptyList() }
+            val ok = storage.historyStore.mutate { emptyList() }
             if (!ok) {
                 WorkflowErrors.report(
                     workflow = "ARCHIVE",
@@ -96,7 +102,7 @@ internal class ArchivesController(
 
     /** 标记引导已完成，写入 SharedPreferences，后续启动跳过引导页。 */
     fun completeOnboarding() {
-        prefs.edit { putBoolean(AppViewModel.KEY_ONBOARDING, true) }
+        storage.prefs.edit { putBoolean(AppViewModel.KEY_ONBOARDING, true) }
         stateFlow.update { it.copy(onboardingCompleted = true) }
     }
 
@@ -108,20 +114,20 @@ internal class ArchivesController(
      */
     fun refreshSessionCache(jsonArrayOfSessions: JSONArray) {
         val sessions = SessionStore.decode(jsonArrayOfSessions)
-        prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(sessions)) }
+        storage.prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(sessions)) }
         stateFlow.update { it.copy(sessionCache = sessions, sessionListLoaded = true, sessionListError = null) }
     }
 
     /** 从缓存中移除一个会话（本地删除；引擎侧需另调 /sessions delete）。 */
     fun removeSessionFromCache(sessionId: String) {
         val next = stateFlow.value.sessionCache.filter { it.id != sessionId }
-        prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(next)) }
+        storage.prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(next)) }
         stateFlow.update { it.copy(sessionCache = next) }
     }
 
     /** 清空会话缓存。 */
     fun clearSessionCache() {
-        prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(emptyList())) }
+        storage.prefs.edit { putString(AppViewModel.KEY_SESSION_CACHE, SessionStore.encode(emptyList())) }
         stateFlow.update { it.copy(sessionCache = emptyList()) }
     }
 
@@ -135,7 +141,7 @@ internal class ArchivesController(
         scope.launch {
             stateFlow.update { it.copy(sessionListError = null) }
             try {
-                val arr = withContext(Dispatchers.IO) { localServices.listSessions() }
+                val arr = withContext(Dispatchers.IO) { storage.localServices.listSessions() }
                 if (arr == null) {
                     WorkflowErrors.report(
                         workflow = "SESSION",
@@ -173,7 +179,7 @@ internal class ArchivesController(
         }
         scope.launch {
             val restored = try {
-                withContext(Dispatchers.IO) { localServices.readSession(sessionId)?.let(SessionRestore::of) }
+                withContext(Dispatchers.IO) { storage.localServices.readSession(sessionId)?.let(SessionRestore::of) }
             } catch (e: CancellationException) {
                 stateFlow.update { it.copy(sessionViewLoading = false) }
                 throw e
@@ -203,7 +209,7 @@ internal class ArchivesController(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    localServices.sessions("delete", JSONObject().put("sessionId", sessionId))
+                    storage.localServices.sessions("delete", JSONObject().put("sessionId", sessionId))
                 }
                 removeSessionFromCache(sessionId)
             } catch (e: CancellationException) {
@@ -226,12 +232,12 @@ internal class ArchivesController(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    localServices.sessions("rename", JSONObject()
+                    storage.localServices.sessions("rename", JSONObject()
                         .put("sessionId", sessionId)
                         .put("title", newTitle))
                 }
                 // 立即刷一次列表，让 UI 上的标题尽快更新。
-                val arr = withContext(Dispatchers.IO) { localServices.listSessions() } ?: return@launch
+                val arr = withContext(Dispatchers.IO) { storage.localServices.listSessions() } ?: return@launch
                 refreshSessionCache(arr)
             } catch (e: CancellationException) {
                 throw e
@@ -253,11 +259,11 @@ internal class ArchivesController(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    localServices.sessions("archive", JSONObject()
+                    storage.localServices.sessions("archive", JSONObject()
                         .put("sessionId", sessionId)
                         .put("archived", archived))
                 }
-                val arr = withContext(Dispatchers.IO) { localServices.listSessions() } ?: return@launch
+                val arr = withContext(Dispatchers.IO) { storage.localServices.listSessions() } ?: return@launch
                 refreshSessionCache(arr)
             } catch (e: CancellationException) {
                 throw e
@@ -281,16 +287,16 @@ internal class ArchivesController(
          * 读完才置 reportHistoryLoaded=true——读盘期间界面按"未数过"的既有形状处理。 */
         scope.launch {
             val roleMemory = withContext(Dispatchers.IO) {
-                RoleStore.decode(prefs.getString(AppViewModel.KEY_ROLE_MEMORY, "").orEmpty())
+                RoleStore.decode(storage.prefs.getString(AppViewModel.KEY_ROLE_MEMORY, "").orEmpty())
             }
             val history = withContext(Dispatchers.IO) {
-                runCatching { historyStore.load() }.getOrDefault(stateFlow.value.reportHistory)
+                runCatching { storage.historyStore.load() }.getOrDefault(stateFlow.value.reportHistory)
             }
             val sessions = withContext(Dispatchers.IO) {
-                SessionStore.decode(prefs.getString(AppViewModel.KEY_SESSION_CACHE, "").orEmpty())
+                SessionStore.decode(storage.prefs.getString(AppViewModel.KEY_SESSION_CACHE, "").orEmpty())
             }
             val onboardingDone = withContext(Dispatchers.IO) {
-                prefs.getBoolean(AppViewModel.KEY_ONBOARDING, false)
+                storage.prefs.getBoolean(AppViewModel.KEY_ONBOARDING, false)
             }
             onRoleMemoryLoaded(roleMemory)
             stateFlow.update {

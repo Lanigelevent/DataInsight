@@ -19,14 +19,13 @@ internal class AnalysisRequestFactory(
     private val usageLine: (Long) -> String,
     private val cancel: () -> Boolean,
 ) {
-    fun build(
-        datasetId: String,
-        datasetDigest: String,
-        snapshot: AppUiState,
-        access: AccessSnapshot,
-        readiness: ChannelReadiness,
-        plan: ChannelPlan,
-    ): InProcessRequest {
+    fun build(call: InProcessCall): InProcessRequest {
+        val datasetId = call.datasetId
+        val datasetDigest = call.datasetDigest
+        val snapshot = call.snapshot
+        val access = call.access
+        val readiness = call.readiness
+        val plan = call.plan
         val runStartedAt = System.currentTimeMillis()
         val hasText = snapshot.datasets.firstOrNull { it.datasetId == datasetId }?.proseChars?.let { it > 0 } == true
         val localBrief = LocalReportPolicy.isLocal(access.chosen)

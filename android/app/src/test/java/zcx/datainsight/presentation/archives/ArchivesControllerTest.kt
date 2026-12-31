@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.archives
 
+import zcx.datainsight.copy
+
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -63,9 +65,11 @@ class ArchivesControllerTest {
         val controller = ArchivesController(
             stateFlow = state,
             scope = CoroutineScope(Dispatchers.Unconfined),
-            prefs = prefs,
-            historyStore = store,
-            localServices = LocalServices(dir),
+            storage = ArchivesStorage(
+                prefs = prefs,
+                historyStore = store,
+                localServices = LocalServices(dir),
+            ),
             onRemember = { remembered = it; "report-id" },
             onRoleMemoryLoaded = {},
         )

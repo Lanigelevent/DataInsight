@@ -3,6 +3,7 @@ package zcx.datainsight.cap.device
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.util.Log
 import zcx.datainsight.platform.agent.ModelAccess
 
 /**
@@ -19,6 +20,7 @@ object DeviceReadiness {
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         enabled.orEmpty().split(':').any { it.equals(ModelAccess.A11Y_COMPONENT, ignoreCase = true) }
     } catch (e: Exception) {
+        Log.w("DataInsight", "无障碍启用状态读不到", e)
         false
     }
 
@@ -26,8 +28,10 @@ object DeviceReadiness {
         context.packageManager.getPackageInfo(ModelAccess.AMOO_PACKAGE, 0)
         true
     } catch (e: PackageManager.NameNotFoundException) {
+        Log.d("DataInsight", "AMOO 未安装：${e.javaClass.simpleName}")
         false
     } catch (e: Exception) {
+        Log.w("DataInsight", "AMOO 安装状态读不到", e)
         false
     }
 }

@@ -793,13 +793,15 @@ internal class DatasetRecordStore(val paths: SandboxPaths, internal val mover: (
             // 旧两件保留作升级原件；事务 JSON 优先，删除显式处理全部版本，不能使旧件复活。
             return record
         } catch (e: java.io.IOException) {
-            throw DatasetCorruptionException(id, e)
+            corruption(id, e)
         } catch (e: org.json.JSONException) {
-            throw DatasetCorruptionException(id, e)
+            corruption(id, e)
         } catch (e: IllegalArgumentException) {
-            throw DatasetCorruptionException(id, e)
+            corruption(id, e)
         }
     }
+
+    private fun corruption(id: String, e: Exception): Nothing = throw DatasetCorruptionException(id, e)
 
     fun list(): DatasetListing {
         val entries = mutableListOf<DatasetEntry>()

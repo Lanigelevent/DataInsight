@@ -49,12 +49,14 @@ class AnalysisRequestFactoryTest {
             amooInstalled = false,
         )
         val request = factory.build(
+            InProcessCall(
             datasetId = "ds_1",
             datasetDigest = "digest",
             snapshot = state,
             access = access,
             readiness = readiness,
             plan = ChannelPlan.Deterministic(null),
+            )
         )
 
         assertEquals("ds_1", request.datasetId)
@@ -89,12 +91,14 @@ class AnalysisRequestFactoryTest {
             ),
         )
         val request = factory.build(
+            InProcessCall(
             datasetId = "ds_text",
             datasetDigest = "digest",
             snapshot = state,
             access = AccessSnapshot(null, "", "", KeyReceipt.Absent, false),
             readiness = ChannelReadiness(false, false, false, false),
             plan = ChannelPlan.Deterministic(null),
+            )
         )
         assertEquals("classic", request.engineId)
     }
@@ -130,12 +134,14 @@ class AnalysisRequestFactoryTest {
             ),
         )
         val request = factory.build(
+            InProcessCall(
             datasetId = "ds_1",
             datasetDigest = "digest",
             snapshot = state,
             access = AccessSnapshot(Channel.LOCAL, "", "qwen3.5-4b", KeyReceipt.Absent, false),
             readiness = ChannelReadiness(false, false, false, false),
             plan = ChannelPlan.Classic(Channel.LOCAL),
+            )
         )
         assertEquals("executive", request.ctx.brief["reportType"])
         assertEquals("brief", request.ctx.brief["depth"])

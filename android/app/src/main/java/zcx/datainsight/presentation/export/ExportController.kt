@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.export
 
+
+import zcx.datainsight.copy
 import android.app.Application
 import android.net.Uri
 import java.io.File
@@ -20,6 +22,7 @@ import zcx.datainsight.platform.WorkflowErrors
 import zcx.datainsight.platform.ArchivedReport
 import zcx.datainsight.platform.DiagnosticsBundle
 import zcx.datainsight.platform.DiagnosticsLocal
+import zcx.datainsight.platform.DiagnosticsReceipt
 import zcx.datainsight.platform.DiagnosticsReport
 import zcx.datainsight.platform.ExportFileResult
 import zcx.datainsight.platform.ExportFormat
@@ -52,17 +55,24 @@ import zcx.datainsight.platform.export.ReportExports
 import zcx.datainsight.platform.export.SanitizedReportDocument
 import zcx.datainsight.platform.export.SanitizedSource
 
-internal interface ExportHost {
+internal interface ExportHostBase {
     val stateFlow: MutableStateFlow<AppUiState>
     val scope: CoroutineScope
     fun app(): Application
     val localServices: LocalServices
     val sandbox: DatasetSandbox
     val actionExecutor: zcx.datainsight.platform.action.DataActionExecutor
+}
+
+internal interface ExportHost : ExportHostBase {
     suspend fun accessSnapshot(): AccessSnapshot
     fun ensureMigrated(): MigrationReport
     fun studioInProcessReady(): Boolean
-    fun actionCommand(verb: DataActionVerb, target: DataActionTarget, contentDigest: String): zcx.datainsight.platform.action.DataActionCommand
+    fun actionCommand(
+        verb: DataActionVerb,
+        target: DataActionTarget,
+        contentDigest: String,
+    ): zcx.datainsight.platform.action.DataActionCommand
     fun actionApproval(): zcx.datainsight.platform.action.ActionApproval
     fun markActionFailed(start: ActionExecutionStart.Approved, cause: Throwable)
     fun refreshActionEffects()
@@ -383,23 +393,8 @@ suspend fun exportDiagnosticsInProcess() {
     val access = host.accessSnapshot()
     val receipt = try {
         withContext(Dispatchers.IO) {
-            val secrets = ArrayList<String?>()
-            secrets.add((access.key as? KeyReceipt.Present)?.key)
-            secrets.addAll(host.localServices.studioClient?.secretsForRedaction ?: emptyList())
-            val tokenFile = File(app.filesDir, "host-token")
-            if (tokenFile.isFile) secrets.add(tokenFile.readText(Charsets.UTF_8))
-            val config = DiagnosticsLocal.LocalConfig(
-                analysisPath = AnalysisPaths.IN_PROCESS_SLUG,
-                channelSlug = access.chosen?.slug ?: "",
-                modelName = access.model,
-                keyConfigured = access.key is KeyReceipt.Present,
-                studioLoggedIn = host.studioInProcessReady(),
-                datasetCount = snapshot.datasets.size,
-                actionEffects = snapshot.actionEffects.map(ActionEffectDiagnostics::summary),
-                providerCapabilities = access.chosen
-                    ?.let { ModelCapabilityCatalog.PROFILES[it] }
-                    ?.let(ModelCapabilityDiagnostics::summary),
-            )
+            val secrets = diagnosticsSecrets(app, access)
+            val config = diagnosticsConfig(snapshot, access)
             val digest = actionSha("diagnostics:${System.currentTimeMillis()}")
             val command = host.actionCommand(
                 DataActionVerb.EXPORT,
@@ -408,26 +403,7 @@ suspend fun exportDiagnosticsInProcess() {
             )
             when (val start = host.actionExecutor.begin(command, host.actionApproval())) {
                 is ActionExecutionStart.Rejected -> error("诊断包未执行：${start.code.name}")
-                is ActionExecutionStart.Approved -> try {
-                    val receipt = DiagnosticsLocal.export(
-                        dir = File(app.filesDir, "export"),
-                        config = config,
-                        logcat = readOwnLogcat(),
-                        secrets = secrets.filterNotNull(),
-                        nowMs = System.currentTimeMillis(),
-                        runtimeLog = AppRuntimeLog.reading(),
-                    )
-                    host.actionExecutor.complete(
-                        start.receipt,
-                        ActionEffectEvidence(ActionEffectEvidenceType.FILE_HASH_READBACK, FileDigests.sha256(File(receipt.file))),
-                    )
-                    receipt
-                } catch (e: Exception) {
-                    host.markActionFailed(start, e)
-                    throw e
-                } finally {
-                    host.refreshActionEffects()
-                }
+                is ActionExecutionStart.Approved -> exportDiagnosticsWithAction(app, config, secrets, start)
             }
         }
     } catch (e: CancellationException) {
@@ -458,6 +434,55 @@ suspend fun exportDiagnosticsInProcess() {
             ),
         )
     }
+}
+
+private fun diagnosticsSecrets(app: android.app.Application, access: AccessSnapshot): List<String> {
+    val secrets = ArrayList<String?>()
+    secrets.add((access.key as? KeyReceipt.Present)?.key)
+    secrets.addAll(host.localServices.studioClient?.secretsForRedaction ?: emptyList())
+    val tokenFile = File(app.filesDir, "host-token")
+    if (tokenFile.isFile) secrets.add(tokenFile.readText(Charsets.UTF_8))
+    return secrets.filterNotNull()
+}
+
+private fun diagnosticsConfig(snapshot: AppUiState, access: AccessSnapshot): DiagnosticsLocal.LocalConfig =
+    DiagnosticsLocal.LocalConfig(
+        analysisPath = AnalysisPaths.IN_PROCESS_SLUG,
+        channelSlug = access.chosen?.slug ?: "",
+        modelName = access.model,
+        keyConfigured = access.key is KeyReceipt.Present,
+        studioLoggedIn = host.studioInProcessReady(),
+        datasetCount = snapshot.datasets.size,
+        actionEffects = snapshot.actionEffects.map(ActionEffectDiagnostics::summary),
+        providerCapabilities = access.chosen
+            ?.let { ModelCapabilityCatalog.PROFILES[it] }
+            ?.let(ModelCapabilityDiagnostics::summary),
+    )
+
+private suspend fun exportDiagnosticsWithAction(
+    app: android.app.Application,
+    config: DiagnosticsLocal.LocalConfig,
+    secrets: List<String>,
+    start: ActionExecutionStart.Approved,
+): DiagnosticsReceipt = try {
+    val receipt = DiagnosticsLocal.export(
+        dir = File(app.filesDir, "export"),
+        config = config,
+        logcat = readOwnLogcat(),
+        secrets = secrets,
+        nowMs = System.currentTimeMillis(),
+        runtimeLog = AppRuntimeLog.reading(),
+    )
+    host.actionExecutor.complete(
+        start.receipt,
+        ActionEffectEvidence(ActionEffectEvidenceType.FILE_HASH_READBACK, FileDigests.sha256(File(receipt.file))),
+    )
+    receipt
+} catch (e: Exception) {
+    host.markActionFailed(start, e)
+    throw e
+} finally {
+    host.refreshActionEffects()
 }
 
 /** 只读本应用进程的 logcat 尾巴；读不到就交回原因（不降级成「读全部日志」）。 */

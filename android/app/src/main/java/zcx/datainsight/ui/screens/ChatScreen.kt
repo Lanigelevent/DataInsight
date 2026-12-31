@@ -856,7 +856,12 @@ private fun ChatRoleAndOptions(
 }
 
 @Composable
-private fun ChatModelAndRun(state: AppUiState, actions: ChatActions, onNote: (String) -> Unit, goalDraft: androidx.compose.runtime.MutableState<String>) {
+private fun ChatModelAndRun(
+    state: AppUiState,
+    actions: ChatActions,
+    onNote: (String) -> Unit,
+    goalDraft: androidx.compose.runtime.MutableState<String>,
+) {
     val haptics = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         /* 由谁生成就在这一屏里换（旧工作台的「选模型」那一步）：

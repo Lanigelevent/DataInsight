@@ -81,4 +81,45 @@ class DocxImagesTest {
         }
         return out.toByteArray()
     }
+    @Test
+    fun `大量引用图片不因反复扫描被重复计入解压预算`() {
+        val count = 80
+        val imageBytes = ByteArray(64 * 1024)
+        val document = buildString {
+            append("<w:document xmlns:r=\"r\">")
+            for (i in 1..count) append("<w:drawing><a:blip r:embed=\"rId$i\"/></w:drawing>")
+            append("</w:document>")
+        }
+        val rels = buildString {
+            append("<Relationships>")
+            for (i in 1..count) {
+                append("<Relationship Id=\"rId$i\" Type=\"http://x/image\" Target=\"media/image$i.png\"/>")
+            }
+            append("</Relationships>")
+        }
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        entries += "word/document.xml" to document.toByteArray(Charsets.UTF_8)
+        entries += "word/_rels/document.xml.rels" to rels.toByteArray(Charsets.UTF_8)
+        for (i in 1..count) entries += "word/media/image$i.png" to imageBytes
+        val bytes = zipBytes(entries)
+
+        val set = DocxImages.referenced(bytes)
+
+        assertEquals(count, set.entries.size)
+        assertEquals(0, set.unsupportedCount)
+        assertTrue(set.entries.all { it.bytes.size == imageBytes.size })
+    }
+
+    private fun zipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, data) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(data)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
 }

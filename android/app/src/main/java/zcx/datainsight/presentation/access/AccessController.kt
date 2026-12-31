@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.access
 
+
+import zcx.datainsight.copy
 import android.app.Application
 import com.stragent.core.ports.LlmClient
 import java.io.File
@@ -337,7 +339,7 @@ internal class AccessController(private val host: AccessHost) {
         scope.launch {
             stateFlow.update { it.copy(accessTesting = true, accessTestNotice = null) }
             try {
-                val (base, name, key, requiresKey) = withContext(Dispatchers.IO) {
+                val draft = withContext(Dispatchers.IO) {
                     val profile = loadProfiles().firstOrNull { it.id == profileId }
                     val receipt = storeFor(profileId).read()
                     val draftBase = baseUrl.ifBlank { profile?.baseUrl ?: accessPrefs.get(ModelAccess.KEY_BASE, "") }
@@ -346,17 +348,21 @@ internal class AccessController(private val host: AccessHost) {
                     ConnectionDraft(draftBase, draftModel, draftKey, ProviderCatalog.of(profileId)?.requiresKey ?: false)
                 }
                 val outcome = withContext(Dispatchers.IO) {
-                    ModelConnectionTester.test(ModelChatFetch, ModelListFetch, ConnectionInput(base, name, key, requiresKey, profileId))
+                    ModelConnectionTester.test(
+                        ModelChatFetch,
+                        ModelListFetch,
+                        ConnectionInput(draft.base, draft.model, draft.key, draft.requiresKey, profileId),
+                    )
                 }
                 val connected = outcome as? ConnectionOutcome.Connected
                 stateFlow.update { current ->
-                    val fresh = connected?.let { catalogAfterLive(current, profileId, base, it.entries) }
+                    val fresh = connected?.let { catalogAfterLive(current, profileId, draft.base, it.entries) }
                     current.copy(
                         accessTesting = false,
                         accessTestNotice = ModelConnectionTester.wording(outcome),
                         modelEntries = fresh ?: current.modelEntries,
                         modelOptions = fresh?.map { entry -> entry.id } ?: current.modelOptions,
-                        modelCatalogBase = if (fresh != null) base else current.modelCatalogBase,
+                        modelCatalogBase = if (fresh != null) draft.base else current.modelCatalogBase,
                     )
                 }
             } catch (e: CancellationException) {
@@ -384,56 +390,11 @@ internal class AccessController(private val host: AccessHost) {
         scope.launch {
             stateFlow.update { it.copy(accessTesting = true, accessTestNotice = null) }
             try {
-                val (base, key, requiresKey) = withContext(Dispatchers.IO) {
-                    val profile = loadProfiles().firstOrNull { it.id == profileId }
-                    val receipt = storeFor(profileId).read()
-                    val draftBase = baseUrl.ifBlank { profile?.baseUrl ?: accessPrefs.get(ModelAccess.KEY_BASE, "") }
-                    val draftKey = keyInput.ifBlank { (receipt as? KeyReceipt.Present)?.key.orEmpty() }
-                    Triple(draftBase, draftKey, ProviderCatalog.of(profileId)?.requiresKey ?: false)
-                }
+                val draft = withContext(Dispatchers.IO) { resolveDirectoryDraft(profileId, baseUrl, keyInput) }
                 val outcome = withContext(Dispatchers.IO) {
-                    ModelDirectory.fetchLive(ModelListFetch, base, key, requiresKey)
+                    ModelDirectory.fetchLive(ModelListFetch, draft.base, draft.key, draft.requiresKey)
                 }
-                when (outcome) {
-                    is DirectoryOutcome.Listed -> {
-                        stateFlow.update { current ->
-                            val existing = if (current.modelCatalogBase == base) current.modelEntries else emptyList()
-                            val merged = ModelDirectory.mergeForProvider(profileId, base, existing, outcome.entries)
-                            current.copy(
-                                accessTesting = false,
-                                accessTestNotice = ModelDirectory.listedNotice(merged, outcome.entries.size),
-                                modelEntries = merged,
-                                modelOptions = merged.map { entry -> entry.id },
-                                modelCatalogBase = base,
-                            )
-                        }
-                    }
-                    is DirectoryOutcome.Failed -> {
-                        val fallback = ModelDirectory.documentedFallback(profileId, base)
-                        val wording = ModelCatalog.wording(outcome.outcome)
-                        val notice = if (fallback.isNotEmpty()) {
-                            "实时回执没拿到（$wording）；已先列出官方文档基础清单 ${fallback.size} 个（团队版需实时回执确认后补齐）。"
-                        } else {
-                            wording
-                        }
-                        stateFlow.update { current ->
-                            val keepSameBase = current.modelCatalogBase == base
-                            val existing = if (keepSameBase) current.modelEntries else emptyList()
-                            val entries = when {
-                                fallback.isNotEmpty() -> ModelDirectory.mergeForProvider(profileId, base, existing, fallback)
-                                keepSameBase -> current.modelEntries
-                                else -> emptyList()
-                            }
-                            current.copy(
-                                accessTesting = false,
-                                accessTestNotice = notice,
-                                modelEntries = entries,
-                                modelOptions = entries.map { entry -> entry.id },
-                                modelCatalogBase = if (fallback.isNotEmpty() || keepSameBase) base else "",
-                            )
-                        }
-                    }
-                }
+                applyDirectoryOutcome(profileId, draft.base, outcome)
             } catch (e: CancellationException) {
                 stateFlow.update { it.copy(accessTesting = false) }
                 throw e
@@ -447,6 +408,63 @@ internal class AccessController(private val host: AccessHost) {
                 )
                 stateFlow.update { it.copy(accessTesting = false, accessTestNotice = failure.userMessage) }
             }
+        }
+    }
+
+    private data class DirectoryDraft(val base: String, val key: String, val requiresKey: Boolean)
+
+    private fun resolveDirectoryDraft(profileId: String, baseUrl: String, keyInput: String): DirectoryDraft {
+        val profile = loadProfiles().firstOrNull { it.id == profileId }
+        val receipt = storeFor(profileId).read()
+        val draftBase = baseUrl.ifBlank { profile?.baseUrl ?: accessPrefs.get(ModelAccess.KEY_BASE, "") }
+        val draftKey = keyInput.ifBlank { (receipt as? KeyReceipt.Present)?.key.orEmpty() }
+        return DirectoryDraft(draftBase, draftKey, ProviderCatalog.of(profileId)?.requiresKey ?: false)
+    }
+
+    private fun applyDirectoryOutcome(profileId: String, base: String, outcome: DirectoryOutcome) {
+        when (outcome) {
+            is DirectoryOutcome.Listed -> applyListedDirectory(profileId, base, outcome.entries)
+            is DirectoryOutcome.Failed -> applyFailedDirectory(profileId, base, outcome)
+        }
+    }
+
+    private fun applyListedDirectory(profileId: String, base: String, entries: List<ModelEntry>) {
+        stateFlow.update { current ->
+            val existing = if (current.modelCatalogBase == base) current.modelEntries else emptyList()
+            val merged = ModelDirectory.mergeForProvider(profileId, base, existing, entries)
+            current.copy(
+                accessTesting = false,
+                accessTestNotice = ModelDirectory.listedNotice(merged, entries.size),
+                modelEntries = merged,
+                modelOptions = merged.map { entry -> entry.id },
+                modelCatalogBase = base,
+            )
+        }
+    }
+
+    private fun applyFailedDirectory(profileId: String, base: String, outcome: DirectoryOutcome.Failed) {
+        val fallback = ModelDirectory.documentedFallback(profileId, base)
+        val wording = ModelCatalog.wording(outcome.outcome)
+        val notice = if (fallback.isNotEmpty()) {
+            "实时回执没拿到（$wording）；已先列出官方文档基础清单 ${fallback.size} 个（团队版需实时回执确认后补齐）。"
+        } else {
+            wording
+        }
+        stateFlow.update { current ->
+            val keepSameBase = current.modelCatalogBase == base
+            val existing = if (keepSameBase) current.modelEntries else emptyList()
+            val entries = when {
+                fallback.isNotEmpty() -> ModelDirectory.mergeForProvider(profileId, base, existing, fallback)
+                keepSameBase -> current.modelEntries
+                else -> emptyList()
+            }
+            current.copy(
+                accessTesting = false,
+                accessTestNotice = notice,
+                modelEntries = entries,
+                modelOptions = entries.map { entry -> entry.id },
+                modelCatalogBase = if (fallback.isNotEmpty() || keepSameBase) base else "",
+            )
         }
     }
 

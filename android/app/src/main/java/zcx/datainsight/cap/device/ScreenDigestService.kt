@@ -1,5 +1,7 @@
 package zcx.datainsight.cap.device
 
+import android.util.Log
+
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -70,6 +72,7 @@ class ScreenDigestService : AccessibilityService() {
     private fun foreignOverlay(): Boolean? = try {
         windows.orEmpty().any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
     } catch (e: Exception) {
+        Log.w("DataInsight", "ScreenDigest foreignOverlay 读不到", e)
         null
     }
 

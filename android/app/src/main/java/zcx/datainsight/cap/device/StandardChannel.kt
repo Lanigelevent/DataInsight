@@ -2,6 +2,7 @@ package zcx.datainsight.cap.device
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.util.Log
 import zcx.datainsight.platform.DeviceCap
 
 /**
@@ -19,6 +20,7 @@ object StandardChannel {
             if (clip == null || clip.itemCount == 0) DeviceCap.Receipt.Empty
             else DeviceCap.Receipt.Value(clip.getItemAt(0).coerceToText(context).toString())
         } catch (e: SecurityException) {
+            Log.w("DataInsight", "clipboard read denied", e)
             DeviceCap.Receipt.Gap(DeviceCap.Cause.NO_PERMISSION)
         }
     }

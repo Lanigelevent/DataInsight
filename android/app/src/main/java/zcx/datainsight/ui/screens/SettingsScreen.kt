@@ -579,8 +579,8 @@ internal fun ModelAccessCard(state: AppUiState, actions: SettingsActions) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (usableModels == 0) {
                 NoteBanner(
-                    "还没接入 AI 模型：不接入也能用固定规则出报告。要用 AI，推荐先选「服务商 API」填入 Key；" +
-                        "也可以登录 Step Studio 或下载本机模型，AMOO 为可选进阶。",
+                    "还没接入 AI 模型：不接入也能用固定规则出报告。要用 AI，复杂分析或长文推荐先选「服务商 API」填入 Key" +
+                        "或登录 Step Studio；离线简略报告可下载本机模型，AMOO 为可选进阶。",
                 )
             }
             ModelRouteNote(state)

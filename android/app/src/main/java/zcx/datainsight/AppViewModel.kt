@@ -9,8 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zcx.datainsight.presentation.localmodel.LocalModelController
 import zcx.datainsight.presentation.ocr.OcrController
@@ -44,22 +42,12 @@ import zcx.datainsight.platform.AgentAnswer
 import zcx.datainsight.platform.LocalServices
 
 import zcx.datainsight.platform.agent.ActiveClients
-import zcx.datainsight.platform.agent.ModelUsageLedger
-import zcx.datainsight.platform.agent.UsageReport
-import zcx.datainsight.platform.ReportBackup
-import zcx.datainsight.platform.Telemetry
-import zcx.datainsight.platform.TelemetryPolicy
-import com.stragent.core.dataset.summarize
 import zcx.datainsight.platform.dataset.DatasetMetrics
 import zcx.datainsight.platform.agent.Channel
 import zcx.datainsight.platform.agent.ChannelPlan
 import zcx.datainsight.platform.agent.ChannelReadiness
 import zcx.datainsight.platform.agent.CredentialStore
 import zcx.datainsight.platform.agent.FilePrefsStore
-import zcx.datainsight.platform.agent.AgentHost
-import zcx.datainsight.platform.agent.InProcessSettings
-import zcx.datainsight.platform.agent.KeyProfiles
-import zcx.datainsight.platform.agent.ModelSources
 import com.stragent.core.dataset.Dataset
 import com.stragent.core.ports.LlmClient
 import org.json.JSONArray
@@ -76,17 +64,10 @@ import zcx.datainsight.platform.ExportFormat
 import zcx.datainsight.platform.export.SanitizedReportDocument
 import zcx.datainsight.platform.export.SanitizedSource
 import zcx.datainsight.platform.ModelVerifyTransport
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import zcx.datainsight.platform.ReportArchive
 import zcx.datainsight.platform.analysis.AnalysisRunPort
-import zcx.datainsight.platform.data.SandboxDatasetRepository
-import zcx.datainsight.platform.data.StoredCredentialRepository
-import zcx.datainsight.platform.data.StoredReportRepository
-import zcx.datainsight.platform.data.toArchived
 import zcx.datainsight.platform.domain.repository.CredentialRepository
 import zcx.datainsight.platform.domain.repository.DatasetRepository
-import zcx.datainsight.platform.domain.repository.ReportRepository
 import zcx.datainsight.platform.domain.usecase.access.ModelAccessUseCase
 import zcx.datainsight.platform.domain.usecase.access.ModelChannelUseCase
 import zcx.datainsight.platform.domain.usecase.dataset.LoadDatasetsUseCase
@@ -96,18 +77,6 @@ import zcx.datainsight.platform.SessionStore
 import zcx.datainsight.platform.RequestTag
 import zcx.datainsight.platform.RunIdentityCoordinator
 import zcx.datainsight.platform.SampleFlowCoordinator
-// 会话六件是 LocalServices 的同包扩展（批 CT-1-f 拆到 SessionApi.kt），要显式引进来。
-import zcx.datainsight.platform.addSessionMessage
-import zcx.datainsight.platform.listSessions
-import zcx.datainsight.platform.sessions
-import zcx.datainsight.platform.setSessionReport
-import androidx.core.content.edit
-
-/** 界面总状态。 */
-/**
- * T1b：文件导入的两条路各自的载荷。表格路优先且逐字不动；正文路只在表格路拒绝时接手，
- * 并把表格路的拒绝原因一起带出来（回执要说清按哪条判的）。
- */
 
 /**
  * 界面状态中枢。
@@ -118,7 +87,10 @@ import androidx.core.content.edit
  * P2.8：应用级叶子依赖由 [AppContainer] 装配；`AppViewModel(application)` 构造保留，
  * 测试可用 `AppViewModel(container)` 注入替身。
  */
-class AppViewModel(private val container: AppContainer) : AndroidViewModel(container.application), SelectionHost, RunSupportHost, StudioHost, AccessHost, DatasetHost, ActionHost, ExportHost, TextHost {
+class AppViewModel(private val container: AppContainer) :
+    AndroidViewModel(container.application),
+    SelectionHost, RunSupportHost, StudioHost, AccessHost,
+    DatasetHost, ActionHost, ExportHost, TextHost {
 
     constructor(application: Application) : this(AppContainer(application))
 
@@ -153,114 +125,17 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     /** 客户端自己的轻量存储：报告历史与列角色记忆（都不含凭据，令牌那条线见 HostToken）。 */
     override val prefs: android.content.SharedPreferences get() = container.prefs
 
-    /** 外观模式：设置页可切换，立即生效并持久化；不进 AppUiState 大对象（与主题一起独立订阅）。 */
-    val themeMode: MutableStateFlow<zcx.datainsight.platform.ThemeMode> =
-        MutableStateFlow(zcx.datainsight.platform.ThemeMode.parse(prefs.getString(KEY_THEME_MODE, null)))
-
-    fun setThemeMode(mode: zcx.datainsight.platform.ThemeMode) {
-        prefs.edit { putString(KEY_THEME_MODE, mode.id) }
-        themeMode.value = mode
-    }
-
-    /** 崩溃/核心指标上报：默认关闭；用户显式打开后才把脱敏事件排进本机队列。 */
-    val telemetryOptIn: MutableStateFlow<Boolean> =
-        MutableStateFlow(TelemetryPolicy.parseStored(prefs.getString(TelemetryPolicy.KEY_OPT_IN, null)))
-
-    fun setTelemetryOptIn(enabled: Boolean) {
-        Telemetry.setOptIn(getApplication(), enabled)
-        telemetryOptIn.value = enabled
-    }
-
-    /**
-     * 生成备份文本（报告历史 + 本机会话）。passphrase 为空=明文，非空=PBKDF2-HMAC-SHA256 120k + AES-256-GCM。
-     * 回调在主线程；失败给可读原因，不把半截内容当成功返回。
-     */
-    fun buildBackup(passphrase: String, done: (String?, String?) -> Unit) {
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val sessionArray = localServices.listSessions(includeArchived = true)
-                        ?: error("本机会话列表读不出，备份未生成")
-                    val sessions = (0 until sessionArray.length()).mapNotNull { sessionArray.optJSONObject(it) }
-                    ReportBackup.encode(stateFlow.value.reportHistory, sessions, passphrase)
-                }
-            }
-            result.fold(
-                onSuccess = { done(it, null) },
-                onFailure = { done(null, it.message ?: "备份生成失败") },
-            )
-        }
-    }
-
-    /** 从备份恢复：报告历史与会话都只新增缺失 id，不覆盖已有；回执带新增/跳过计数。 */
-    fun restoreBackup(text: String, passphrase: String, done: (String?, String?) -> Unit) {
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val snapshot = ReportBackup.decode(text, passphrase)
-                    val repo = localServices.sessionRepository ?: error("本机会话存储未接线，备份未恢复")
-                    var reportAdded = 0
-                    var reportSkipped = 0
-                    val persisted = reportHistoryStore.mutate { current ->
-                        val pair = ReportBackup.mergeReports(current, snapshot.reports)
-                        reportAdded = pair.second.reportsAdded
-                        reportSkipped = pair.second.reportsSkipped
-                        pair.first
-                    }
-                    if (!persisted) error("报告历史写入失败，备份未恢复")
-                    val outcome = repo.importSnapshot(JSONArray().apply { snapshot.sessions.forEach { put(it) } })
-                    val refreshed = localServices.listSessions(includeArchived = true) ?: JSONArray()
-                    refreshSessionCache(refreshed)
-                    "已恢复：新增 $reportAdded 份报告、${outcome.added} 个会话（跳过已有/无效：报告 $reportSkipped、会话 ${outcome.skipped}）"
-                }
-            }
-            result.fold(
-                onSuccess = { done(it, null) },
-                onFailure = { done(null, it.message ?: "恢复失败") },
-            )
-        }
-    }
-
-    /** 模型用量页：只读本机 files/usage 台账，读取与聚合在 IO 线程；不联网、不含正文。 */
-    val usage = MutableStateFlow(UsageUiState())
-    private var usageRequest = 0
-
-    fun loadUsage(periodDays: Int = usage.value.periodDays) {
-        val days = periodDays.coerceIn(1, 30)
-        val request = ++usageRequest
-        usage.update {
-            it.copy(
-                periodDays = days,
-                loading = true,
-                error = null,
-                // 换窗口时旧汇总属于另一个天数，不能挂着旧数字配新选中态。
-                summary = if (it.periodDays == days) it.summary else null,
-            )
-        }
-        viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val result = withContext(Dispatchers.IO) {
-                val dir = java.io.File(getApplication<Application>().filesDir, "usage")
-                val from = UsageReport.windowStart(now, days)
-                val rows = UsageReport.read(dir, from, now)
-                if (rows == null) {
-                    Result.failure<zcx.datainsight.platform.agent.UsageSummary>(
-                        IllegalStateException("读不到用量台账（还没有模型调用记录，或本机目录不可读）"),
-                    )
-                } else {
-                    Result.success(UsageReport.summarize(rows, days, from, now))
-                }
-            }
-            if (request != usageRequest) return@launch
-            result.fold(
-                onSuccess = { summary -> usage.update { it.copy(loading = false, summary = summary, error = null) } },
-                onFailure = { error ->
-                    // 读不出时清掉旧汇总：保留上一轮数字会与"读不到"同时出现，像一份当前读数。
-                    usage.update { it.copy(loading = false, summary = null, error = error.message ?: "用量台账读取失败") }
-                },
-            )
-        }
-    }
+    internal val sideState by lazy { AppSideState(this) }
+    val themeMode: MutableStateFlow<zcx.datainsight.platform.ThemeMode> get() = sideState.themeMode
+    fun setThemeMode(mode: zcx.datainsight.platform.ThemeMode) = sideState.setThemeMode(mode)
+    val telemetryOptIn: MutableStateFlow<Boolean> get() = sideState.telemetryOptIn
+    fun setTelemetryOptIn(enabled: Boolean) = sideState.setTelemetryOptIn(enabled)
+    fun buildBackup(passphrase: String, done: (String?, String?) -> Unit) =
+        sideState.buildBackup(passphrase, done)
+    fun restoreBackup(text: String, passphrase: String, done: (String?, String?) -> Unit) =
+        sideState.restoreBackup(text, passphrase, done)
+    val usage: MutableStateFlow<UsageUiState> get() = sideState.usage
+    fun loadUsage(periodDays: Int = usage.value.periodDays) = sideState.loadUsage(periodDays)
 
     /** 列角色记忆（数据集 → 角色 → 列名）；只在这一个类里改，落盘走 [RoleStore]。 */
     override var roleMemory: Map<String, Map<String, String>> = emptyMap()
@@ -279,20 +154,10 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     )
     val state: StateFlow<AppUiState> = stateFlow.asStateFlow()
 
-    /** 外发同意闸状态机（纯层可测）：挂起/确认/持久化都在 gate 内部，AppViewModel 只转发。 */
-    private val egressGate by lazy {
-        zcx.datainsight.platform.agent.EgressConsentGate(
-            granted = prefs.getStringSet(KEY_EGRESS_CONSENTS, emptySet()).orEmpty(),
-            persist = { keys -> prefs.edit { putStringSet(KEY_EGRESS_CONSENTS, HashSet(keys)) } },
-        )
-    }
-    val egressPrompt: StateFlow<zcx.datainsight.platform.agent.EgressPrompt?> get() = egressGate.prompt
-
+    val egressPrompt: StateFlow<zcx.datainsight.platform.agent.EgressPrompt?> get() = sideState.egressPrompt
     suspend fun ensureEgressConsent(preview: zcx.datainsight.platform.agent.EgressPreview): Boolean =
-        egressGate.ensureConsent(preview)
-
-    /** 界面确认回调：同意写入同意键（绑定内容版本/接收方/样本范围/预览摘要），拒绝不落盘。 */
-    fun resolveEgressConsent(granted: Boolean) = egressGate.resolve(granted)
+        sideState.ensureEgressConsent(preview)
+    fun resolveEgressConsent(granted: Boolean) = sideState.resolveEgressConsent(granted)
 
     /** 本机模型域（P2.6）：状态刷新/下载/释放的实际逻辑在控制器里，这里只留三行转发。 */
     internal val localModel by lazy {
@@ -323,9 +188,11 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
         ArchivesController(
             stateFlow = stateFlow,
             scope = viewModelScope,
-            prefs = prefs,
-            historyStore = reportHistoryStore,
-            localServices = localServices,
+            storage = zcx.datainsight.presentation.archives.ArchivesStorage(
+                prefs = prefs,
+                historyStore = reportHistoryStore,
+                localServices = localServices,
+            ),
             onRemember = { report ->
                 val savedAt = System.currentTimeMillis()
                 saveReportUseCase.execute(report.toDomainReport(savedAt))
@@ -483,7 +350,11 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     override suspend fun failModelAction(start: ActionExecutionStart.Approved, cause: Throwable) =
         actions.failModelAction(start, cause)
 
-    override fun renderExport(formatId: String, document: SanitizedReportDocument, dataset: zcx.datainsight.platform.export.ExportDataset?): ByteArray =
+    override fun renderExport(
+        formatId: String,
+        document: SanitizedReportDocument,
+        dataset: zcx.datainsight.platform.export.ExportDataset?,
+    ): ByteArray =
         renderReportExportUseCase.render(formatId, document, dataset)
 
     /** 导出/保存/诊断包域（P2.6）：实际逻辑在控制器里。 */
@@ -551,10 +422,6 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
     /**
      * 凭据落盘面（批 CW-1 交付的 `CredentialStore`）。**目录常量只有这一个出处**——
      * 判据 `model-credential-hygiene` 钉的就是"落点与引擎数据目录不同根"，构造点跑了这一格那条就是空话。
-     */
-    /**
-     * 凭据落盘面（批 CW-1 交付的 `CredentialStore`）。**目录常量只有这一个出处**——
-     * 判据 `model-credential-hygiene` 钉的就是"落点与引擎数据目录不同根"，构造点跑了这一格那条就是空话。
      *
      * 统一入口之后一把 Key 一个槽：默认槽沿用原文件名（老用户那把 Key 原地不动），
      * 其余按档案号分文件。落盘纪律一字未改，只是各存各的，互不覆盖。
@@ -571,122 +438,29 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
      */
     override val sandbox: DatasetSandbox get() = container.sandbox
 
-    override val datasetRepository: DatasetRepository by lazy { SandboxDatasetRepository(sandbox) }
-    override val loadDatasetsUseCase: LoadDatasetsUseCase by lazy { LoadDatasetsUseCase(datasetRepository) }
-
-    internal val credentialRepository: CredentialRepository by lazy {
-        StoredCredentialRepository(
-            loadProfiles = { this.loadProfiles() },
-            storeProfiles = { accessPrefs.set(ModelSources.KEY_PROFILES, KeyProfiles.encode(it)) },
-            storeFor = { id -> storeFor(id) },
-        )
-    }
-    override val modelAccessUseCase: ModelAccessUseCase by lazy { ModelAccessUseCase(credentialRepository) }
+    private val services by lazy { AppServices(this) }
+    override val datasetRepository: DatasetRepository get() = services.datasetRepository
+    override val loadDatasetsUseCase: LoadDatasetsUseCase get() = services.loadDatasetsUseCase
+    internal val credentialRepository: CredentialRepository get() = services.credentialRepository
+    override val modelAccessUseCase: ModelAccessUseCase get() = services.modelAccessUseCase
     override val modelChannelUseCase: ModelChannelUseCase get() = container.modelChannelUseCase
     internal val renderReportExportUseCase: RenderReportExportUseCase get() = container.renderReportExportUseCase
     internal val analysisRunPort: AnalysisRunPort get() = container.analysisRunPort
 
-    internal val analysisRequestFactory by lazy {
-        AnalysisRequestFactory(
-            overrides = { InProcessSettings.overrides(accessPrefs) },
-            usageLine = { runStartedAt ->
-                val usageDir = java.io.File(getApplication<Application>().filesDir, "usage")
-                val endedAt = System.currentTimeMillis()
-                val n = ModelUsageLedger.countBetween(usageDir, runStartedAt, endedAt)
-                fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms)
-                    .truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString()
-                val inProc = zcx.datainsight.platform.agent.RunCallCounter.count()
-                if (n == null) "" else "本轮模型：$n 次（本轮回合按台账计） · " +
-                    "进程内调用 $inProc 次（两本账${if (n == inProc) "一致" else "不一致"}） · " +
-                    "本轮口径=这一次分析 ${at(runStartedAt)} → ${at(endedAt)}（台账每行的时刻与这两端是同一把钟）"
-            },
-            cancel = { inProcessCanceled },
-        )
-    }
+    internal val analysisRequestFactory get() = services.analysisRequestFactory
+    internal val sessionRecorder get() = services.sessionRecorder
+    internal val reportPublisher get() = services.reportPublisher
+    internal val analysisRunCoordinator get() = services.analysisRunCoordinator
+    internal val reportHistoryStore get() = services.reportHistoryStore
+    internal val reportRepository get() = services.reportRepository
+    internal val saveReportUseCase: SaveReportUseCase get() = services.saveReportUseCase
 
-    internal val sessionRecorder by lazy {
-        SessionRecorder(
-            appendAssistant = { sessionId, text ->
-                localServices.addSessionMessage(sessionId, "assistant", text)
-            },
-            attachReport = { sessionId, reportId -> localServices.setSessionReport(sessionId, reportId) },
-            refresh = { localServices.listSessions()?.let { arr -> refreshSessionCache(arr) } },
-        )
-    }
-
-    internal val reportPublisher by lazy {
-        ReportPublisher(
-            update = { transform -> stateFlow.update(transform) },
-            remember = { report -> this.rememberReport(report) },
-            notify = { outcome -> this.notifyOutcome(outcome) },
-            recordSession = { sessionId, report, reportId ->
-                sessionRecorder.record(sessionId, report, reportId)
-            },
-        )
-    }
-
-    private val analysisRunHost by lazy { AnalysisRunHost(this) }
-    internal val analysisRunCoordinator by lazy { AnalysisRunCoordinator(analysisRunHost) }
-
-    /* S-1（2026-12-29）：报告历史从"整库单字符串 + 主线程 commit"改为每报告一文件 + 全 IO。
-     * 旧 prefs 键（KEY_REPORT_HISTORY）只作首次迁移来源与只读备份，不再写它。 */
-    internal val reportHistoryStore: zcx.datainsight.platform.data.ReportHistoryStore by lazy {
-        zcx.datainsight.platform.data.ReportHistoryStore(
-            files = zcx.datainsight.platform.data.ReportHistoryFiles(java.io.File(getApplication<Application>().filesDir, "reports")),
-            legacyLoad = { ReportArchive.decode(prefs.getString(KEY_REPORT_HISTORY, "").orEmpty()) },
-            onChanged = { next -> stateFlow.update { it.copy(reportHistory = next) } },
-        )
-    }
-    internal val reportRepository: ReportRepository by lazy {
-        StoredReportRepository(
-            history = reportHistoryStore,
-            toArchive = { report, now -> report.toArchived(now) },
-        )
-    }
-
-    internal val saveReportUseCase: SaveReportUseCase by lazy { SaveReportUseCase(reportRepository) }
-
-    override val actionExecutor: DataActionExecutor by lazy { actions.createActionExecutor() }
+    override val actionExecutor: DataActionExecutor get() = services.actionExecutor
 
     /** 在途模型调用的分槽登记：分析/追问/文本总结/文本追问各占一槽，停止键只取消自己那一槽。 */
     override val activeClients = ActiveClients()
 
-    init {
-        loadArchives()
-        /* 批 CT-1-c：会话权威在本机，列表不再等引擎就绪——启动即刷新一次缓存，
-         * 引擎未起时历史会话照样看得见。 */
-        this.refreshSessionList()
-        /* 权威在本机，就不该被任何远端的可用性闸住（批 CT-0a 那句理由）：2026-11-12 设备现场抓到
-         * 数据集清单与能力目录只在引擎健康那一支里加载，引擎起不来时盘上有三份数据而数据集页写
-         * 「本机还没有数据集」。批 CT-1-f 拔掉运行面后，启动即读就是永久形状。 */
-        this.loadCatalog()
-        stateFlow.update { it.copy(reportEngines = AgentHost.declaredReportEngines()) }
-        loadDatasets(stateFlow.value.datasetQuery)
-        viewModelScope.launch { this@AppViewModel.recoverActionEffects() }
-        /* 本机那份 Studio 状态也要在启动时就有：它此前的唯一调用点挂在 StudioScreen 的进入钩子上
-         * （`AppRoot.kt:300` 的 `onRefresh = viewModel::loadStudioStatus`），所以没进过那一屏的人
-         * 打开设置页只会看到 `登录状态读取中…`。读数本来就在本机件里，缺的只是这一次调用。 */
-        this.loadStudioStatus()
-        /* 统一模型入口的清单也要在启动时就有：没进过设置页的人打开分析页，
-         * 「选模型」那一步不该是空的——档案与选中项本来就在本机 prefs 里。 */
-        viewModelScope.launch { this@AppViewModel.reloadSources() }
-    }
-
-    // -------------------------------------------------------- Studio 登录（D3-D-041）
-    //
-    // 登录态由**本机登录件**持有（platform/studio/，批 CT-1-b）：App 只发动作、读摘要，
-    // cookie 不经过界面、不进日志。每个改变实况的动作都顺手重读一次本机状态，
-    // 让设置页与分析页的由谁生成标注立刻对上。
-
-    // -------------------------------------------------------- 智能体主流程
-    //
-    // 交互顺序（批 CD 起三步）：选数据 → 分析设定 →（可选）写目标 → 开始分析。
-    // 分析过程里智能体自己挑能力、自己调用，用户**不手动触发任何能力**。
-
-    /**
-     * 设置页那条开关的写入点：prefs 与 state 同批写，读数只有一个出处（决策 D-8——必须运行时可切，
-     * 否则"一个窗口跑两段读数"就要出两次包，而第二次出包正落在上游冻结窗口里 ⇒ 真机整轮作废）。
-     */
+    init { startViewModel() }
 
     /** 当前智能体报告能力声明的分析设定（清单没回来 / 旧引擎没声明时是空表）。 */
     override fun reportSpecs(snapshot: AppUiState): List<AnalysisOption> = reportSpecsOf(snapshot)
@@ -704,30 +478,6 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
      */
     override fun runAgentAnalysis() = runAgentAnalysisFlow()
 
-    /**
-     * 追问：接着刚才那轮分析问一句（引擎侧复用结果，不重算）。
-     *
-     * 追问的身份来自**那份报告**，不是此刻的下拉框（EX-04 第 6 步）：档案编号、数据集编号、
-     * 这一轮用的设定全部从 [AgentReport] 取——目标后来被改过也照样按报告里的目标问，界面上
-     * 那行提示由 [AppUiState.reportUsesOldGoal] 负责说明。报告与当前选择已经对不上号时直接拒绝，
-     * 不假装"还能问"（那是把新问题接到错的答案上）。
-     */
-
-    // -------------------------------------------------------- 报告历史（P1-1）
-
-    /**
-     * 归档一轮分析。
-     *
-     * 存的是**Markdown 全文**（[ReportExport] 生成）：历史的第一用途是回头看与发出去，
-     * 带走之后在电脑上也能读；重新打开不依赖引擎、不依赖旧版本解析器。
-     */
-
-    /* ---------------------------------------------------------------- 引导页（D5-T-199） */
-
-    /* ---------------------------------------------------------------- 会话缓存（D5-T-195） */
-
-        /** 当前目录里的一条能力。 */
-
     internal companion object {
         /** 沙箱目录（批 CT-0a）：与引擎的 files/data 分家，唯一出处在这里。 */
         const val SANDBOX_DIR = "datasets"
@@ -740,23 +490,7 @@ class AppViewModel(private val container: AppContainer) : AndroidViewModel(conta
         const val KEY_ONBOARDING = "onboarding.completed"
         const val KEY_THEME_MODE = "appearance.theme.mode"
 
-        const val SAMPLE_NAME = "样例 · 门店月度销售"
-
-        /** 内置样例：三门店 × 两月 × 两品类。有指标、维度、时间列，导入即可跑通整条链路。 */
-        val SAMPLE_CSV = """
-            门店,月份,品类,销售额,订单数
-            东城店,2024-01,饮品,12800,320
-            东城店,2024-01,烘焙,9600,210
-            东城店,2024-02,饮品,13900,345
-            东城店,2024-02,烘焙,8800,198
-            西城店,2024-01,饮品,11200,286
-            西城店,2024-01,烘焙,10400,232
-            西城店,2024-02,饮品,12150,301
-            西城店,2024-02,烘焙,9900,221
-            南城店,2024-01,饮品,9800,251
-            南城店,2024-01,烘焙,7600,180
-            南城店,2024-02,饮品,10600,268
-            南城店,2024-02,烘焙,8150,192
-        """.trimIndent()
+        const val SAMPLE_NAME = AppSamples.NAME
+        val SAMPLE_CSV get() = AppSamples.CSV
     }
 }

@@ -1,5 +1,7 @@
 package zcx.datainsight.presentation.selection
 
+
+import zcx.datainsight.copy
 import android.content.SharedPreferences
 import com.stragent.core.dataset.Dataset
 import com.stragent.core.dataset.summarize
@@ -94,7 +96,9 @@ internal class SelectionController(private val host: SelectionHost) {
         onDatasetChanged()
         val hasText = stateFlow.value.datasets.firstOrNull { it.datasetId == datasetId }?.proseChars?.let { it > 0 } == true
         val localBrief = LocalReportPolicy.isLocalSelected(stateFlow.value.selectedModelId)
-        val engine = ReportMaterialPolicy.effective(hasText, stateFlow.value.selectedReportEngineId, stateFlow.value.reportEngines, localBrief)
+        val engine = ReportMaterialPolicy.effective(
+            hasText, stateFlow.value.selectedReportEngineId, stateFlow.value.reportEngines, localBrief,
+        )
         stateFlow.update {
             it.copy(
                 selectedDatasetId = datasetId,
@@ -240,7 +244,8 @@ internal class SelectionController(private val host: SelectionHost) {
     /** 选择 str-agent 报告引擎（单 Agent / 编辑部）；换了就作废旧报告。 */
     fun selectReportEngine(engineId: String) {
         if (LocalReportPolicy.isLocalSelected(stateFlow.value.selectedModelId) && engineId != "classic") return
-        if ((engineId != "classic" && engineId !in stateFlow.value.reportEngines) || engineId == stateFlow.value.selectedReportEngineId) return
+        val classicUnsupported = engineId != "classic" && engineId !in stateFlow.value.reportEngines
+        if (classicUnsupported || engineId == stateFlow.value.selectedReportEngineId) return
         onSelectionChanged()
         stateFlow.update {
             it.copy(

@@ -132,25 +132,18 @@ class AnalysisRunCoordinatorTest {
             clientForCalls += 1
             return UnprovisionedLlmClient()
         }
-        override fun inProcessRequest(
-            datasetId: String,
-            datasetDigest: String,
-            snapshot: AppUiState,
-            access: AccessSnapshot,
-            readiness: ChannelReadiness,
-            plan: ChannelPlan,
-        ): InProcessRequest = InProcessRequest(
-            datasetId = datasetId,
-            chosen = access.chosen,
-            readiness = readiness,
+        override fun inProcessRequest(call: InProcessCall): InProcessRequest = InProcessRequest(
+            datasetId = call.datasetId,
+            chosen = call.access.chosen,
+            readiness = call.readiness,
             ctx = InProcessRunContext(
-                datasetId = datasetId,
-                datasetDigest = datasetDigest,
+                datasetId = call.datasetId,
+                datasetDigest = call.datasetDigest,
                 goal = "看趋势",
                 generatedAt = "2026-12-26 00:00",
                 brief = emptyMap(),
-                model = access.model,
-                plan = plan,
+                model = call.access.model,
+                plan = call.plan,
                 roles = emptyMap(),
                 rolesSource = "",
             ),

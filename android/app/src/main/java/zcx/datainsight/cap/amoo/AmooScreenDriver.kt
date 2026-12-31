@@ -7,7 +7,7 @@ import zcx.datainsight.platform.amoo.AmooError
 import zcx.datainsight.platform.amoo.AmooUiNode
 
 /** 屏幕驱动的一条失败：错误码与下一步措辞住 [AmooError]，这里只带细节。 */
-class AmooDriveException(val error: AmooError, detail: String) : Exception("${error.code}: $detail")
+class AmooDriveException(val error: AmooError, detail: String, cause: Throwable? = null) : Exception("${error.code}: $detail", cause)
 
 /**
  * AMOO 界面驱动的阻塞版（D3-D-063 ⑤）：把界面摆成想要的样子，不判断、不解释失败。
@@ -25,7 +25,7 @@ class AmooScreenDriver(private val ctx: Context) {
         try {
             ctx.startActivity(intent)
         } catch (e: Exception) {
-            throw AmooDriveException(AmooError.AMOO_UNAVAILABLE, e.message ?: "打不开 AMOO 对话页")
+            throw AmooDriveException(AmooError.AMOO_UNAVAILABLE, e.message ?: "打不开 AMOO 对话页", e)
         }
     }
 

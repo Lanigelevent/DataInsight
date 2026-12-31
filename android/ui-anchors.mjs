@@ -77,7 +77,7 @@ export const UI_ANCHORS = [
   {
     key: 'sample-report-name',
     text: '样例 · 门店月度销售',
-    kotlin: 'app/src/main/java/zcx/datainsight/AppViewModel.kt',
+    kotlin: 'app/src/main/java/zcx/datainsight/AppSamples.kt',
     usedBy: '第 ⑮ 步：确认当前数据集是内置样例；它同时出现在顶栏，不能单独证明报告已生成',
   },
   {

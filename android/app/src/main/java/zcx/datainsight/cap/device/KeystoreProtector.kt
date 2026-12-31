@@ -1,6 +1,7 @@
 package zcx.datainsight.cap.device
 
 import android.security.keystore.KeyGenParameterSpec
+import android.util.Log
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -31,6 +32,7 @@ class KeystoreProtector(private val alias: String = ALIAS) : KeyProtector {
             store()
             true
         } catch (e: Exception) {
+            logFailure("available", e)
             false
         }
 
@@ -41,6 +43,7 @@ class KeystoreProtector(private val alias: String = ALIAS) : KeyProtector {
             cipher.init(Cipher.ENCRYPT_MODE, key)
             cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         } catch (e: Exception) {
+            logFailure("wrap", e)
             null
         }
     }
@@ -53,6 +56,7 @@ class KeystoreProtector(private val alias: String = ALIAS) : KeyProtector {
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, bytes.copyOfRange(0, IV_LENGTH)))
             String(cipher.doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH), Charsets.UTF_8)
         } catch (e: Exception) {
+            logFailure("unwrap", e)
             null
         }
     }
@@ -61,6 +65,7 @@ class KeystoreProtector(private val alias: String = ALIAS) : KeyProtector {
     private fun existing(): SecretKey? = try {
         store().getKey(alias, null) as? SecretKey
     } catch (e: Exception) {
+        logFailure("existing", e)
         null
     }
 
@@ -69,6 +74,7 @@ class KeystoreProtector(private val alias: String = ALIAS) : KeyProtector {
             .apply { init(spec()) }
             .generateKey()
     } catch (e: Exception) {
+        logFailure("getOrCreate", e)
         null
     }
 
@@ -82,6 +88,10 @@ class KeystoreProtector(private val alias: String = ALIAS) : KeyProtector {
         .build()
 
     private fun store(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+
+    private fun logFailure(stage: String, e: Exception) {
+        Log.w("DataInsight", "KeystoreProtector $stage failed: ${e.javaClass.simpleName}", e)
+    }
 
     companion object {
         const val PROVIDER = "AndroidKeyStore"

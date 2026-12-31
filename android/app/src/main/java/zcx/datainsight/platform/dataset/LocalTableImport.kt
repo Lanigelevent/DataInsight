@@ -137,11 +137,14 @@ object LocalTableImport {
     }
 
     /** 分隔文本那一族：格式标签跟着扩展名（引擎是 `ext || 'text'`，txt 就报 txt）。 */
-    private fun delimited(ext: String, body: String, decoded: DecodedText): LocalTable {
+    private fun delimited(ext: String, rawBody: String, decoded: DecodedText): LocalTable {
         val legacy = ext in LocalImportFormats.TEXT_EXT || ext.isEmpty() || ext in LocalImportFormats.LEGACY_DELIMITED
         require(legacy) { LocalImportFormats.hintFor(ext) }
         val notes = mutableListOf<String>()
         if (decoded.encoding != "utf-8") notes.add("文件按 ${decoded.encoding} 解码（不是 UTF-8）")
+        val preamble = CsvPreamble.strip(ext, rawBody)
+        if (preamble.skippedLines > 0) notes.add("已跳过 ${preamble.skippedLines} 行前导说明，第 ${preamble.skippedLines + 1} 个非空行起为表头")
+        val body = preamble.text
         val parsed = runCatching { Csv.parseDelimited(body) }
         require(parsed.isSuccess) { "${parsed.exceptionOrNull()?.message.orEmpty()}。支持：${LocalImportFormats.supportedList()}" }
         val table = parsed.getOrThrow()

@@ -1,5 +1,7 @@
 package zcx.datainsight.cap.device
 
+import android.util.Log
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -69,6 +71,7 @@ class CameraCaptureActivity : ComponentActivity() {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
             } catch (e: Exception) {
+                Log.w("DataInsight", "camera start failed", e)
                 Toast.makeText(this, DeviceCapWording.Camera.NO_CAMERA, Toast.LENGTH_LONG).show()
                 setResult(RESULT_CANCELED)
                 finish()

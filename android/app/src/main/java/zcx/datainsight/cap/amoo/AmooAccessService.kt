@@ -7,6 +7,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.graphics.Path
 import android.graphics.Rect
+import android.util.Log
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
@@ -65,7 +66,9 @@ class AmooAccessService : AccessibilityService() {
         val text = n.text?.toString().orEmpty()
         val desc = n.contentDescription?.toString().orEmpty()
         val isEdit = n.isEditable || n.className?.toString().orEmpty().contains("EditText")
-        if (text.isNotEmpty() || desc.isNotEmpty() || n.isClickable || isEdit) {
+        val hasLabel = text.isNotEmpty() || desc.isNotEmpty()
+        val interactive = n.isClickable || isEdit
+        if (hasLabel || interactive) {
             out.add(AmooUiNode(text, desc, n.isClickable, isEdit, intArrayOf(rect.left, rect.top, rect.right, rect.bottom)))
         }
         for (i in 0 until n.childCount) {
@@ -141,6 +144,7 @@ class AmooAccessService : AccessibilityService() {
     fun foreignOverlay(): Boolean? = try {
         (windows ?: emptyList()).any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
     } catch (e: Exception) {
+        Log.w("DataInsight", "AMOO foreignOverlay 读不到", e)
         null
     }
 
