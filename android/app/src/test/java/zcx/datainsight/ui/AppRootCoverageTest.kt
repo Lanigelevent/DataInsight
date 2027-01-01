@@ -53,7 +53,7 @@ class AppRootCoverageTest {
         val deadline = System.nanoTime() + 15_000_000_000L
         while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (vm.state.value.sandboxDir.isNotBlank()) return
+            if (vm.state.value.sandboxDir.isNotBlank() && vm.state.value.reportHistoryLoaded) return
             Thread.sleep(20)
         }
     }
