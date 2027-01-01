@@ -120,13 +120,15 @@ internal class LocalLlmClient(
         return finishInvoke(result, prompt, prefixChars, startedAt, mapWatcher, earlyStop)
     }
 
-    /** 2026-12-28：本地 map 块在写出完整 JSON 后可能继续重写说明直到 16K 上限；只对 map 提示词收口。 */
-    private fun mapWatcherFor(messages: List<Pair<String, String>>): MapJsonStopWatcher? =
-        if (messages.any { (_, content) -> content.contains("从给定文本块中提取要点") }) {
-            MapJsonStopWatcher()
-        } else {
-            null
-        }
+    /** 2026-12-28：本地 map 块在写出完整 JSON 后可能继续重写说明直到 16K 上限；只对 map 提示词收口。
+     *  2027-01-01：本地简略精简 map（≤4 要点）用更紧的 1.2K 兜底，正常 JSON 仍由闭合结构提前收口。 */
+    private fun mapWatcherFor(messages: List<Pair<String, String>>): MapJsonStopWatcher? {
+        val system = messages.firstOrNull { it.first == "system" }?.second ?: messages.firstOrNull()?.second.orEmpty()
+        if (!system.contains("从给定文本块中提取要点")) return null
+        val compact = system.contains(MapJsonStopWatcher.COMPACT_MARKER)
+        val maxChars = if (compact) MapJsonStopWatcher.COMPACT_MAX_CHARS else MapJsonStopWatcher.DEFAULT_MAX_CHARS
+        return MapJsonStopWatcher(maxChars = maxChars)
+    }
 
     private fun mapTokenSink(
         watcher: MapJsonStopWatcher?,

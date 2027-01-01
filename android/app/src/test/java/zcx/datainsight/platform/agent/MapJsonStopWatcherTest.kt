@@ -37,6 +37,12 @@ class MapJsonStopWatcherTest {
     }
 
     @Test
+    fun `精简 map 标记与紧凑上限常量在场`() {
+        assertEquals("最多 4 条要点", MapJsonStopWatcher.COMPACT_MARKER)
+        assertTrue(MapJsonStopWatcher.COMPACT_MAX_CHARS < MapJsonStopWatcher.DEFAULT_MAX_CHARS)
+    }
+
+    @Test
     fun `长时间无闭合 JSON 到字符上限提前收口并保留片段`() {
         val watcher = MapJsonStopWatcher(maxChars = 30)
         assertFalse(watcher.feed("{\"points\":[{\"text\":\"只写不完"))

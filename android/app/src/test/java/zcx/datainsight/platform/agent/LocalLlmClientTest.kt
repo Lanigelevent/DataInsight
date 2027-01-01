@@ -278,6 +278,37 @@ class LocalLlmClientTest {
     }
 
     @Test
+    fun `精简 map 提示词按紧凑字符上限提前取消`() {
+        val prefix = """{"points":[{"text":" """ + "很长".repeat(650)
+        val engine = MapJsonStreamingEngine(prefix, "")
+        val streaming = LocalLlmClient(dir, runtime = ResidentLocalLlm(engine))
+        val result = streaming.chat(
+            "m",
+            listOf("system" to "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON；最多 4 条要点", "user" to "块正文"),
+            0.0,
+            512,
+        )
+        assertTrue(engine.cancelCalled)
+        assertTrue("紧凑上限应早于普通 6K 上限：${result.text.length}", result.text.length >= MapJsonStopWatcher.COMPACT_MAX_CHARS)
+        assertTrue(result.text.length < MapJsonStopWatcher.DEFAULT_MAX_CHARS)
+    }
+
+    @Test
+    fun `精简 map 标记只认 system 不认正文`() {
+        val prefix = """{"points":[{"text":" """ + "很长".repeat(700)
+        val engine = MapJsonStreamingEngine(prefix, "")
+        val streaming = LocalLlmClient(dir, runtime = ResidentLocalLlm(engine))
+        val result = streaming.chat(
+            "m",
+            listOf("system" to "你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON", "user" to "最多 4 条要点\n块正文"),
+            0.0,
+            512,
+        )
+        assertFalse("正文里的标记不得把普通 map 压成紧凑上限", engine.cancelCalled)
+        assertEquals(prefix, result.text)
+    }
+
+    @Test
     fun `非 map 提示词即使出现 JSON 也不提前取消`() {
         val json = """{"points":[],"keyNumbers":[]}"""
         val engine = FakeEngine().apply { response = json + "后续正文" }

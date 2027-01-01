@@ -535,7 +535,7 @@ export function createContractsMutations(env) {
       name: 'MA-2.1：pin 配置回退到旧上游 SHA',
       expect: 'context-production-contract',
       apply: (dir) => patch(dir, 'android/upstream-pin.json',
-        '"sha": "705668d8e93980916febbd9e425786ac1e48c119"',
+        '"sha": "a96e2794d53245d9a1dacd3de4d8057bfb617ddf"',
         '"sha": "c8390437065d85843447d034d56d1e8d5133bd77"'),
     },
   {

@@ -6,9 +6,9 @@
 > **权威范围**：唯一导航、阅读路径、文档权威映射、取代关系、跨文档复核规则、高频上下文与取数命令
 > **不是权威**：实现细节（源码与 `ARCHITECTURE.md`）、决策理由（`DECISIONS.md` 与 `records/DECISIONS.md`）、待办（`records/ROADMAP-2026-11-13.md`）、任何会变化的数值（按本文 §5 现取）
 > **所有者**：宿主工程维护会话（单人项目 · 角色名）
-> **复核期限**：2026-12-31（常用层 30 天；到期只提醒不阻断）
+> **复核期限**：2027-01-31（常用层 30 天；到期只提醒不阻断）
 > **主导模式**：参考
-> **上次复核**：2026-12-03
+> **上次复核**：2027-01-01
 
 本页回答「读哪份、哪份权威、旧文档去哪了」。新增或合并文档必须先在第 2 节登记；同一事实只在一处定义。
 
@@ -96,7 +96,7 @@
 
 ## 5. 高频上下文与取数命令
 
-**当前阶段（截至 2026-12-30 凌晨 · 1.2.30/33 M2-2 收尾，权威见 release-1.2.30-2026-12-30.md、m2-progress-2026-12-29.md 与 optimization-plan-2026-12-29-second-round.md）**：当前 release **1.2.30 / versionCode 33**（`DataInsight-1.2.30.apk` 50,400,506 B / SHA-256 `de69839b…`；审计 570 条目、sidecar 聚合 `8628276f…` current（shell 401/capability 1/upstream 163/criteria 379）、SBOM 270、provenance commit `440b895d` **signed=true**（Ed25519 key `30df3144…`）、`release-verify ok … signed=true`、`slsa-provenance --verify ok`；emu `DataInsight-1.2.30-emu.apk` 56,438,716 B / `f31bcfd7…`）。本版落地第二轮方案 M2-2 覆盖率目标：新增 11 套 63 例，总 **75.3/55.2**、presentation **61.7/43.3**、ui **73.2/46.4**（286 套/1599 例/0 失败，detekt/lint 0，基线 119，cap/platform-ocr 排除依据见 m2-progress §5），并修复 `DatasetAuthority.columnList` 形状不一致导致的数据表导出/XLSX 数据页恒失败缺陷；`ci-probe` 144/144、parse-check 44/44、doc 10/10、judgment 175/132/107。M1-5 dispatch 实跑、M2-1/M2-3/M2-6 与外部 M3 仍待后续。此前 1.2.29/32（M1：首启滚动/DI-API34/200% 17/17、provenance 签名、usage-summary、TalkBack 70/0）读数保留于 release-1.2.29-2026-12-29.md。
+**当前阶段（截至 2027-01-01 · 1.2.32/35 已发布，权威见 release-1.2.32-20270101.md、third-round-q2-local-brief-fastpath-2027-01-01.md 与 third-round-progress-2026-12-30.md）**：当前 release **1.2.32 / versionCode 35**（`DataInsight-1.2.32.apk` 50,400,506 B / SHA-256 `da197e60…`；干净包审计 570 条目、sidecar 聚合 `490ad85e…` current（shell `9d88aad2…`/415、capability `2e3898ad…`/1、upstream `f726036c…`/163、criteria `b485c299…`/394）、SBOM 270、provenance commit `409a5c81…` **signed=true**（Ed25519 key `30df3144…`）、`release-verify ok signed=true`、`slsa-provenance --verify ok`；emu `DataInsight-1.2.32-emu.apk` 56,455,104 B / `72640569…`）。本版携带 **Q-2 本地简略长文档快路径**（pin 第 13 枚 `a96e2794…`：`analysis.localBrief=1` 时综述 400 字单发 + 精简 map（≤4 要点）与独立 `textpoints.brief.` 缓存）、DocxImages 解压预算修复、CSV 前导说明修复（P3-ISSUE-1）与 Q-4 本机 4B 定位（离线简略/兜底，复杂推理/表格算术/长文档优先服务商 API 或 Step Studio，不自动切换）；本地全量门禁 301 套/1818 例/0 失败/0 跳过、detekt 0、`:app:lintDebug` 通过、覆盖率 LINE 81.0%/BRANCH 63.0%；当前代码树 LF/CRLF 全量变异各 1231/1231。**Q-2 真机复测按用户暂缓、未宣称 ≤25 分钟达标**（最近真机实测仍为 2026-12-30 r2 41m30s）；1.2.31/34 与 1.2.30/33 保留为回滚候选。E-1/E-2/E-3/E-4/E-5 与 P4 Kotlin 2.6（上游 404）按用户决策/外部条件留待后续；当前待办与边界以 current-todos-2026-12-11.md §2.25 为准。
 
 **活跃约束**：`stepx/` 零第三方依赖；`web/` 按 C-007 治理（2026-12-25 用户决定追认 `27e3036` 安全加固并解冻，允许安全/性能/UX 改动但须保持统计口径兼容并跑 Web 测试/类型/构建门禁，见 `docs/ARCHITECTURE.md` §2）；`insight_*` method 名发布后不可改名；凭据零落盘零打印；共享设备按授权与登记簿使用。
 

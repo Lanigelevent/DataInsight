@@ -100,6 +100,7 @@ class LocalReportPolicyTest {
         assertEquals(LocalReportPolicy.REPORT_TYPE, overrides[ReportLib.TYPE_PREF_KEY])
         assertEquals(LocalReportPolicy.DEPTH, overrides[ReportLib.DEPTH_PREF_KEY])
         assertEquals(LocalReportPolicy.STYLE, overrides[ReportLib.STYLE_PREF_KEY])
+        assertEquals("本地简略偏好要传给 core 走 400 字单发快路径", "1", overrides[LocalReportPolicy.LOCAL_BRIEF_KEY])
         val brief = LocalReportPolicy.forceBrief(mapOf("industry" to "civil", "reportType" to "standard", "depth" to "deep"))
         assertEquals("civil", brief["industry"])
         assertEquals(LocalReportPolicy.REPORT_TYPE, brief["reportType"])

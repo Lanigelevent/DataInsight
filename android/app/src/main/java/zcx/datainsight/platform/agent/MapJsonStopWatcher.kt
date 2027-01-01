@@ -87,5 +87,9 @@ internal class MapJsonStopWatcher(private val maxChars: Int = DEFAULT_MAX_CHARS)
     companion object {
         /** 正常 map 输出约 0.7K–2.5K 字符；6K 只拦无闭合/病态重写，不碰正常输出。 */
         const val DEFAULT_MAX_CHARS = 6000
+        /** 本地简略精简 map 提示的标记（与 core 精简 system 一致）。 */
+        const val COMPACT_MARKER = "最多 4 条要点"
+        /** 精简 map 正常输出约 0.5–0.8K 字符；1.2K 兜底既不放纵重写也不截正常 JSON。 */
+        const val COMPACT_MAX_CHARS = 1200
     }
 }

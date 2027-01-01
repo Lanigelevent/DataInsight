@@ -16,6 +16,8 @@ object LocalReportPolicy {
     const val DEPTH = "brief"
     const val MAX_UNSOURCED = 2
     const val NOTE = "本地模型仅支持简略报告（一页纸执行摘要 · 简要）"
+    /** 传给 core 的按调用偏好键（PrefsOverlay）：本地简略文本综述走 400 字单发 + 精简 map。 */
+    const val LOCAL_BRIEF_KEY = "analysis.localBrief"
 
     fun isLocal(channel: Channel?): Boolean = channel == Channel.LOCAL
 
@@ -49,6 +51,7 @@ object LocalReportPolicy {
         ReportLib.TYPE_PREF_KEY to REPORT_TYPE,
         ReportLib.DEPTH_PREF_KEY to DEPTH,
         ReportLib.STYLE_PREF_KEY to STYLE,
+        LOCAL_BRIEF_KEY to "1",
     )
 
     fun materialIncomplete(qualityNotes: List<String>): Boolean =

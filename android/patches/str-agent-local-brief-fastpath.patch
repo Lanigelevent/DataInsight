@@ -1,0 +1,203 @@
+From a96e2794d53245d9a1dacd3de4d8057bfb617ddf Mon Sep 17 00:00:00 2001
+From: shudu-migration <shudu-migration@local>
+Date: Fri, 1 Jan 2027 10:00:00 +0800
+Subject: [PATCH] =?UTF-8?q?perf(review):=20local=20brief=20fast=20path=20?=
+ =?UTF-8?q?=E2=80=94=20single-shot=20400=20chars=20+=20compact=20map?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+DataInsight 2027-01-01 Q-2: host sets analysis.localBrief=1 for local 4B brief reports. TextReview caps targetChars to 400 so long material uses the single-shot branch instead of writing 7 sections then being truncated by the host. mapChunkPoints accepts compact=true and uses a separate textpoints.brief. cache namespace; compact map prompt asks for <=4 points, <=40-char text, <=30-char quotes, <=8 keyNumbers and a 40-char summary. Also updates the stale TextReviewTest last-section expectation to the merged 关键事实与结论 title.
+---
+ .../kotlin/com/stragent/core/ai/TextReview.kt | 11 ++++++-
+ .../com/stragent/core/ai/TextSummarizer.kt    | 20 ++++++++----
+ .../com/stragent/core/ai/TextReviewTest.kt    | 27 +++++++++++++++-
+ .../stragent/core/ai/TextSummarizerTest.kt    | 31 +++++++++++++++++++
+ 4 files changed, 81 insertions(+), 8 deletions(-)
+
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+index 7fdfe0e..cf38fcb 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextReview.kt
+@@ -24,6 +24,10 @@ private const val MAX_SECTION_POINTS = 36
+ private const val MIN_SECTION_BODY_CHARS = 20
+ /** 综述分章撰写的有界并发：parts 按章槽位存，落盘与回调已串行化，单流约 ×1.6–2。 */
+ private const val REVIEW_CHAPTER_CONCURRENCY = 2
++/* DataInsight 2027-01-01 Q-2：本地 4B 简略报告直接单发到宿主一页纸上限（400 字），
++ * 不再先生成多章 1000 字再由宿主截到 400 字；偏好键由宿主 LocalReportPolicy 写入。 */
++private const val LOCAL_BRIEF_PREF_KEY = "analysis.localBrief"
++private const val LOCAL_BRIEF_TARGET_CHARS = 400
+ 
+ /**
+  * 综述报告（T-096）：text/mixed 数据集的报告生成分支——要点 map（与 TextSummarizer 同源）+
+@@ -71,7 +75,9 @@ internal fun generateTextReview(
+     }
+     // T-105：depth 篇幅轴（Tableau verbosity 先例）；standard 系数 1.0 = 逐字节兼容
+     val depth = ReportLib.getDepth(prefs)
++    val localBrief = prefs.get(LOCAL_BRIEF_PREF_KEY, "0") == "1"
+     val targetChars = (baseChars * ReportLib.depthFactor(depth)).toInt().coerceAtLeast(300)
++        .let { if (localBrief) it.coerceAtMost(LOCAL_BRIEF_TARGET_CHARS) else it }
+     val audience = ReportLib.getAudience(prefs)
+     val requirements = ReportLib.getRequirements(prefs)
+     // audience/requirements 合成视角：非空时 BM25 要点重排生效（STORM 视角驱动先例）
+@@ -95,7 +101,10 @@ internal fun generateTextReview(
+         chunks
+     }
+     onStage?.invoke("要点提取", null) // lint:allow zh-first（用户面中文输出/提示词，T-095 语言定位）
+-    val mapped = mapChunkPoints(llm, model, mapInputs, content, focus = viewFocus, kv = drafts, cancelSignal, onStage?.let { cb -> { s: String -> cb(s, null) } }, outputHints)
++    val mapped = mapChunkPoints(
++        llm, model, mapInputs, content, focus = viewFocus, kv = drafts, cancelSignal,
++        onStage?.let { cb -> { s: String -> cb(s, null) } }, outputHints, compact = localBrief,
++    )
+     val points = mapInputs.flatMap { c -> mapped.pointsByChunk[c.index]?.points ?: emptyList() }
+     val keyNumbers = mapInputs.flatMap { c -> mapped.pointsByChunk[c.index]?.keyNumbers ?: emptyList() }.distinct()
+     val failedChunks = mapped.failedChunks
+diff --git a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+index 13a0137..26089f1 100644
+--- a/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
++++ b/core/src/main/kotlin/com/stragent/core/ai/TextSummarizer.kt
+@@ -256,9 +256,10 @@ internal fun mapChunkPoints(
+     cancelSignal: () -> Boolean,
+     onStage: ((String) -> Unit)?,
+     outputHints: String = "",
++    compact: Boolean = false,
+ ): TextMapPhase {
+     var totalTokens = 0
+-    val cachePrefix = "textpoints." + materialHash(content) + "."
++    val cachePrefix = "textpoints." + (if (compact) "brief." else "") + materialHash(content) + "."
+     val pointsByChunk = HashMap<Int, ChunkPoints>()
+     val failed = mutableListOf<Int>()
+     // 先串行查缓存（廉价），未命中子集再并行调用（T-129 有界扇出，默认并发 3）
+@@ -281,7 +282,7 @@ internal fun mapChunkPoints(
+     // fail-fast 扇出：普通解析失败仍以 null 回传进 failedChunks；传输 IOException/取消立即上抛并
+     // 取消其余块，让宿主收束本流、后续从已增量落盘的块缓存续跑（不等整批 96 块全部跑完）。
+     val firstPass: List<ChunkPoints?> = Parallel.mapLimited(pending, cancelSignal = cancelSignal) { chunk ->
+-        val pts = summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
++        val pts = summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints, compact)
+         if (pts != null && kv != null) {
+             runCatching {
+                 synchronized(kv) {
+@@ -308,7 +309,7 @@ internal fun mapChunkPoints(
+         val retryInputs = retryByOriginal.values.flatten()
+         val retryResults: List<ChunkPoints?> = Parallel.mapLimited(retryInputs, cancelSignal = cancelSignal) { chunk ->
+             try {
+-                summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints)
++                summarizeChunk(llm, model, chunk, focus, cancelSignal, outputHints, compact)
+             } catch (cancelled: GenerationCancelled) {
+                 if (cancelSignal()) throw cancelled
+                 null
+@@ -387,14 +388,21 @@ private fun summarizeChunk(
+     focus: String?,
+     cancelSignal: () -> Boolean,
+     outputHints: String = "",
++    compact: Boolean = false,
+ ): ChunkPoints? {
+     var attempt = 0
+     while (attempt < 2) {
+         attempt++
+         try {
+-            val system = """你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）：
+-                |{"points":[{"text":"要点（一句话，可含数字）","quote":"支撑该要点的原文短引用（≤50字，逐字摘自原文）","segment":段号}],"keyNumbers":["块中的关键数字（原样摘录）"],"summary":"本块 100 字概述"}
+-                |纪律：①要点必须来自原文，quote 必须逐字摘自原文（≤50 字）；②segment 填该块内段号；③没有要点的块给空数组；④不编造。""".trimMargin()
++            val system = if (compact) {
++                """你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）：
++                    |{"points":[{"text":"要点（一句话，≤40字，可含数字）","quote":"支撑该要点的原文短引用（≤30字，逐字摘自原文）","segment":段号}],"keyNumbers":["块中的关键数字（原样摘录，最多 8 个）"],"summary":"本块 40 字概述"}
++                    |纪律：①要点必须来自原文，quote 必须逐字摘自原文（≤30 字）；②最多 4 条要点；③segment 填该块内段号；④没有要点的块给空数组；⑤不编造。""".trimMargin()
++            } else {
++                """你是严谨的文本分析员。从给定文本块中提取要点，输出 JSON（不要多余文字）：
++                    |{"points":[{"text":"要点（一句话，可含数字）","quote":"支撑该要点的原文短引用（≤50字，逐字摘自原文）","segment":段号}],"keyNumbers":["块中的关键数字（原样摘录）"],"summary":"本块 100 字概述"}
++                    |纪律：①要点必须来自原文，quote 必须逐字摘自原文（≤50 字）；②segment 填该块内段号；③没有要点的块给空数组；④不编造。""".trimMargin()
++            }
+             val user = buildString {
+                 if (outputHints.isNotBlank()) append(outputHints).append("\n")
+                 if (!focus.isNullOrBlank()) append("分析视角：").append(focus).append("\n\n")
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+index 12f752e..2c0f1fb 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextReviewTest.kt
+@@ -103,6 +103,31 @@ class TextReviewTest {
+         assertTrue(out.report.contains("## 概述"), "章节拼接保留标题")
+     }
+ 
++    @Test
++    fun `本地简略偏好——长材料单发 400 字且 map 走精简提示与独立缓存`() {
++        val ds = textDataset(*longSegs(12).toTypedArray())
++        val prefs = FakePrefs().apply { set("analysis.localBrief", "1") }
++        val drafts = MapDrafts()
++        val briefReport = "## 概述\n材料显示销售额增长 45.3（段 1），整体向好。" +
++            "本报告依据材料中的记录梳理关键现状、变化与风险，并给出可执行的后续建议，所有判断均以原文数字与段号为依据（段 1）。".repeat(4)
++        val llm = RoutingLlm(defaultRoute(genReport = briefReport, reviseReport = briefReport))
++        val out = generateTextReview(
++            llm, prefs, "m", "m", ds,
++            null, { false }, null, emptyList(), emptyList(), drafts,
++        )
++        assertEquals(400, out.targetChars, "本地简略长材料目标应收到宿主一页纸上限 400 字")
++        assertEquals(null, out.chapters, "本地简略应单发成文，不写多章再截断")
++        assertEquals(1, llm.calls.count { systemOf(it).contains("资深数据分析师") }, "只应有一次成文调用")
++        val mapCalls = llm.calls.filter { systemOf(it).contains("文本分析员") }
++        assertTrue(mapCalls.isNotEmpty(), "长材料仍需要点提取")
++        assertTrue(mapCalls.all { systemOf(it).contains("最多 4 条要点") }, "本地简略 map 应使用精简提示")
++        assertTrue(llm.calls.none { userOf(it).contains("本章只写") }, "不应再发分章提示")
++        assertFalse(out.gateFailed)
++        assertEquals(0, out.gateRevisions)
++        assertTrue(drafts.map.keys.any { it.startsWith("textpoints.brief.") }, "精简 map 应落独立缓存命名空间")
++        assertTrue(drafts.map.keys.none { it.startsWith("textpoints.") && !it.startsWith("textpoints.brief.") }, "不得写普通 map 缓存键")
++    }
++
+     @Test
+     fun `混合材料——表格摘要与文本要点双轨进提示词`() {
+         val ds = Dataset(
+@@ -366,7 +391,7 @@ class TextReviewTest {
+         assertEquals(2, peak.get(), "有界并发应为 2：两章同时在途且峰值不超过 2")
+         assertEquals((1..sectionCount).toList(), stageDones.toList(), "进度回调必须按章序发出")
+         assertEquals("概述", stageTitles.first())
+-        assertEquals("结论与疑点", stageTitles.last())
++        assertEquals("关键事实与结论", stageTitles.last())
+         assertFalse(bodyOverlapped.get(), "onBody 回调必须串行（客户端累积器非线程安全）")
+         assertEquals(sectionCount, bodyText.size, "每章正文增量都应到达")
+         assertTrue(bodyText.values.all { it.contains("45.3") }, "每章增量拼接完整")
+diff --git a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+index 1d753cc..7b182db 100644
+--- a/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
++++ b/core/src/test/kotlin/com/stragent/core/ai/TextSummarizerTest.kt
+@@ -215,6 +215,37 @@ class TextSummarizerTest {
+         assertTrue(captured.contains("≤50 字"))
+     }
+ 
++    @Test
++    fun `本地简略精简 map 提示带条数上限且缓存独立命名空间`() {
++        val content = TextContent(listOf(TextSegment(1, "甲"), TextSegment(2, "乙")))
++        val chunk = TextChunk(0, "1. 甲\n\n2. 乙", listOf(1, 2), false)
++        val compactStore = MemStore()
++        val compactSystems = mutableListOf<String>()
++        val compactLlm = object : LlmClient {
++            override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): ChatResult {
++                compactSystems += systemOf(messages)
++                return ChatResult(jsonPoints(Triple("甲要点", "甲", 1)), 10)
++            }
++        }
++        val phase = mapChunkPoints(compactLlm, "m", listOf(chunk), content, null, compactStore, { false }, null, compact = true)
++        assertTrue(phase.failedChunks.isEmpty())
++        assertTrue(compactSystems.single().contains("最多 4 条要点"), "精简 map 应约束每块要点数")
++        assertTrue(compactSystems.single().contains("≤40字"), "精简 map 应约束要点长度")
++        assertTrue(compactStore.map.keys.single().startsWith("textpoints.brief."), "精简 map 应使用独立缓存命名空间")
++
++        val normalStore = MemStore()
++        val normalSystems = mutableListOf<String>()
++        val normalLlm = object : LlmClient {
++            override fun chat(model: String, messages: List<Pair<String, String>>, temperature: Double, maxTokens: Int): ChatResult {
++                normalSystems += systemOf(messages)
++                return ChatResult(jsonPoints(Triple("甲要点", "甲", 1)), 10)
++            }
++        }
++        mapChunkPoints(normalLlm, "m", listOf(chunk), content, null, normalStore, { false }, null)
++        assertFalse(normalSystems.single().contains("最多 4 条要点"), "普通 map 提示不得被精简口径改写")
++        assertTrue(normalStore.map.keys.single().startsWith("textpoints.") && !normalStore.map.keys.single().startsWith("textpoints.brief."))
++    }
++
+     @Test
+     fun `lost-in-the-middle——focus 非空时最相关置首、次相关置尾`() {
+         val ds = textDataset(paragraphs(1, 100))
+-- 
+2.56.1.windows.1
+

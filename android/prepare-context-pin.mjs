@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* prepare-context-pin.mjs —— 离线重建 DataInsight 的 str-agent pin。
  *
- * v4：以 str-agent master c839043（1.4.2）为基线，按顺序叠加十二枚 DataInsight 补丁：
+ * v4：以 str-agent master c839043（1.4.2）为基线，按顺序叠加十三枚 DataInsight 补丁：
  *   ① 稳定异常扫描公共接口（2026-12-11）；
  *   ② 报告证据简报 + 文本复核/总结硬化（2026-12-13，含 ReportEvidenceBrief.kt 新文件）；
  *   ③ 质量门禁校准：派生数字算式、写体精度半差与引号字段启发（2026-12-13）；
@@ -14,9 +14,10 @@
  *   ⑩ 分节聚合阈值 12→24（2026-12-24）：内容要点节从 10 节收到 ~4 节（少 6 次调用、每次不再重付 3.6K 字符 system）；
  *   ⑪ 第二刀（2026-12-24）：阈值 24→36 + 合并「关键事实与数字」「结论与疑点」为一节 + 语义审查跳过开关。
  *   ⑫ 分章标题规范化（2026-12-25）：各节统一 `## <title>` 开头并清理 `### ## 未答问题` 等重复井号残渣；正常输出逐字不变。
+ *   ⑬ 本地简略快路径（2027-01-01，Q-2）：analysis.localBrief=1 时综述目标收口到宿主一页纸 400 字并走单发；map 走精简提示（≤4 要点/独立 textpoints.brief. 缓存命名空间）。
  * 上下文契约已被上游合入，不再重复；工具链保持上游当前版本，由 DataInsight 根 Gradle 组合构建。
  * 输入：冻结上游 c839043 的本地副本（默认 android/build/upstream-base-c839043）。
- * 输出：android/build/upstream-pin-context-v4，HEAD 必须逐字等于 705668d…。
+ * 输出：android/build/upstream-pin-context-v4，HEAD 必须逐字等于 a96e279…。
  * 不联网、不碰外部上游仓；补丁与提交元信息都在本仓，clean checkout 可复现。
  */
 import fs from 'node:fs'
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BASE = 'c8390437065d85843447d034d56d1e8d5133bd77'
-const PIN = '705668d8e93980916febbd9e425786ac1e48c119'
+const PIN = 'a96e2794d53245d9a1dacd3de4d8057bfb617ddf'
 const PATCHES = [
   path.join(ROOT, 'android/patches/str-agent-public-anomaly-api.patch'),
   path.join(ROOT, 'android/patches/str-agent-report-evidence-brief.patch'),
@@ -40,6 +41,7 @@ const PATCHES = [
   path.join(ROOT, 'android/patches/str-agent-section-batching.patch'),
   path.join(ROOT, 'android/patches/str-agent-deep-opt2.patch'),
   path.join(ROOT, 'android/patches/str-agent-heading-normalize.patch'),
+  path.join(ROOT, 'android/patches/str-agent-local-brief-fastpath.patch'),
 ]
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name)

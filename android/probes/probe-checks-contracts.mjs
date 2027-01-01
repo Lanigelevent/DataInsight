@@ -916,8 +916,8 @@ export function createContractsChecks(env) {
       if (!ledger.includes('scanAnomaliesPublic(') || !ledger.includes('AnomalyScanResult')) {
         bad.push('DataInsight 事实账本没有改用稳定异常扫描公共接口')
       }
-      if (pin.sha !== '705668d8e93980916febbd9e425786ac1e48c119') bad.push('upstream-pin.json 没钉到 v4 SHA')
-      if (!prepare.includes("const PIN = '705668d8e93980916febbd9e425786ac1e48c119'") ||
+      if (pin.sha !== 'a96e2794d53245d9a1dacd3de4d8057bfb617ddf') bad.push('upstream-pin.json 没钉到 v4 SHA')
+      if (!prepare.includes("const PIN = 'a96e2794d53245d9a1dacd3de4d8057bfb617ddf'") ||
           !prepare.includes("const BASE = 'c8390437065d85843447d034d56d1e8d5133bd77'") ||
           !prepare.includes('str-agent-public-anomaly-api.patch') ||
           !prepare.includes('str-agent-report-evidence-brief.patch') ||
@@ -931,8 +931,9 @@ export function createContractsChecks(env) {
           !prepare.includes('str-agent-section-batching.patch') ||
           !prepare.includes('str-agent-deep-opt2.patch') ||
           !prepare.includes('str-agent-heading-normalize.patch') ||
+          !prepare.includes('str-agent-local-brief-fastpath.patch') ||
           !prepare.includes('for (const patch of PATCHES)')) {
-        bad.push('pin 重建器没有钉同一 BASE/PIN/十二枚补丁')
+        bad.push('pin 重建器没有钉同一 BASE/PIN/十三枚补丁')
       }
       for (const anchor of ['分析信封六层身份固定', '追问固定报告身份且长历史只折叠旧轮', '数据内容不能伪造信任边界', 'core 消息包装把策略插在 system 后']) {
         if (!test.includes(anchor)) bad.push(`上下文测试锚点缺失：${anchor}`)
