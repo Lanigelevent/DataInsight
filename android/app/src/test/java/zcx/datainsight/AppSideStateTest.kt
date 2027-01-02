@@ -88,8 +88,15 @@ class AppSideStateTest {
 
         usageDir.deleteRecursively()
         vm.loadUsage(0)
-        await("loadUsage fail") { !vm.usage.value.loading && vm.usage.value.periodDays == 1 }
+        await("loadUsage empty") { !vm.usage.value.loading && vm.usage.value.periodDays == 1 }
+        assertNull("目录不存在是正常空态，不是读取错误", vm.usage.value.error)
+        assertEquals(0, vm.usage.value.summary?.totals?.calls)
+
+        usageDir.writeText("not a directory")
+        vm.loadUsage(0)
+        await("loadUsage fail") { !vm.usage.value.loading && vm.usage.value.periodDays == 1 && vm.usage.value.error != null }
         assertNull(vm.usage.value.summary)
         assertTrue(vm.usage.value.error.orEmpty().contains("读不到用量台账"))
+        usageDir.delete()
     }
 }

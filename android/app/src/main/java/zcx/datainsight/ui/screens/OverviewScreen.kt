@@ -245,7 +245,8 @@ private fun OverviewContentCard(state: AppUiState, onOpenAnalyze: () -> Unit) {
                 StatTile(value = "${summary.mixedFiles}", label = "混合材料", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
             }
             Text(
-                "表格合计 ${summary.tables} 张，图片合计 ${summary.images} 张（已 OCR ${summary.ocrImages} 张）；正文与 OCR 文字合计 ${summary.proseChars} 字。",
+                "表格合计 ${summary.tables} 张，图片合计 ${summary.images} 张（已 OCR ${summary.ocrImages} 张）；" +
+                    "正文与 OCR 文字合计 ${zcx.datainsight.platform.formatCharCount(summary.proseChars)}。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -313,7 +314,7 @@ private fun OverviewModelsCard(readyModels: List<ModelOption>, totalChoices: Int
                 }
             }
             Text(
-                "模型清单共 $totalChoices 个选项；这里只把已就绪且有真实后端的那一部分放在首页。",
+                "模型清单共 $totalChoices 个选项，首页只展示已就绪的模型；其余在「模型与接入」页查看。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -341,6 +342,13 @@ private fun OverviewOutputCard(state: AppUiState, onOpenReports: () -> Unit, onO
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val sessionCount = state.sessionCache.count { it.visible }
             Text("本机会话 $sessionCount 条；每轮成功分析会自动归档并写入会话。", style = MaterialTheme.typography.bodySmall)
+            if (state.reportHistory.isEmpty() && sessionCount == 0) {
+                Text(
+                    "完成一次分析后，报告与会话会自动出现在这里。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
                 TextButton(onClick = onOpenReports, enabled = state.reportHistory.isNotEmpty()) { Text("报告历史") }
                 TextButton(onClick = onOpenSessions, enabled = sessionCount > 0) { Text("会话历史") }
@@ -368,7 +376,7 @@ private fun OverviewHealthCard(state: AppUiState, onOpenSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "本机功能清单未加载时，分析设定会显示为未声明，不会编造默认值。",
+                "分析设定以本机能力清单为准；清单未加载时显示「本机功能清单未加载」，不编造默认值。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

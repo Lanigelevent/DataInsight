@@ -147,7 +147,8 @@ export function ProjectDetailPage() {
   // dataset 是 undefined，页面按"加载中"渲染，**不能**按"数据不存在"渲染：
   // 后者会让用户在慢盘上看到"数据集已删除"的假象。
   const [dataset, setDataset] = useState<Dataset | undefined>()
-  const [datasetLoading, setDatasetLoading] = useState(false)
+  // 项目本体同步可读、数据集在 IndexedDB 异步读：有项目时首帧即进入加载态，避免先闪一下「项目不在了」。
+  const [datasetLoading, setDatasetLoading] = useState(() => projectId !== undefined)
   useEffect(() => {
     if (datasetId === undefined) {
       setDataset(undefined)
@@ -1194,7 +1195,7 @@ export function ProjectDetailPage() {
                     className="min-h-tap flex-1 resize-none py-2.5"
                     onKeyDown={(event) => {
                       // Enter 发送（Shift+Enter 换行）；输入法是组合态时不触发
-                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !insightLoading && !followupLoading) {
                         event.preventDefault()
                         // 草稿由页面传进去：useInsightFlow 不该知道输入框的存在
                         void onSendFollowup(followupDraft)

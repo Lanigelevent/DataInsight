@@ -828,7 +828,7 @@ class DialogsCoverageTest {
         list.performScrollToNode(hasText("暂时读不到用量"))
         compose.onNodeWithText("暂时读不到用量").assertExists()
         compose.onNodeWithText("读不到用量台账").assertExists()
-        compose.onNodeWithText("读不出不等于零；没有模型调用记录时也会这样").assertExists()
+        compose.onNodeWithText("读不出不等于零：台账目录存在但这次没读出来").assertExists()
         list.performScrollToNode(hasText("重试"))
         compose.onNodeWithText("重试").performClick()
         compose.waitForIdle()

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -470,15 +469,18 @@ private fun ChatComposer(
                 unfocusedBorderColor = Color.Transparent,
             ),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
             if (running) {
-                OutlinedButton(onClick = onStop, modifier = Modifier.height(40.dp)) { Text("停止") }
+                OutlinedButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) { Text("停止") }
             }
             Button(
                 onClick = submit,
                 enabled = draft.isNotBlank() && !running,
-                modifier = Modifier.height(40.dp),
-                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(24.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
             ) {
                 Text(
@@ -887,7 +889,6 @@ private fun ChatModelAndRun(
             )
         }
         state.actionError?.let { ErrorBanner(message = "操作未完成：$it") }
-        state.agentError?.let { ErrorBanner(message = "上一次分析未完成：$it") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {

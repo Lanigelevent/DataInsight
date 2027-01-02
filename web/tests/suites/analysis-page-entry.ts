@@ -12,6 +12,7 @@
  *
  * 页面能静态渲染：MemoryRouter + mock localStorage + svg loader。
  */
+import fs from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement as h } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -104,6 +105,16 @@ say('\n== ④ 视觉与无障碍 ==')
   ok('没有 #hex 色值', !/#[0-9a-fA-F]{3,6}/.test(html), '')
   ok('没有裸的 <button>（都带 type 或被 Button 包着）',
     !/<button(?![^>]*type=)[^>]*>/.test(html), '')
+}
+
+say('\n== ⑤ 首帧加载态与偏好行点击区 ==')
+{
+  const pageSrc = fs.readFileSync('src/app/pages/AnalysisPage.tsx', 'utf8')
+  ok('已知有数据集但本体未回时先给加载占位，不先闪空态',
+    pageSrc.includes('!datasetsLoaded && metaMap.size > 0') && pageSrc.includes('正在读取数据…'), '')
+  ok('三条偏好行都满足最小点击区（min-h-tap）',
+    (pageSrc.match(/min-h-tap/g) ?? []).length >= 3,
+    String((pageSrc.match(/min-h-tap/g) ?? []).length))
 }
 
 say(`\n结果：${pass} 通过，${fail} 失败`)

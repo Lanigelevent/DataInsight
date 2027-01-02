@@ -116,10 +116,11 @@ internal class AppSideState(private val vm: AppViewModel) {
             val result = withContext(Dispatchers.IO) {
                 val dir = File(vm.app().filesDir, "usage")
                 val from = UsageReport.windowStart(now, days)
-                val rows = UsageReport.read(dir, from, now)
+                /* 目录不存在 = 还没记过一笔用量，是正常空态；目录存在却读不出才是错误（不把零伪装成读失败）。 */
+                val rows = if (!dir.exists()) emptyList() else UsageReport.read(dir, from, now)
                 if (rows == null) {
                     Result.failure<UsageSummary>(
-                        IllegalStateException("读不到用量台账（还没有模型调用记录，或本机目录不可读）"),
+                        IllegalStateException("读不到用量台账（台账目录存在但这次读不出）"),
                     )
                 } else {
                     Result.success(UsageReport.summarize(rows, days, from, now))

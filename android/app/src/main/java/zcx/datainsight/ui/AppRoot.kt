@@ -704,7 +704,7 @@ private fun BottomNav(route: String, onSelect: (String) -> Unit) {
                 ) {
                     Icon(
                         tab.icon,
-                        contentDescription = tab.label,
+                        contentDescription = null,
                         tint = tint,
                         modifier = Modifier
                             .size(22.dp)

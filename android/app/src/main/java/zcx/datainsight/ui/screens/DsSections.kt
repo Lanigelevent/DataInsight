@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -46,10 +47,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import zcx.datainsight.ui.AppIcons
@@ -66,6 +67,7 @@ import zcx.datainsight.platform.DeviceCap
 import zcx.datainsight.platform.DeviceCapWording
 import zcx.datainsight.platform.ExportFormat
 import zcx.datainsight.platform.StorageRows
+import zcx.datainsight.platform.formatCharValue
 import zcx.datainsight.ui.AppTheme
 import zcx.datainsight.ui.CardAction
 import zcx.datainsight.ui.CardActionsMenu
@@ -78,7 +80,6 @@ import zcx.datainsight.ui.SearchField
 import zcx.datainsight.ui.SectionCard
 import zcx.datainsight.ui.SectionTone
 import zcx.datainsight.ui.SectionUi
-import zcx.datainsight.ui.StatTile
 import zcx.datainsight.ui.StatusPill
 import zcx.datainsight.ui.TagChip
 import zcx.datainsight.ui.Tone
@@ -319,7 +320,7 @@ internal fun LazyListScope.dsHead1(state: AppUiState, actions: DatasetsActions, 
                         if (reports) actions.onOpenReports() else actions.onOpenSessions()
                     },
                     modifier = Modifier.weight(1.4f),
-                    height = 44.dp,
+                    height = 48.dp,
                 )
                 SearchField(
                     value = ui.queryState.value,
@@ -339,7 +340,7 @@ internal fun LazyListScope.dsHead1(state: AppUiState, actions: DatasetsActions, 
                         if (reports) actions.onOpenReports() else actions.onOpenSessions()
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    height = 40.dp,
+                    height = 48.dp,
                 )
             }
         }
@@ -349,8 +350,9 @@ internal fun LazyListScope.dsHead1(state: AppUiState, actions: DatasetsActions, 
             NoteBanner(ui.sessionNoticeState.value)
         }
     }
-    if (!compactHeight && state.datasets.isNotEmpty()) {
-        /* 一份数据都没有时不给筛选框：它筛的是空清单，留着只是把空态那颗一键 CTA 往下顶。 */
+    if (!compactHeight && (state.datasets.isNotEmpty() || state.datasetQuery.isNotBlank())) {
+        /* 一份数据都没有且没在搜索时不给筛选框：它筛的是空清单，留着只是把空态那颗一键 CTA 往下顶。
+         * 搜索无结果时也要留着（查询非空时仍要能看见/清空输入）。 */
         item {
             SearchField(
                 value = ui.queryState.value,
@@ -366,10 +368,23 @@ internal fun LazyListScope.dsHead1(state: AppUiState, actions: DatasetsActions, 
 }
 
 
+/** 搜索无结果：告诉用户是「没匹配上」而不是库空了，并给一键清空搜索的出路。 */
+@Composable
+private fun DsNoMatchEmpty(query: String, onClear: () -> Unit) {
+    EmptyState(
+        icon = AppIcons.ViewList,
+        title = "没有匹配「$query」的数据集",
+        hint = "换个关键词，或清空搜索查看本机全部材料。",
+        action = { OutlinedButton(onClick = onClear) { Text("清空搜索") } },
+    )
+}
+
 internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, ui: DsUi) {
     val datasetsError = state.datasetsError
+    val searching = state.datasetQuery.trim().isNotEmpty()
     when {
-        state.datasetsLoading -> item(key = "datasets-loading") {
+        /* 只有首轮回填前（列表还是空）才铺整块加载空态；已有列表时搜索防抖触发的重读不再闪这张大卡。 */
+        state.datasetsLoading && state.datasets.isEmpty() -> item(key = "datasets-loading") {
             EmptyState(
                 icon = AppIcons.ViewList,
                 title = "正在读取本机数据集…",
@@ -387,6 +402,15 @@ internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, 
                     OutlinedButton(onClick = { actions.onSearch(state.datasetQuery) }) {
                         Text("重试读取")
                     }
+                },
+            )
+        }
+        state.datasets.isEmpty() && searching -> item(key = "datasets-no-match") {
+            DsNoMatchEmpty(
+                query = state.datasetQuery.trim(),
+                onClear = {
+                    ui.queryState.value = ""
+                    actions.onSearch("")
                 },
             )
         }
@@ -417,10 +441,14 @@ internal fun LazyListScope.dsHead2(state: AppUiState, actions: DatasetsActions, 
             )
         }
     }
-    /* 读不出的记录要**摊在界面上并给得出路**（D7 `T-SANDBOX-ORPHAN-DEADEND-1` ①形）：
-     * 这类记录不进清单，于是数据集页写「本机还没有数据集」；而导入那句说的是"拒绝自动淘汰"，
-     * 用户撞上的现象是"库从此导不进去，应用一个字不说为什么"。
-     * 位置排在空态那块**之后**：D-108 钉的是「第一屏点得到一键 CTA」，这张卡不许把它顶下折叠线。 */
+    dsDataProblems(state, ui)
+}
+
+/* 读不出的记录要**摊在界面上并给得出路**（D7 `T-SANDBOX-ORPHAN-DEADEND-1` ①形）：
+ * 这类记录不进清单，于是数据集页写「本机还没有数据集」；而导入那句说的是"拒绝自动淘汰"，
+ * 用户撞上的现象是"库从此导不进去，应用一个字不说为什么"。
+ * 位置排在空态那块**之后**：D-108 钉的是「第一屏点得到一键 CTA」，这张卡不许把它顶下折叠线。 */
+private fun LazyListScope.dsDataProblems(state: AppUiState, ui: DsUi) {
     if (state.dataProblems.isNotEmpty()) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -467,13 +495,20 @@ Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             )
         }
     } else {
-        ImportTableButton(
-            importing = state.fileImporting,
-            onClick = ui.pickAnyFile,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        /* T1b：粘贴入口与表格入口并列（不藏在折叠里）——文字内容是第二条分析链，不是附属功能。 */
-        PasteEntryButton(onClick = { ui.importOpenState.value = true })
+        /* 竖屏也并成一行：导入与粘贴是同一层的两个入口，省出一整行还给首屏记录卡。 */
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ImportTableButton(
+                importing = state.fileImporting,
+                onClick = ui.pickAnyFile,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
+            PasteEntryButton(onClick = { ui.importOpenState.value = true },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+        }
     }
     if (ui.clipboardNoticeState.value.isNotBlank()) {
         Text(ui.clipboardNoticeState.value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -488,22 +523,28 @@ internal fun DsDataOverview(state: AppUiState) {
     val tables = DatasetMetricsWording.effectiveTableTotal(datasets)
     val images = datasets.sumOf { it.imageCount }
     val proseChars = datasets.sumOf { it.proseChars }
+    val searching = state.datasetQuery.trim().isNotEmpty()
     SectionCard(
         SectionUi(
             title = "本机数据概况",
             tone = SectionTone.DATA,
-            subtitle = "按内容形态分别统计；表格、正文与混合材料都参与分析",
-            trailing = { StatusPill(text = "${datasets.size} 份材料", tone = Tone.INFO) },
+            subtitle = if (searching) "当前搜索匹配 ${datasets.size} 份；清空搜索可看全量" else "按内容形态分别统计；三种形态都参与分析",
+            trailing = {
+                StatusPill(
+                    text = if (searching) "匹配 ${datasets.size} 份" else "${datasets.size} 份材料",
+                    tone = Tone.INFO,
+                )
+            },
         ),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(value = "$tables", label = "表格张数", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
-                StatTile(value = "$images", label = "图片张数", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
+                DsMetric("表格张数", "$tables", Modifier.weight(1f))
+                DsMetric("图片张数", "$images", Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(value = "$proseChars", label = "正文/OCR 字", modifier = Modifier.weight(1f), tone = SectionTone.DATA)
-                StatTile(value = "${state.dataProblems.size}", label = "异常记录", modifier = Modifier.weight(1f), tone = SectionTone.SYSTEM)
+                DsMetric("正文/OCR 字", formatCharValue(proseChars), Modifier.weight(1f))
+                DsMetric("异常记录", "${state.dataProblems.size}", Modifier.weight(1f))
             }
             Text(
                 StorageRows.collapsedHint(state.sandboxUsed, state.sandboxCapacity, state.dataProblems.size),
@@ -513,6 +554,34 @@ internal fun DsDataOverview(state: AppUiState) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** 紧凑读数行：标签在左、数值在右；把原来的 2×2 大瓦片压成两行，给记录清单让出首屏。 */
+@Composable
+private fun DsMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
 }
 
@@ -543,7 +612,8 @@ internal fun LazyListScope.dsList1(state: AppUiState, compactHeight: Boolean) {
 if (!compactHeight) {
     item {
         Text(
-            "共 ${state.datasets.size} 份 · 落在本机应用私有目录，换机不会跟着走",
+            if (state.datasetQuery.isNotBlank()) "匹配 ${state.datasets.size} 份 · 仅保存在本机"
+            else "共 ${state.datasets.size} 份 · 落在本机应用私有目录，换机不会跟着走",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -703,7 +773,8 @@ if (state.sampleImportError.isNotBlank()) {
 if (compactHeight && state.datasets.isNotEmpty()) {
     item(key = "count-tail") {
         Text(
-            "共 ${state.datasets.size} 份 · 落在本机应用私有目录，换机不会跟着走",
+            if (state.datasetQuery.isNotBlank()) "匹配 ${state.datasets.size} 份 · 仅保存在本机"
+            else "共 ${state.datasets.size} 份 · 落在本机应用私有目录，换机不会跟着走",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -748,8 +819,7 @@ Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alig
         Text(state.ocrNotice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
     Text(
-        "统一导入支持 Excel、CSV/TSV、JSON、ODS、PDF、Word、PowerPoint、TXT、Markdown、HTML 与图片；" +
-            "文件上限 25MB。图片可导入为正文、表格或混合材料。",
+        "支持 Excel、CSV、Word、PDF、图片等格式；单文件 ≤25MB。图片可导入为正文、表格或混合材料。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,

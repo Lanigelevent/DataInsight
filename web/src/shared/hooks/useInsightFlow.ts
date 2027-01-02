@@ -209,7 +209,7 @@ export function useInsightFlow(args: InsightFlowArgs): InsightFlow {
   const onSendFollowup = useCallback(
     (questionText?: string) => {
       const question = (questionText ?? '').trim()
-      if (question === '' || !dataset || !project || followupLoading) return
+      if (question === '' || !dataset || !project || followupLoading || insightLoading) return
       // 已确定要发：通知页面清草稿。放在这里而不是函数开头，是因为上面三个
       // 提前 return 的情况下内容还没发出去，清了就丢了。
       onQuestionSent?.()
@@ -244,7 +244,7 @@ export function useInsightFlow(args: InsightFlowArgs): InsightFlow {
         }
       })()
     },
-    [dataset, project, followupLoading, onPatch, onQuestionSent],
+    [dataset, project, followupLoading, insightLoading, onPatch, onQuestionSent],
   )
 
   /** 清空对话：回到「只有首轮报告」的状态（报告本身保留） */

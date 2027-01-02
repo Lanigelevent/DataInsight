@@ -68,6 +68,31 @@ class DisplayTest {
     }
 
     @Test
+    fun `长计数按 K M B 缩写且小值原样`() {
+        assertEquals("0", formatCompactTokens(0L))
+        assertEquals("999", formatCompactTokens(999L))
+        assertEquals("1K", formatCompactTokens(1000L))
+        assertEquals("15K", formatCompactTokens(15500L))
+        assertEquals("1M", formatCompactTokens(1000000L))
+        assertEquals("2.5M", formatCompactTokens(2500000L))
+        assertEquals("1B", formatCompactTokens(1000000000L))
+        assertEquals("131K", formatCompactTokens(131072))
+    }
+
+    @Test
+    fun `长字符数按万亿缩写并保留小值单位格式`() {
+        assertEquals("0", formatCharValue(0))
+        assertEquals("700", formatCharValue(700))
+        assertEquals("700 字", formatCharCount(700))
+        assertEquals("9999", formatCharValue(9999))
+        assertEquals("1万", formatCharValue(10000))
+        assertEquals("4.5万", formatCharValue(44906))
+        assertEquals("4.5万字", formatCharCount(44906))
+        assertEquals("1.2亿", formatCharValue(120000000))
+        assertEquals("1.2亿字", formatCharCount(120000000))
+    }
+
+    @Test
     fun `正文被截断才给展开按钮`() {
         assertTrue(showExpandToggle(expanded = false, truncated = true))
         assertFalse(showExpandToggle(expanded = false, truncated = false))

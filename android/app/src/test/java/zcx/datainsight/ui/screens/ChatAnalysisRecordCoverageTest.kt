@@ -278,8 +278,7 @@ class ChatAnalysisRecordCoverageTest {
         compose.onNodeWithText("这一轮已停止").assertIsDisplayed()
         revealChat("操作未完成：小错")
         compose.onNodeWithText("操作未完成：小错").assertIsDisplayed()
-        revealChat("上一次分析未完成：炸了")
-        compose.onNodeWithText("上一次分析未完成：炸了").assertIsDisplayed()
+        compose.onNodeWithText("上一次分析未完成：炸了").assertDoesNotExist()
         compose.onNodeWithText("继续追问").assertDoesNotExist()
     }
 

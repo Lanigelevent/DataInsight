@@ -147,7 +147,7 @@ class OverviewRichStateTest {
         compose.onNodeWithText("模型1").assertExists()
         compose.onNodeWithText("还有 1 枚可用模型").assertExists()
         compose.onNodeWithText("模型5").assertDoesNotExist()
-        compose.onNodeWithText("模型清单共 6 个选项；这里只把已就绪且有真实后端的那一部分放在首页。").assertExists()
+        compose.onNodeWithText("模型清单共 6 个选项，首页只展示已就绪的模型；其余在「模型与接入」页查看。").assertExists()
         list.performScrollToNode(hasText("查看模型与接入"))
         compose.onNodeWithText("查看模型与接入").performClick()
         compose.waitForIdle()

@@ -54,7 +54,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 import kotlinx.coroutines.delay
 import zcx.datainsight.AppUiState
 import zcx.datainsight.platform.agent.CredentialRules
@@ -676,11 +675,7 @@ private fun modelMetaLine(entry: ModelEntry): String = buildList {
     if (entry.reasoningEfforts.isNotEmpty()) add("推理 ${entry.reasoningEfforts.joinToString("/")}")
 }.joinToString(" · ")
 
-private fun formatTokens(tokens: Int): String = when {
-    tokens >= 1_000_000 -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0).replace(".0M", "M")
-    tokens >= 1_000 -> String.format(Locale.US, "%dK", tokens / 1000)
-    else -> tokens.toString()
-}
+private fun formatTokens(tokens: Int): String = zcx.datainsight.platform.formatCompactTokens(tokens)
 
 /** 官方公共目录入口的可用性；与取数层共用同一份 providerFor 映射。 */
 private fun officialCatalogAvailable(provider: zcx.datainsight.platform.agent.ModelProvider?, baseUrl: String): Boolean =

@@ -361,6 +361,7 @@ class DatasetsOverviewCoverageTest {
         reveal("旧库有 2 件没搬")
         compose.onNodeWithText("旧库有 2 件没搬").assertExists()
         reveal("上一次执行失败：数据库忙")
+        reveal("知道了")
         compose.onNodeWithText("知道了").performClick()
         compose.waitForIdle()
         assertEquals(1, dismissRun)
@@ -435,6 +436,7 @@ class DatasetsOverviewCoverageTest {
         compose.onNodeWithText("rpt hidden").assertDoesNotExist()
         compose.onNodeWithText("RPT 月报").performClick()
         compose.waitForIdle()
+        reveal("rpt 会话")
         compose.onNodeWithText("rpt 会话").performClick()
         compose.waitForIdle()
         assertEquals(1, reports)
@@ -453,6 +455,44 @@ class DatasetsOverviewCoverageTest {
         )
         compose.onNodeWithText("报告历史（匹配", substring = true).assertDoesNotExist()
         compose.onNodeWithText("会话历史（匹配", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun searchNoMatchKeepsSearchBoxAndOffersClear() {
+        val searches = mutableListOf<String>()
+        compose.setContent {
+            DataInsightTheme {
+                DatasetsScreen(
+                    state = AppUiState(datasets = emptyList(), datasetQuery = "找不到的关键词"),
+                    actions = screenActions(onSearch = { searches += it }),
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("找不到的关键词").assertIsDisplayed()
+        compose.onNodeWithText("没有匹配「找不到的关键词」的数据集").assertExists()
+        compose.onNodeWithText("清空搜索").performClick()
+        compose.waitForIdle()
+        assertTrue(searches.isNotEmpty() && searches.all { it == "" })
+    }
+
+    @Test
+    fun searchResultsLabelMatchCountAndLoadingWithListDoesNotFlashCard() {
+        compose.setContent {
+            DataInsightTheme {
+                DatasetsScreen(
+                    state = AppUiState(datasets = listOf(dataset()), datasetQuery = "记录", datasetsLoading = true),
+                    actions = screenActions(),
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("正在读取本机数据集…").assertDoesNotExist()
+        reveal("本机数据概况")
+        compose.onNodeWithText("匹配 1 份").assertExists()
+        compose.onNodeWithText("1 份材料").assertDoesNotExist()
+        reveal("匹配 1 份 · 仅保存在本机")
+        compose.onNodeWithText("匹配 1 份 · 仅保存在本机").assertExists()
     }
 
     @Test
@@ -1005,6 +1045,29 @@ class DatasetsOverviewCoverageTest {
         assertEquals(1, consumed)
     }
 
+    // ---------------------------------------------------------------- 窄屏首屏记录
+
+    @Test
+    @Config(
+        qualifiers = "w369dp-h821dp-port",
+        sdk = [34],
+        shadows = [VirtualDeviceManagerCompatShadow::class],
+    )
+    fun firstRecordCardVisibleOnNarrowFirstScreenWithoutScroll() {
+        renderDatasets(
+            AppUiState(
+                datasets = listOf(dataset(id = "ds-1", name = "首条记录.txt", format = "txt", proseChars = 49)),
+                reportHistory = listOf(report("r1", "旧报告")),
+                sessionCache = listOf(session("s1", "会话一", messageCount = 1)),
+            ),
+        )
+        compose.onNodeWithText("导入文件").assertIsDisplayed()
+        compose.onNodeWithText("粘贴数据或文字").assertIsDisplayed()
+        compose.onNodeWithText("首条记录.txt").assertIsDisplayed()
+        compose.onNodeWithText("ds-1").assertIsDisplayed()
+        compose.onNodeWithText("交给智能体分析").assertIsDisplayed()
+    }
+
     // ---------------------------------------------------------------- 横屏紧凑布局
 
     @Test
@@ -1092,7 +1155,7 @@ class DatasetsOverviewCoverageTest {
         reveal("已配置模型")
         compose.onNodeWithText("暂无可用模型").assertExists()
         compose.onNodeWithText("还没有就绪的模型", substring = true).assertExists()
-        compose.onNodeWithText("模型清单共 0 个选项；这里只把已就绪且有真实后端的那一部分放在首页。").assertExists()
+        compose.onNodeWithText("模型清单共 0 个选项，首页只展示已就绪的模型；其余在「模型与接入」页查看。").assertExists()
         reveal("查看模型与接入")
         compose.onNodeWithText("查看模型与接入").performClick()
         compose.waitForIdle()
@@ -1183,7 +1246,7 @@ class DatasetsOverviewCoverageTest {
         compose.onNodeWithText("模型4").assertDoesNotExist()
         compose.onNodeWithText("还有 1 枚可用模型").assertExists()
         compose.onNodeWithText("模型5").assertDoesNotExist()
-        compose.onNodeWithText("模型清单共 6 个选项；这里只把已就绪且有真实后端的那一部分放在首页。").assertExists()
+        compose.onNodeWithText("模型清单共 6 个选项，首页只展示已就绪的模型；其余在「模型与接入」页查看。").assertExists()
         reveal("查看模型与接入")
         compose.onNodeWithText("查看模型与接入").performClick()
         compose.waitForIdle()
@@ -1244,7 +1307,7 @@ class DatasetsOverviewCoverageTest {
         compose.onNodeWithText("模型missing").assertDoesNotExist()
         compose.onNodeWithText("模型off").assertDoesNotExist()
         compose.onNodeWithText("还有", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("模型清单共 3 个选项；这里只把已就绪且有真实后端的那一部分放在首页。").assertExists()
+        compose.onNodeWithText("模型清单共 3 个选项，首页只展示已就绪的模型；其余在「模型与接入」页查看。").assertExists()
 
         reveal("分析产出")
         compose.onNodeWithText("0 份报告").assertExists()

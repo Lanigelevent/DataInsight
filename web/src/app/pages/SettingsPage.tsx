@@ -93,9 +93,18 @@ export function SettingsPage() {
   // revision 只用于在读时计算后触发一次重渲染（见上面的声明处）
   void revision
 
-  const onSaveKey = () => {
+  const onSaveKey = async () => {
     if (keyDraft.trim() === '') {
+      if (!hasKey) return
+      // 空草稿按主按钮不再静默清掉已存 Key：改成显式的「清除 Key」+ 二次确认。
+      const confirmed = await confirmDestructive({
+        title: '清除 Key',
+        content: '将清除本次会话里保存的 API Key；清除后 AI 洞察不可用，需要重新填写。',
+        confirmText: '清除',
+      })
+      if (!confirmed) return
       clearApiKey()
+      resetSearchSession()
       setHasKey(false)
       toast({ title: '已清除 Key', tone: 'success' })
       return
@@ -164,7 +173,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setProviderPickerOpen(true)}
-            className="flex w-full items-center gap-3 text-left active:bg-accent"
+            className="flex min-h-tap w-full items-center gap-3 text-left active:bg-accent"
           >
             <span className="flex-1 text-body text-surface-foreground">接入方式</span>
             <span className="shrink-0 text-caption text-muted-foreground">
@@ -179,7 +188,7 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => setVendorPickerOpen(true)}
-              className="flex w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
+              className="flex min-h-tap w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
             >
               <span className="flex-1 text-body text-surface-foreground">API 服务商</span>
               <span className="shrink-0 text-caption text-muted-foreground">{vendor.label}</span>
@@ -198,7 +207,7 @@ export function SettingsPage() {
               }
               setModelPickerOpen(true)
             }}
-            className="flex w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
+            className="flex min-h-tap w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
           >
             <span className="flex-1 text-body text-surface-foreground">分析模型</span>
             <span className="shrink-0 text-caption text-muted-foreground">
@@ -217,7 +226,7 @@ export function SettingsPage() {
                 // 本次会话还没查过就自动查一次（省得用户再点一下"重新检查"）
                 if (updateResults[vendor.id] === undefined && !checkingModels) void onCheckModels()
               }}
-              className="flex w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
+              className="flex min-h-tap w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
             >
               <span className="flex-1 text-body text-surface-foreground">检查模型更新</span>
               <span className="shrink-0 text-caption text-muted-foreground">
@@ -287,9 +296,13 @@ export function SettingsPage() {
                 </p>
               </div>
               <div className="flex gap-2">
-                <Button className="flex-1" onClick={onSaveKey}>
+                <Button
+                  className="flex-1"
+                  onClick={() => void onSaveKey()}
+                  disabled={keyDraft.trim() === '' && !hasKey}
+                >
                   <KeyRound className="size-4" aria-hidden />
-                  保存 Key
+                  {keyDraft.trim() === '' && hasKey ? '清除 Key' : '保存 Key'}
                 </Button>
                 <Button variant="outline" className="shrink-0" loading={testing} disabled={!hasKey} onClick={() => void onTest()}>
                   <Zap className="size-4" aria-hidden />

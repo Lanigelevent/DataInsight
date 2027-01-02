@@ -17,6 +17,7 @@
  * 页面能静态渲染：用 MemoryRouter 包裹 + mock localStorage / matchMedia 即可。
  * 交互（保存 / 测试连接 / 检查更新）拿不到，那部分由各自的 lib 套件覆盖。
  */
+import fs from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement as h } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -171,6 +172,21 @@ say('\n== ⑦ Key 存储纪律：只进 sessionStorage，旧 localStorage 键迁
   store.clear(); sessionStore.clear()
   const html = renderPage()
   ok('未配置态仍按未配置渲染', html.includes('未配置'), '')
+}
+
+say('\n== ⑧ 空草稿不静默清 Key + 接入行点击区 ==')
+{
+  const pageSrc = fs.readFileSync('src/app/pages/SettingsPage.tsx', 'utf8')
+  ok('空草稿按主按钮不再静默清 Key：需显式「清除 Key」+ 二次确认',
+    /if \(keyDraft\.trim\(\) === ''\) \{[\s\S]{0,260}confirmDestructive\(/.test(pageSrc) &&
+      pageSrc.includes("keyDraft.trim() === '' && hasKey ? '清除 Key' : '保存 Key'"), '')
+  ok('未配置且草稿为空时保存键禁用（防误触）',
+    pageSrc.includes("disabled={keyDraft.trim() === '' && !hasKey}"), '')
+  ok('清除 Key 分支也重置搜索会话（与保存分支对齐）',
+    /clearApiKey\(\)[\s\S]{0,120}resetSearchSession\(\)/.test(pageSrc), '')
+  ok('四条接入行都满足最小点击区（min-h-tap）',
+    (pageSrc.match(/min-h-tap/g) ?? []).length >= 4,
+    String((pageSrc.match(/min-h-tap/g) ?? []).length))
 }
 
 say(`\n结果：${pass} 通过，${fail} 失败`)

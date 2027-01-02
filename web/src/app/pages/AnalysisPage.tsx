@@ -86,10 +86,14 @@ export function AnalysisPage() {
   // 放渲染体里会让切搜索词、开弹窗这类纯 UI 更新也跟着重读盘。
   // **本体在 IndexedDB，读是异步的**（见 idb.ts），所以用 state + effect
   const [datasets, setDatasets] = useState<Awaited<ReturnType<typeof listAvailableDatasets>>>([])
+  const [datasetsLoaded, setDatasetsLoaded] = useState(false)
   useEffect(() => {
     let alive = true
     void listAvailableDatasets().then((loaded) => {
-      if (alive) setDatasets(loaded)
+      if (alive) {
+        setDatasets(loaded)
+        setDatasetsLoaded(true)
+      }
     })
     return () => { alive = false }
   }, [projects])
@@ -137,8 +141,16 @@ export function AnalysisPage() {
 
   return (
     <div className="page space-y-4">
-      {/* 新建项目：没有数据集时引导先去导入 */}
-      {datasets.length === 0 ? (
+      {/* 新建项目：没有数据集时引导先去导入。
+          数据集本体在 IndexedDB 异步读：已知有元数据但本体还没回来时先给加载占位，不先闪「还没有可分析的数据」。 */}
+      {!datasetsLoaded && metaMap.size > 0 ? (
+        <div
+          className="animate-pulse rounded-lg bg-surface p-5 text-center text-label text-muted-foreground shadow-card"
+          role="status"
+        >
+          正在读取数据…
+        </div>
+      ) : datasets.length === 0 ? (
         <EmptyState
           illustration={<img src={emptyDataIllustration} alt="" className="h-24" />}
           title="还没有可分析的数据"
@@ -168,7 +180,7 @@ export function AnalysisPage() {
           <button
             type="button"
             onClick={() => setIndustryPickerOpen(true)}
-            className="flex w-full items-center gap-3 text-left active:bg-accent"
+            className="flex min-h-tap w-full items-center gap-3 text-left active:bg-accent"
           >
             <span className="flex-1 text-body text-surface-foreground">行业类型</span>
             <span className="shrink-0 text-caption text-muted-foreground">{industry.label}</span>
@@ -177,7 +189,7 @@ export function AnalysisPage() {
           <button
             type="button"
             onClick={() => setStylePickerOpen(true)}
-            className="flex w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
+            className="flex min-h-tap w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
           >
             <span className="flex-1 text-body text-surface-foreground">报告风格</span>
             <span className="shrink-0 text-caption text-muted-foreground">{reportStyle.label}</span>
@@ -186,7 +198,7 @@ export function AnalysisPage() {
           <button
             type="button"
             onClick={() => setTypePickerOpen(true)}
-            className="flex w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
+            className="flex min-h-tap w-full items-center gap-3 border-t border-hairline border-border pt-3 text-left active:bg-accent"
           >
             <span className="flex-1 text-body text-surface-foreground">报告类型</span>
             <span className="shrink-0 text-caption text-muted-foreground">{reportType.label}</span>

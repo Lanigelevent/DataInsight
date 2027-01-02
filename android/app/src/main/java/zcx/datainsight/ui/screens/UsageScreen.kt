@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import zcx.datainsight.ui.AppIcons
 import zcx.datainsight.presentation.usage.UsageUiState
 import zcx.datainsight.platform.agent.UsageModelSummary
+import zcx.datainsight.platform.formatCompactTokens
 import zcx.datainsight.ui.KeyValueList
 import zcx.datainsight.ui.SectionCard
 import zcx.datainsight.ui.SectionTone
@@ -58,7 +59,7 @@ fun UsageScreen(
                     SectionUi(
                         title = "暂时读不到用量",
                         tone = SectionTone.NEUTRAL,
-                        subtitle = "读不出不等于零；没有模型调用记录时也会这样",
+                        subtitle = "读不出不等于零：台账目录存在但这次没读出来",
                     ),
                 ) {
                     Text(error, style = MaterialTheme.typography.bodyMedium)
@@ -84,13 +85,21 @@ fun UsageScreen(
                             "调用次数" to totals.calls.toString(),
                             "成功 / 失败" to "${totals.ok} / ${totals.failed}",
                             "Token 合计" to buildString {
-                                append(totals.tokens)
+                                append(formatCompactTokens(totals.tokens))
                                 if (totals.tokensUnreported > 0) append("（另有 ${totals.tokensUnreported} 次未报 token）")
                             },
                             "平均耗时" to avgMs,
                             "平均首字" to avgTtft,
                         ),
                     )
+                    if (totals.calls == 0) {
+                        Text(
+                            "还没有模型调用记录：用模型跑一次分析后，这里会显示次数、耗时与 token。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             }
             item {
@@ -122,7 +131,7 @@ fun UsageScreen(
                     } else {
                         KeyValueList(
                             activeDays.map { day ->
-                                day.day to "${day.calls} 次 · ${day.tokens} token"
+                                day.day to "${day.calls} 次 · ${formatCompactTokens(day.tokens.toLong())} token"
                             },
                         )
                     }
@@ -151,7 +160,7 @@ private fun ModelUsageLine(row: UsageModelSummary) {
         )
         Text(
             buildString {
-                append("${row.calls} 次 · 成功 ${row.ok} / 失败 ${row.failed} · ${row.tokens} token")
+                append("${row.calls} 次 · 成功 ${row.ok} / 失败 ${row.failed} · ${formatCompactTokens(row.tokens.toLong())} token")
                 if (row.tokensUnreported > 0) append("（${row.tokensUnreported} 次未报）")
                 if (row.calls > 0) append(" · 平均 ${row.totalMs / row.calls} ms")
             },

@@ -106,13 +106,16 @@ fun DatasetsScreen(
         }
         if (state.datasets.isNotEmpty()) {
             if (!compactHeight) {
-                item { DsDataOverview(state) }
                 item { DsContentFilter(ui.contentFilterState.value) { ui.contentFilterState.value = it } }
             }
             dsList1(state = state, compactHeight = compactHeight)
             dsList2(state = state)
             dsList3(state = state, actions = actions)
             dsList4(state = state, actions = actions, ui = ui)
+            /* 概况卡放在记录清单之后：首屏先给出可行动的第一条记录，统计汇总仍可下滑查看。 */
+            if (!compactHeight) {
+                item(key = "data-overview") { DsDataOverview(state) }
+            }
         }
         dsTail(state = state, actions = actions, ui = ui)
         /* 样例「导入并分析」没走完：留在数据集页把原因说清楚（不跳页），
@@ -393,7 +396,7 @@ internal fun HistoryEntryButtons(
     sessionCount: Int,
     onOpen: (reports: Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 40.dp,
+    height: Dp = 48.dp,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (reportCount > 0) {

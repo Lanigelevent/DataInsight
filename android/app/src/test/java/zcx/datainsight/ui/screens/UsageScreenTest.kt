@@ -85,6 +85,32 @@ class UsageScreenTest {
     }
 
     @Test
+    fun 零调用汇总显示空态提示而不是错误卡() {
+        val empty = UsageSummary(
+            periodDays = 7,
+            fromDay = "2026-12-20",
+            toDay = "2026-12-26",
+            totals = UsageTotals(
+                calls = 0, ok = 0, failed = 0, tokens = 0, tokensUnreported = 0,
+                totalMs = 0, ttftReported = 0, totalTtftMs = 0,
+            ),
+            models = emptyList(),
+            days = emptyList(),
+        )
+        compose.setContent {
+            DataInsightTheme {
+                UsageScreen(
+                    usage = UsageUiState(periodDays = 7, summary = empty),
+                    onSelectPeriod = {},
+                    onRetry = {},
+                )
+            }
+        }
+        compose.onNodeWithText("还没有模型调用记录：用模型跑一次分析后，这里会显示次数、耗时与 token。").assertIsDisplayed()
+        compose.onNodeWithText("暂时读不到用量").assertDoesNotExist()
+    }
+
+    @Test
     fun 用量页错误态明确说读不出并可重试() {
         var retry = 0
         compose.setContent {

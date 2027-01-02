@@ -340,7 +340,7 @@ export function DataPage() {
           <button
             type="button"
             onClick={() => setPickingImportCategory(true)}
-            className="flex w-full items-center gap-3 text-left active:bg-accent"
+            className="flex min-h-tap w-full items-center gap-3 text-left active:bg-accent"
           >
             <span className="flex-1 text-body text-surface-foreground">导入到</span>
             <span className="shrink-0 text-caption text-muted-foreground">

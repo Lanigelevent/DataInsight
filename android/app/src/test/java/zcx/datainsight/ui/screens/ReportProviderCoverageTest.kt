@@ -1947,8 +1947,8 @@ class ReportProviderCoverageTest {
         assertEquals(1, sampleAnalyze)
         compose.onNodeWithText("先忽略，稍后手动导入").performClick()
         compose.waitForIdle()
-        scrollLazyTo("共 1 份 · 落在本机应用私有目录，换机不会跟着走")
-        compose.onNodeWithText("共 1 份 · 落在本机应用私有目录，换机不会跟着走").assertExists()
+        scrollLazyTo("匹配 1 份 · 仅保存在本机")
+        compose.onNodeWithText("匹配 1 份 · 仅保存在本机").assertExists()
     }
 
     @Test

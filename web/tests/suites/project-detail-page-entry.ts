@@ -99,8 +99,16 @@ say('\n== ④ 数据缺失时的兜底不止一处 ==')
     /if \(!project \|\| !dataset\)/.test(src), '')
   ok('有 datasetLoading 状态（不是所有地方都靠 undefined 猜）',
     /const \[datasetLoading, setDatasetLoading\] = useState/.test(src), '')
+  ok('首帧有项目即在加载态（不等 effect 置位就闪「项目不在了」）',
+    /useState\(\(\) => projectId !== undefined\)/.test(src), '')
   ok('dataset 变化时先清空旧的（避免显示上一份数据的卡片）',
     /setDataset\(undefined\)/.test(src), '')
+}
+
+say('\n== ⑤ 加载中按 Enter 不绕过失能键重复追问 ==')
+{
+  ok('Enter 发送同时拦住报告生成中与追问中',
+    /event\.key === 'Enter' && !event\.shiftKey && !event\.nativeEvent\.isComposing && !insightLoading && !followupLoading/.test(src), '')
 }
 
 say('\n== ⑤ 视觉铁律 ==')

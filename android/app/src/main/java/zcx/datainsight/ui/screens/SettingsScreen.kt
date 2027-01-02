@@ -189,10 +189,10 @@ fun SettingsScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                ModelsEntryCard(actions)
                 StorageCard(state)
                 AppearanceCard(themeMode, actions)
                 BackupCard(actions)
-                NotificationPermissionCard()
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column(
@@ -203,7 +203,7 @@ fun SettingsScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ModelsEntryCard(actions)
+                NotificationPermissionCard()
                 TelemetryCard(telemetryOptIn, actions)
                 DiagnosticsCard(state, actions)
                 CapabilitiesCard(state)
@@ -456,9 +456,9 @@ private fun ModelsEntryCard(actions: SettingsActions) {
         OutlinedButton(onClick = actions.onOpenModels, modifier = Modifier.fillMaxWidth()) {
             Text("打开模型与接入")
         }
-        OutlinedButton(
+        TextButton(
             onClick = actions.onOpenUsage,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         ) {
             Text("查看模型用量")
         }

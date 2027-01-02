@@ -67,6 +67,30 @@ fun shortenPath(path: String, keep: Int = 2): String {
 }
 
 /**
+ * 长计数缩写（K / M / B）：小值原样，只给长数字用，避免读数撑破窄卡片。
+ * 与模型目录容量（131K / 1.0M）同一把尺子。
+ */
+fun formatCompactTokens(tokens: Long): String = when {
+    tokens >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", tokens / 1_000_000_000.0).replace(".0B", "B")
+    tokens >= 1_000_000L -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0).replace(".0M", "M")
+    tokens >= 1_000L -> String.format(Locale.US, "%dK", tokens / 1000)
+    else -> tokens.toString()
+}
+
+fun formatCompactTokens(tokens: Int): String = formatCompactTokens(tokens.toLong())
+
+/** 长字符数缩写：中文语境按「万 / 亿」缩写；9999 及以下原样返回。 */
+fun formatCharValue(chars: Int): String = when {
+    chars >= 100_000_000 -> String.format(Locale.US, "%.1f亿", chars / 100_000_000.0).replace(".0亿", "亿")
+    chars >= 10_000 -> String.format(Locale.US, "%.1f万", chars / 10_000.0).replace(".0万", "万")
+    else -> chars.toString()
+}
+
+/** 带单位的字符数：小值保留「N 字」，大值用「X.X万字」——避免六位数字把摘要行撑成多行。 */
+fun formatCharCount(chars: Int): String =
+    if (chars >= 10_000) "${formatCharValue(chars)}字" else "$chars 字"
+
+/**
  * 「展开完整说明」按钮要不要露脸。
  *
  * 判据：正文被三行截断了才给这个按钮——没被截断时点开也没有新东西，
